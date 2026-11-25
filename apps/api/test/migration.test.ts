@@ -92,8 +92,10 @@ describe('PostgreSQL migration', () => {
   it('uses one explicit PostgreSQL type for repeated room-id parameters', async () => {
     const path = fileURLToPath(new URL('../src/server.ts', import.meta.url));
     const source = await readFile(path, 'utf8');
-    expect(source).toContain('SELECT $1::text,$2,(SELECT chat_id FROM messages');
-    expect(source).toContain("metadata->>'roomId'=$1::text");
+    expect(source).toContain(
+      'SELECT $1::text,$2,(SELECT chat_id FROM call_room_scopes WHERE room_id=$1::text)',
+    );
+    expect(source).toContain('FROM call_sessions WHERE room_id=$1::text AND ended_at IS NULL');
   });
 
   it('adds bounded server-side admin analytics without storing media or message content', async () => {

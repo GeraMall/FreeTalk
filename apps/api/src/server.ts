@@ -32,6 +32,7 @@ import { registerApiMetrics } from './api-metrics.js';
 import { API_VERSION } from './app-version.js';
 import { presenceAudience } from './presence-audience.js';
 import { startCallReconciliation } from './call-reconciliation.js';
+import { ensureCallRoomScope, readCallRoomAccess } from './call-room-access.js';
 import { registerMobileBetaRoutes } from './mobile-beta.js';
 import { registerPasskeyRoutes } from './passkeys.js';
 import { registerQrLoginRoutes } from './qr-login.js';
@@ -792,23 +793,17 @@ app.post(
         user.user_id,
         eventType,
       ]);
-      const call = await client.query<{
-        chat_type: 'direct' | 'group';
-        group_owner_id: string | null;
-      }>(
-        `SELECT chat.type AS chat_type,owner.user_id AS group_owner_id
-         FROM messages message
-         JOIN chats chat ON chat.id=message.chat_id
-         LEFT JOIN chat_members owner ON owner.chat_id=chat.id
-          AND owner.role='owner' AND owner.left_at IS NULL
-         WHERE message.kind='call' AND message.metadata->>'roomId'=$1
-         ORDER BY message.created_at DESC LIMIT 1`,
-        [input.roomId],
-      );
-      return { limited: false, user, call: call.rows[0] } as const;
+      let call = await readCallRoomAccess(client, input.roomId, user.user_id);
+      if (!call) {
+        await ensureCallRoomScope(client, input.roomId, input.action === 'create');
+        call = await readCallRoomAccess(client, input.roomId, user.user_id);
+      }
+      return { limited: false, user, call } as const;
     });
     if (registered?.limited)
       return reply.code(429).send({ allowed: false, reason: 'RATE_LIMITED' });
+    if (registered?.call?.allowed === false)
+      return reply.code(403).send({ allowed: false, reason: 'ROOM_ACCESS_DENIED' });
     if (registered)
       return {
         allowed: true,
@@ -818,7 +813,7 @@ app.post(
         canAccessStore: registered.user.can_access_store,
         isAdult: registered.user.is_adult === true,
         avatar: publicAvatarUrl(registered.user.user_id, registered.user.has_avatar),
-        callScope: registered.call?.chat_type,
+        callScope: registered.call?.chat_type ?? undefined,
         groupOwnerId: registered.call?.group_owner_id ?? undefined,
       };
     return reply.code(403).send({ allowed: false, reason: 'REGISTERED_ONLY' });
@@ -925,14 +920,14 @@ app.post('/v1/internal/call-event', { config: { rateLimit: false } }, async (req
   if (input.event === 'start') {
     if (!input.userId || !input.displayName) return reply.code(400).send({ ok: false });
     await transaction(async (client) => {
+      await ensureCallRoomScope(client, input.roomId, true);
       const call = await client.query<{ id: string }>(
         `WITH existing AS (
-           SELECT id FROM call_sessions WHERE room_id=$1 AND ended_at IS NULL
+           SELECT id FROM call_sessions WHERE room_id=$1::text AND ended_at IS NULL
            ORDER BY started_at DESC LIMIT 1
          ), inserted AS (
            INSERT INTO call_sessions(room_id,created_by,chat_id)
-           SELECT $1::text,$2,(SELECT chat_id FROM messages WHERE kind='call'
-             AND metadata->>'roomId'=$1::text ORDER BY created_at DESC LIMIT 1)
+           SELECT $1::text,$2,(SELECT chat_id FROM call_room_scopes WHERE room_id=$1::text)
            WHERE NOT EXISTS (SELECT 1 FROM existing)
            RETURNING id
          )

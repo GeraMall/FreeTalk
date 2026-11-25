@@ -38,6 +38,34 @@ afterEach(async () => {
 });
 
 describe('conversation calls', () => {
+  it('does not attach an already registered room to a different chat', async () => {
+    query.mockImplementation(async (sql: string) => {
+      if (sql.startsWith('SELECT 1 FROM chat_members')) return result([{}]);
+      if (sql.includes('END AS allowed')) return result([{ allowed: true }]);
+      return result();
+    });
+    const response = await app.inject({
+      method: 'POST',
+      url: `/v1/chats/${chat}/calls`,
+      payload: { roomId: room },
+    });
+    expect(response.statusCode).toBe(409);
+    expect(query.mock.calls).toContainEqual([
+      expect.stringContaining('INSERT INTO call_room_scopes'),
+      [room, chat],
+    ]);
+    expect(query.mock.calls.some(([sql]) => sql.includes('INSERT INTO messages'))).toBe(false);
+  });
+
+  it('does not expose the room preview to an account denied by the admission check', async () => {
+    query.mockImplementation(async (sql: string) =>
+      sql.includes('FROM call_room_scopes room') ? result([{ allowed: false }]) : result(),
+    );
+    const response = await app.inject({ method: 'GET', url: `/v1/room-invites/${room}/preview` });
+    expect(response.statusCode).toBe(404);
+    expect(query.mock.calls.some(([sql]) => sql.includes('SELECT session.started_at'))).toBe(false);
+  });
+
   it('notifies the caller immediately when an invitation is declined', async () => {
     const invitationId = '66666666-6666-4666-8666-666666666666';
     query.mockImplementation(async (sql: string) => {
@@ -165,6 +193,7 @@ describe('conversation calls', () => {
       expect.arrayContaining([
         [expect.stringContaining('INSERT INTO chats'), ['Гера, Алексей, Мария', self]],
         ['UPDATE call_sessions SET chat_id=$1 WHERE id=$2', [group, 'session']],
+        [expect.stringContaining('UPDATE call_room_scopes SET chat_id=$1'), [group, room]],
         [
           expect.stringContaining('INSERT INTO call_invitations'),
           ['session', room, self, friend, group],

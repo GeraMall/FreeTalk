@@ -13,6 +13,7 @@ import { registerGifLibraryRoutes, accessibleGif, privateGif } from './gif-libra
 import { resolveLinkPreview, resolvePreviewImage } from './link-preview.js';
 import { sendIncomingCallPush } from './web-push.js';
 import { registerChatCollections } from './chat-collections.js';
+import { ensureCallRoomScope, readCallRoomAccess } from './call-room-access.js';
 import {
   CHAT_MESSAGE_MAX_LENGTH,
   CHAT_MESSAGE_REACTION_LIMIT,
@@ -2265,6 +2266,12 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
     if (saved.rowCount) return reply.code(400).send({ code: 'SAVED_CHAT_CANNOT_CALL' });
     await expireAbandonedConversationCalls(chatId);
     const callMessage = await transaction(async (client) => {
+      const scope = await client.query(
+        `INSERT INTO call_room_scopes(room_id,is_private,chat_id) VALUES($1,true,$2)
+         ON CONFLICT (room_id) DO NOTHING RETURNING room_id`,
+        [roomId, chatId],
+      );
+      if (!scope.rowCount) return null;
       const inserted = await client.query<ChatMessageRow>(
         `INSERT INTO messages(chat_id,sender_id,kind,body,metadata,expires_at)
          SELECT $1,$2,'call',$3,$4,CASE WHEN c.retention_hours IS NULL THEN NULL
@@ -2281,6 +2288,8 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
           : null,
       });
     });
+    if (!callMessage)
+      return reply.code(409).send({ code: 'ROOM_EXISTS', message: 'Комната уже существует' });
     await publishChatEvent(chatId, { type: 'message-created', chatId, message: callMessage });
     return reply.code(201).send({ call: { roomId } });
   });
@@ -2400,6 +2409,10 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
               targetChatId,
               callId,
             ]);
+            await client.query(
+              'UPDATE call_room_scopes SET chat_id=$1 WHERE room_id=$2 AND is_private',
+              [targetChatId, roomId],
+            );
             await client.query(
               `UPDATE messages SET metadata=metadata || jsonb_build_object('ended',true,'movedToChatId',$3::text)
               WHERE chat_id=$1 AND kind='call' AND metadata->>'roomId'=$2`,
@@ -2558,6 +2571,12 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
     const { roomId } = z
       .object({ roomId: z.string().regex(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{12}$/) })
       .parse(request.params);
+    let access = await readCallRoomAccess(db, roomId, user.id);
+    if (!access) {
+      await ensureCallRoomScope(db, roomId, false);
+      access = await readCallRoomAccess(db, roomId, user.id);
+    }
+    if (access?.allowed === false) return reply.code(404).send({ code: 'CALL_NOT_AVAILABLE' });
     const result = await db.query<{
       started_at: Date;
       ended_at: Date | null;
