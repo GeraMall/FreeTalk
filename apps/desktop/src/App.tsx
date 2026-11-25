@@ -29,7 +29,12 @@ import type {
 import { AudioManager } from './lib/audio-manager';
 import { connectionDiagnostics } from './lib/connection-diagnostics';
 import { hasTurnServer } from './lib/ice-config';
-import { DEFAULT_INVITE_BASE_URL, roomInviteUrl, subscribeToRoomDeepLinks } from './lib/deep-link';
+import {
+  DEFAULT_INVITE_BASE_URL,
+  parseRoomInviteQuery,
+  roomInviteUrl,
+  subscribeToRoomDeepLinks,
+} from './lib/deep-link';
 import { NotificationSounds, ParticipantNotificationTracker } from './lib/notification-sounds';
 import { PeerManager } from './lib/peer-manager';
 import { RemoteAudio } from './lib/remote-audio';
@@ -251,7 +256,9 @@ export function App() {
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>('audio');
   const [joining, setJoining] = useState(false);
   const [inviteCopied, setInviteCopied] = useState(false);
-  const [pendingInviteRoom, setPendingInviteRoom] = useState<string>();
+  const [pendingInviteRoom, setPendingInviteRoom] = useState(() =>
+    parseRoomInviteQuery(window.location.search),
+  );
   const [devices, setDevices] = useState<{
     inputs: MediaDeviceInfo[];
     outputs: MediaDeviceInfo[];
