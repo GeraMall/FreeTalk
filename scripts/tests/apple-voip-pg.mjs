@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 
@@ -14,6 +14,26 @@ assert.equal(database.pathname, '/trlka_voip_lab', 'Lab requires a dedicated dis
 assert.equal(process.env.NODE_ENV, 'test');
 const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
 const { Pool } = require('pg');
+// Workspace exports point to TS source for Vite/Vitest. The lab starts plain
+// Node against compiled API output, so resolve the compiled workspace packages
+// as the packaged production API does. Only this disposable CI checkout changes.
+const { buildSync } = require('esbuild');
+buildSync({
+  entryPoints: [fileURLToPath(new URL('../../packages/config/src/index.ts', import.meta.url))],
+  outfile: fileURLToPath(new URL('../../packages/config/dist/index.js', import.meta.url)),
+  platform: 'node',
+  format: 'esm',
+  target: 'node22',
+});
+for (const name of ['config', 'protocol']) {
+  const directory = new URL(`../../packages/${name}/`, import.meta.url);
+  assert(existsSync(new URL('dist/index.js', directory)), `Build ${name} before the lab`);
+  const file = new URL('package.json', directory);
+  const packaged = JSON.parse(readFileSync(file));
+  assert.equal(packaged.exports, './src/index.ts');
+  packaged.exports = './dist/index.js';
+  writeFileSync(file, JSON.stringify(packaged, null, 2) + '\n');
+}
 const pool = new Pool({ connectionString: database.toString() });
 const hash = (token) =>
   createHash('sha256').update(process.env.TOKEN_PEPPER).update('\0').update(token).digest();
