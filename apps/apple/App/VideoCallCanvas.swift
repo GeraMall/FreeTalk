@@ -183,7 +183,7 @@ struct FloatingCallPreview: View {
         ParticipantCard(participant: participant, account: account, mirrorSelf: mirrorSelf, side: height, tileSize: CGSize(width: width, height: height), compact: true, cameraOnly: cameraOnly)
             .overlay(RoundedRectangle(cornerRadius: 20).stroke(Brand.accent.opacity(0.65), lineWidth: 1))
             .shadow(color: .black.opacity(0.4), radius: 10, y: 4)
-            .gesture(DragGesture(minimumDistance: 6)
+            .gesture(DragGesture(minimumDistance: 6, coordinateSpace: .global)
                 .updating($drag) { value, state, _ in state = value.translation }
                 .onEnded { value in
                     placement = placement.moving(x: value.translation.width, y: value.translation.height,
