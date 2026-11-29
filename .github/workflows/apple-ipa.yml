@@ -33,6 +33,8 @@ jobs:
       - name: Select Xcode with the required App Store SDK
         run: sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
       - run: brew install xcodegen
+      - name: Core contract and session tests
+        run: swift test --package-path apps/apple/Packages/TRLKACore
       - name: Build and verify unsigned release IPA for iPhone and iPad
         run: |
           xcodebuild -version

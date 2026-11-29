@@ -39,6 +39,32 @@ final class AccountClientTests: XCTestCase {
 
     override func tearDown() { StubProtocol.handle = nil; super.tearDown() }
 
+    func testPasswordResetCanRecoverAfterExpiredCodeWithoutCreatingSession() async throws {
+        let vault = MemoryVault()
+        let api = try client(vault: vault)
+        let explanation = "Код неверный, истёк или исчерпаны попытки. Запросите новый код."
+        var resetAttempts = 0
+        StubProtocol.handle = { request in
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+            if request.url?.path == "/api/v1/auth/forgot-password" { return (200, "{}") }
+            XCTAssertEqual(request.url?.path, "/api/v1/auth/reset-password")
+            resetAttempts += 1
+            return resetAttempts == 1 ? (400, "{\"code\":\"INVALID_TOKEN\",\"message\":\"\(explanation)\"}") : (200, "{}")
+        }
+        do {
+            try await api.resetPassword(email: "a@example.com", code: "000000", password: "sample12345")
+            XCTFail("Expired reset code must be rejected")
+        } catch let error as APIError {
+            XCTAssertEqual(error.code, "INVALID_TOKEN")
+            XCTAssertEqual(error.localizedDescription, explanation)
+        }
+        try await api.forgotPassword(email: "a@example.com")
+        try await api.resetPassword(email: "a@example.com", code: "123456", password: "sample12345")
+        XCTAssertEqual(resetAttempts, 2)
+        XCTAssertNil(vault.read(), "Resetting a password must not silently sign in")
+    }
+
     func testRegistrationKeepsOptionalNameAndConsentVersion() throws {
         let input = Registration(email: " A@B.EXAMPLE ", username: " Alice ", displayName: " ",
                                  password: "test123456", birthDate: "2001-12-30", legalVersion: "v2",

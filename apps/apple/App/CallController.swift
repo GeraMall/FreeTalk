@@ -56,6 +56,7 @@ final class CallController {
     private var generation = 0
     private var cameraGeneration = 0
     private var ringTask: Task<Void, Never>?
+    private let joinDeadline = CallJoinDeadline()
     #if DEBUG
     private var previewFrames: Task<Void, Never>?
     private var previewScreenFrames: Task<Void, Never>?
@@ -205,6 +206,11 @@ final class CallController {
                     self.waiting.removeAll { $0.expiresAt <= Date() }
                 }
             }
+            joinDeadline.start { [weak self] in
+                guard let self, generation == expected, active, selfID.isEmpty else { return }
+                end()
+                error = "Не удалось подключиться к звонку. Проверьте соединение и попробуйте ещё раз."
+            }
             socket.start(url: { [client] in
                 try await client.readyEndpoint()
                 return try await client.signalingURL(roomID: room)
@@ -241,6 +247,7 @@ final class CallController {
             peers.values.forEach { $0.updateICE(updated) }
         case "joined-room":
             guard let id = message["selfId"] as? String else { return }
+            joinDeadline.cancel()
             let rejoining = !selfID.isEmpty
             phase = .connecting
             selfID = id; shouldCreate = false
@@ -373,6 +380,7 @@ final class CallController {
                     return
                 }
                 catch {
+                    guard expected == generation && active && !Task.isCancelled else { return }
                     if attempt == 4 { self.waiting = []; self.error = "Приглашение не отправлено. Можно войти по коду комнаты." }
                     else { try? await Task.sleep(for: .seconds(1.5)) }
                 }
@@ -657,6 +665,7 @@ final class CallController {
 
     func end() {
         generation += 1
+        joinDeadline.cancel()
         #if DEBUG
         stopPreviewScreen()
         previewCameras.values.forEach { $0.frames.cancel() }; previewCameras.removeAll()
