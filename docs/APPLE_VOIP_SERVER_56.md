@@ -159,3 +159,37 @@ Apple references:
 - [Sending notification requests to APNs](https://developer.apple.com/documentation/usernotifications/sending-notification-requests-to-apns)
 - [Token-based APNs connections](https://developer.apple.com/documentation/usernotifications/establishing-a-token-based-connection-to-apns)
 - [Handling APNs responses](https://developer.apple.com/documentation/usernotifications/handling-notification-responses-from-apns)
+
+## Installed production state — 2026-11-29
+
+Root installed API `0.4.0-beta.56` and additive schema
+`033_apple_voip_push` on Moscow primary185.225.201.129 after successful exact-source
+CI46282171132 (`0a416cba3af1baa89052416fad0f975636eb8ae1`). It passed 181 API tests,
+typecheck/build, all fresh PostgreSQL16 migrations and eight real HTTP/SQL
+integration groups. The final test includes the actual internal participant-join
+route, same-session pre-join cancellation and revocation/cleanup triggers.
+
+Installed archive SHA256:
+`0e45c93e8b73170c38d63b622658c39360c38188dc75704f178a6a098c77caed`.
+Locked production dependencies were preserved; no dependency was added for APNs.
+Primary/zero-active-room guards passed immediately before migration and API-only
+swap. No shadow API with duplicate workers was started against the live database.
+Signaling was not restarted. Rollback directory:
+`/opt/freetalk/api-rollback-56-20261129T160802Z`.
+
+Both public API hosts returned health200/version56 and401 for unauthenticated
+invitation-status access. Existing private-room ACL compiled file remained byte
+identical (`dd718995906dc7b3ccdab12c05a11a2ba3f71d9f600dd5ae167b1a4cb91d7b53`).
+HA export/sync completed at snapshot `2026-11-29T16:08:54Z`; the reserve191.44.38.60
+has matching API/provider/migration hashes and replicated schema033, while its
+API/signaling services remain stopped as required by its role.
+
+The running primary has **APNs credentials absent / provider disabled**. TLS
+HTTP/2 connections to both Apple's production and sandbox APNs endpoints passed;
+these connection-only probes sent no notification and do not establish push
+acceptance or phone delivery. No Apple key, signed native provisioning or physical
+device was available. Native237 remains a prepared unsigned build; enabling real
+background calls still requires that activation and signed-device verification.
+
+Evidence: `outputs/apple-voip-ci/final-success/report.json` and
+`outputs/apple-voip-release/{installed-primary.json,installed-reserve.json,apns-connectivity.jsonl}`.
