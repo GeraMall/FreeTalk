@@ -1,4 +1,28 @@
 {
+  "Не удалось проверить обновления": {
+    "en": "Could not check for updates",
+    "zh-CN": "无法检查更新",
+    "kk": "Жаңартуларды тексеру мүмкін болмады",
+    "be": "Не атрымалася праверыць абнаўленні",
+    "ka": "განახლებების შემოწმება ვერ მოხერხდა",
+    "es": "No se pudieron buscar actualizaciones"
+  },
+  "Для этой версии требуется более новая версия Android": {
+    "en": "This update requires a newer version of Android",
+    "zh-CN": "此更新需要更新版本的 Android",
+    "kk": "Бұл жаңарту үшін Android жүйесінің жаңарақ нұсқасы қажет",
+    "be": "Для гэтага абнаўлення патрэбная навейшая версія Android",
+    "ka": "ამ განახლებას Android-ის უფრო ახალი ვერსია სჭირდება",
+    "es": "Esta actualización requiere una versión más reciente de Android"
+  },
+  "Не удалось открыть ссылку": {
+    "en": "Could not open the link",
+    "zh-CN": "无法打开链接",
+    "kk": "Сілтемені ашу мүмкін болмады",
+    "be": "Не атрымалася адкрыць спасылку",
+    "ka": "ბმულის გახსნა ვერ მოხერხდა",
+    "es": "No se pudo abrir el enlace"
+  },
   "Стандарт для Mac": {
     "en": "Mac default",
     "zh-CN": "Mac 默认设置",

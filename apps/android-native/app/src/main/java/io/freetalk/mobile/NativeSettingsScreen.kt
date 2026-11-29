@@ -45,6 +45,7 @@ internal fun NativeSettingsScreen(api: FreeTalkApi, cache: MediaCache, user: Sig
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val offline = preview && BuildConfig.DEBUG
+    val updates = remember { AndroidUpdates(BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME, Build.VERSION.SDK_INT) }
     val openComputerLogin by rememberUpdatedState(rememberComputerLoginScan(api, preview = offline))
     val close by rememberUpdatedState(onClose)
     val userChanged by rememberUpdatedState(onUser)
@@ -162,7 +163,7 @@ internal fun NativeSettingsScreen(api: FreeTalkApi, cache: MediaCache, user: Sig
             "theme" -> { val theme = payload.getString("theme"); require(theme in setOf("default", "light", "black")); MobilePreferences.theme = theme; MobilePreferences.save(context); JSONObject() }
             "language" -> { val language = payload.getString("language"); require(language in setOf("ru", "en", "zh-CN", "kk", "be", "ka", "es")); MobilePreferences.language = language; MobilePreferences.save(context); JSONObject() }
             "reset" -> { NativeSettingsStore.reset(context); JSONObject() }
-            "cache.stats" -> withContext(Dispatchers.IO) { JSONObject().put("bytes", cache.sizeBytes()).put("entries", 0) }
+            "cache.stats" -> withContext(Dispatchers.IO) { JSONObject().put("bytes", cache.sizeBytes()).put("entries", cache.entryCount()) }
             "cache.clear" -> { withContext(Dispatchers.IO) { cache.clear() }; JSONObject() }
             "diagnostics" -> { val answer = CompletableDeferred<String>(); diagnosticResult = answer; diagnostic.launch("Trlka-Android-call-${System.currentTimeMillis()}.json"); answer.await() }
             "directory.default" -> "Видео/Trlka"
@@ -174,8 +175,11 @@ internal fun NativeSettingsScreen(api: FreeTalkApi, cache: MediaCache, user: Sig
                 context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "vnd.android.document/directory").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); JSONObject()
             }
             "microphone.sample" -> { check(permit(arrayOf(Manifest.permission.RECORD_AUDIO))) { "Разрешите доступ к микрофону" }; withContext(Dispatchers.IO) { recordSettingsSample(context) } }
-            "update.check" -> JSONObject().put("kind", "unavailable")
-            "update.open" -> { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://trlka.com/"))); JSONObject() }
+            "update.check" -> try { updates.check() }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (error: ApiException) { throw error }
+                catch (_: Exception) { throw ApiException("UPDATE_UNAVAILABLE", "Не удалось проверить обновления", 503) }
+            "update.open" -> { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(updates.downloadUrl()))); JSONObject() }
             "logout" -> { if (!offline) logout(); JSONObject() }
             "close" -> { close(); JSONObject() }
             else -> throw IllegalArgumentException("Неподдерживаемое действие")

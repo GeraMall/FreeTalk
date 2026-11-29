@@ -116,7 +116,8 @@ class ApiException(val code: String, message: String, val status: Int) : Illegal
 
 internal data class ServiceEntry(val id: String, val body: String, val author: String, val createdAt: String)
 
-class FreeTalkApi(private val sessions: SessionStore) {
+class FreeTalkApi internal constructor(private val sessions: RefreshTokenStore, private val servers: ServerEndpoints) {
+    constructor(sessions: SessionStore) : this(sessions, androidServers)
     private val linkPreviews = LinkedHashMap<String, JSONObject?>()
     suspend fun videoPreview(url: String): JSONObject? {
         synchronized(linkPreviews) { if (linkPreviews.containsKey(url)) return linkPreviews[url] }
@@ -130,7 +131,7 @@ class FreeTalkApi(private val sessions: SessionStore) {
     suspend fun previewImage(key: String): ByteArray = withContext(Dispatchers.IO) {
         require(Regex("^[a-f0-9]{64}$").matches(key))
         val token = accessToken ?: error("Требуется вход")
-        fun fetch(bearer: String): ByteArray = androidServers.execute("/v1/link-preview/image/$key") { it.header("Authorization", "Bearer $bearer").build() }.use { response ->
+        fun fetch(bearer: String): ByteArray = servers.execute("/v1/link-preview/image/$key") { it.header("Authorization", "Bearer $bearer").build() }.use { response ->
             if (!response.isSuccessful) throw ApiException("PREVIEW_FAILED", "Обложка недоступна", response.code)
             val body = response.body ?: error("Обложка недоступна")
             require(body.contentType()?.type == "image")
@@ -177,6 +178,9 @@ class FreeTalkApi(private val sessions: SessionStore) {
     }
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     private val refreshMutex = Mutex()
+    private val sessionLock = Any()
+    private var sessionGeneration = 0L
+    @Volatile
     var accessToken: String? = null
         private set
     private var currentUserId: String? = null
@@ -306,10 +310,16 @@ class FreeTalkApi(private val sessions: SessionStore) {
         UUID.fromString(messageId)
         val path = "/v1/messages/$messageId/file"
         val token = accessToken ?: throw ApiException("UNAUTHORIZED", "Требуется вход", 401)
-        val response = androidServers.execute(path) { it.header("Authorization", "Bearer $token").build() }
-        response.use {
+        fun download(bearer: String) = servers.execute(path) { it.header("Authorization", "Bearer $bearer").build() }.use {
             if (!it.isSuccessful) throw ApiException("FILE_FAILED", "Не удалось скачать файл (${it.code})", it.code)
             it.body?.byteStream()?.use { source -> copyBounded(source, output, 30L * 1024 * 1024) } ?: error("Пустой файл")
+        }
+        // Retry only an authentication rejection, before any bytes reached the destination.
+        // A failed/partial transfer must never be appended a second time to the SAF stream.
+        try { download(token) } catch (error: ApiException) {
+            if (error.status != 401) throw error
+            refreshMutex.withLock { if (accessToken == token) refresh(sessions.readRefreshToken() ?: throw error) }
+            download(accessToken ?: throw error)
         }
     }
 
@@ -499,7 +509,7 @@ class FreeTalkApi(private val sessions: SessionStore) {
 
     private suspend fun authorizedImage(path: String, limit: Long): ByteArray = withContext(Dispatchers.IO) {
         val token = accessToken ?: throw ApiException("UNAUTHORIZED", "Требуется вход", 401)
-        fun fetch(bearer: String): ByteArray = androidServers.execute(path) {
+        fun fetch(bearer: String): ByteArray = servers.execute(path) {
             it.header("Authorization", "Bearer $bearer").build()
         }.use { response ->
             if (!response.isSuccessful) throw ApiException("IMAGE_FAILED", "Не удалось загрузить фото (${response.code})", response.code)
@@ -541,28 +551,40 @@ class FreeTalkApi(private val sessions: SessionStore) {
         }
 
     private suspend fun refresh(refreshToken: String) {
+        val generation = synchronized(sessionLock) { sessionGeneration }
         val session = publicJson("/v1/auth/refresh", JSONObject().put("refreshToken", refreshToken)).getJSONObject("session")
-        accessToken = session.getString("accessToken")
-        sessions.saveRefreshToken(session.getString("refreshToken"))
+        synchronized(sessionLock) {
+            // Logout or another login owns the newer session. A late HTTP reply must not restore it.
+            if (sessionGeneration != generation) throw ApiException("UNAUTHORIZED", "Требуется вход", 401)
+            accessToken = session.getString("accessToken")
+            sessions.saveRefreshToken(session.getString("refreshToken"))
+        }
     }
 
     private fun acceptSession(json: JSONObject): SignedInSession {
         val session = json.getJSONObject("session")
         val user = parseUser(json.getJSONObject("user"))
-        currentUserId = user.id
-        accessToken = session.getString("accessToken")
+        val token = session.getString("accessToken")
         val refreshToken = session.getString("refreshToken")
-        sessions.saveRefreshToken(refreshToken)
-        return SignedInSession(user, accessToken!!, refreshToken)
+        synchronized(sessionLock) {
+            sessionGeneration++
+            currentUserId = user.id
+            accessToken = token
+            sessions.saveRefreshToken(refreshToken)
+        }
+        return SignedInSession(user, token, refreshToken)
     }
 
     private fun clearSession() {
-        accessToken = null; currentUserId = null; sessions.clear()
+        synchronized(sessionLock) {
+            sessionGeneration++
+            accessToken = null; currentUserId = null; sessions.clear()
+        }
         synchronized(linkPreviews) { linkPreviews.clear() }
         synchronized(this) { messagesCache.clear(); profileCache.clear(); cachedServiceMessages = null }
     }
 
-    private fun execute(path: String, build: (Request.Builder) -> Request): JSONObject = androidServers.execute(path, build).use { response ->
+    private fun execute(path: String, build: (Request.Builder) -> Request): JSONObject = servers.execute(path, build).use { response ->
         val json = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrElse { JSONObject() }
         if (!response.isSuccessful) throw ApiException(
             json.optString("code", "REQUEST_FAILED"),

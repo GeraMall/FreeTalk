@@ -10,11 +10,17 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-class SessionStore(context: Context) {
+interface RefreshTokenStore {
+    fun saveRefreshToken(token: String)
+    fun readRefreshToken(): String?
+    fun clear()
+}
+
+class SessionStore(context: Context) : RefreshTokenStore {
     private val preferences = context.getSharedPreferences("secure_session", Context.MODE_PRIVATE)
     private val alias = "freetalk-native-refresh-token"
 
-    fun saveRefreshToken(token: String) {
+    override fun saveRefreshToken(token: String) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         preferences.edit()
@@ -23,7 +29,7 @@ class SessionStore(context: Context) {
             .apply()
     }
 
-    fun readRefreshToken(): String? = runCatching {
+    override fun readRefreshToken(): String? = runCatching {
         val ciphertext = preferences.getString("ciphertext", null) ?: return null
         val iv = preferences.getString("iv", null) ?: return null
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -35,7 +41,7 @@ class SessionStore(context: Context) {
         String(cipher.doFinal(Base64.decode(ciphertext, Base64.NO_WRAP)))
     }.getOrNull()
 
-    fun clear() = preferences.edit().clear().apply()
+    override fun clear() = preferences.edit().clear().apply()
 
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

@@ -589,6 +589,7 @@ export function SettingsPanel({
               )}
               {tab === 'about' && (
                 <AboutTab
+                  nativeAndroid={nativeAndroid}
                   settings={settings}
                   onSetting={onSetting}
                   appVersion={appVersion}
@@ -2031,6 +2032,7 @@ function DevicesTab({
 }
 
 function AboutTab({
+  nativeAndroid,
   settings,
   onSetting,
   appVersion,
@@ -2042,6 +2044,7 @@ function AboutTab({
   diagnosticError,
   onSaveDiagnostics,
 }: {
+  nativeAndroid: boolean;
   appVersion: string;
   updateStatus: UpdateStatus;
   turnAvailable: boolean;
@@ -2121,7 +2124,8 @@ function AboutTab({
         </div>
         {updateStatus.kind === 'available' ? (
           <button className="primary compact settings-action-button" onClick={onInstallUpdate}>
-            <Download size={16} /> {t('Обновить до')} {updateStatus.version}
+            <Download size={16} /> {t(nativeAndroid ? 'Скачать' : 'Обновить до')}{' '}
+            {updateStatus.version}
           </button>
         ) : updateStatus.kind === 'downloading' ? (
           <div
@@ -2157,38 +2161,42 @@ function AboutTab({
           {diagnosticError && <small className="error-text">{diagnosticError}</small>}
         </div>
         <button className="secondary compact settings-action-button" onClick={onSaveDiagnostics}>
-          <Save size={16} /> {t('Сохранить на рабочий стол')}
+          <Save size={16} /> {t(nativeAndroid ? 'Сохранить' : 'Сохранить на рабочий стол')}
         </button>
       </div>
-      <div className="about-autostart">
-        <Toggle
-          label={t('Автоматически обновлять Trlka')}
-          description={
-            supported
-              ? t(
-                  'Проверять и устанавливать обновления автоматически, когда нет звонка или записи.',
-                )
-              : t('Настройка доступна в установленной версии Trlka.')
-          }
-          checked={settings.autoUpdate}
-          disabled={!supported}
-          onChange={(enabled) => onSetting({ autoUpdate: enabled }, false)}
-        />
-      </div>
-      <div className="about-autostart">
-        <Toggle
-          label={t('Запускать Trlka при включении компьютера')}
-          description={
-            supported
-              ? t('Приложение автоматически запустится вместе с системой.')
-              : t('Настройка доступна в установленной версии Trlka.')
-          }
-          checked={autostart}
-          disabled={!supported || autostartBusy}
-          onChange={(enabled) => void changeAutostart(enabled)}
-        />
-        {autostartError && <small className="error-text">{autostartError}</small>}
-      </div>
+      {!nativeAndroid && (
+        <>
+          <div className="about-autostart">
+            <Toggle
+              label={t('Автоматически обновлять Trlka')}
+              description={
+                supported
+                  ? t(
+                      'Проверять и устанавливать обновления автоматически, когда нет звонка или записи.',
+                    )
+                  : t('Настройка доступна в установленной версии Trlka.')
+              }
+              checked={settings.autoUpdate}
+              disabled={!supported}
+              onChange={(enabled) => onSetting({ autoUpdate: enabled }, false)}
+            />
+          </div>
+          <div className="about-autostart">
+            <Toggle
+              label={t('Запускать Trlka при включении компьютера')}
+              description={
+                supported
+                  ? t('Приложение автоматически запустится вместе с системой.')
+                  : t('Настройка доступна в установленной версии Trlka.')
+              }
+              checked={autostart}
+              disabled={!supported || autostartBusy}
+              onChange={(enabled) => void changeAutostart(enabled)}
+            />
+            {autostartError && <small className="error-text">{autostartError}</small>}
+          </div>
+        </>
+      )}
     </section>
   );
 }

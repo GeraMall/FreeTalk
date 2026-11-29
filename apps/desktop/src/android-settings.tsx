@@ -139,10 +139,17 @@ export function SharedAndroidSettings({ initial }: { initial: Bootstrap }) {
           void host
             .request<UpdateStatus>('update.check')
             .then(setUpdate)
-            .catch(() => setUpdate({ kind: 'error', message: 'Не удалось проверить обновления' }));
+            .catch((error) =>
+              setUpdate({
+                kind: 'error',
+                message: t(
+                  error instanceof Error ? error.message : 'Не удалось проверить обновления',
+                ),
+              }),
+            );
         }}
         onInstallUpdate={() => {
-          void host.request('update.open');
+          void host.request('update.open').catch(() => setNotice(t('Не удалось открыть ссылку')));
         }}
         onSaveDiagnostics={() => host.request<string>('diagnostics')}
         onSaveProfile={async (name, avatar, username, bio, cover) => {

@@ -169,6 +169,16 @@ describe('SettingsPanel profile actions', () => {
     fireEvent.click(startup);
     await waitFor(() => expect(nativeToggle).toHaveBeenCalledWith(false));
   });
+  it('offers manual checking without unsupported computer autostart or silent installs on Android', () => {
+    const view = renderProfile(undefined, undefined, true);
+    fireEvent.click(view.getByRole('button', { name: 'О приложении' }));
+    expect(view.getByRole('button', { name: 'Проверить' })).toBeTruthy();
+    expect(view.getByRole('button', { name: 'Сохранить' })).toBeTruthy();
+    expect(view.queryByRole('switch', { name: 'Автоматически обновлять Trlka' })).toBeNull();
+    expect(
+      view.queryByRole('switch', { name: 'Запускать Trlka при включении компьютера' }),
+    ).toBeNull();
+  });
   it('shows the profile summary before revealing editable fields with the pencil', () => {
     const { getByRole, queryByRole, container } = renderProfile();
     expect(queryByRole('textbox', { name: /О себе/ })).toBeNull();

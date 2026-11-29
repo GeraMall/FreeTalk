@@ -5,6 +5,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -31,6 +32,21 @@ class SharedSettingsTest {
         SharedSettingsUi.click("Готово")
         compose.waitUntil(10_000) { compose.activity.previewProfile.displayName == "Android Profile" }
         compose.onNodeWithText("Добрый вечер,\nAndroid Profile").assertIsDisplayed()
+    }
+
+    @Test fun cachedMediaCanBeClearedThroughTheVisibleSettingsControl() {
+        val directory = java.io.File(compose.activity.cacheDir, "design-preview").apply { mkdirs() }
+        val cached = java.io.File(directory, "settings-cache-test").apply { writeBytes(ByteArray(2048)) }
+        try {
+            show("settings-chats")
+            SharedSettingsUi.wait("Очистить кэш")
+            val button = "[...document.querySelectorAll('button')].find(e=>e.textContent.includes('Очистить кэш'))"
+            compose.waitUntil(10_000) { SharedSettingsUi.evaluate("Boolean($button && !$button.disabled)") == "true" }
+            SharedSettingsUi.click("Очистить кэш")
+            compose.waitUntil(5_000) { !cached.exists() }
+            compose.waitUntil(5_000) { SharedSettingsUi.evaluate("Boolean($button?.disabled)") == "true" }
+            assertTrue(directory.listFiles().orEmpty().isEmpty())
+        } finally { cached.delete() }
     }
 
     @Test fun qrShortcutCanBeHiddenWithoutLosingTheSettingsScanner() {
