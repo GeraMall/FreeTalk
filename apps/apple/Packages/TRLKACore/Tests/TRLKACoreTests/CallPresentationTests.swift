@@ -18,6 +18,8 @@ final class CallPresentationTests: XCTestCase {
 
     func testOwnCameraStaysInPreviewUntilPeerSendsVideo() {
         XCTAssertEqual(stage(["self"]), .directVideo(primary: "peer", secondary: "self"))
+        XCTAssertEqual(stage(["self"], preferred: "self"), .directVideo(primary: "self", secondary: "peer"))
+        XCTAssertEqual(stage(["self"], preferred: "peer"), .directVideo(primary: "peer", secondary: "self"))
         XCTAssertEqual(stage(["self"], members: ["self"]), .directVideo(primary: "self", secondary: nil))
     }
 

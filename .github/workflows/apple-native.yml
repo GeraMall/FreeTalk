@@ -134,19 +134,24 @@ jobs:
                           print(error.stdout, error.stderr, flush=True)
                       raise RuntimeError(f'TRLKA exited before capturing {mode}')
                   subprocess.run(['xcrun','simctl','io',uid,'screenshot',f'build/previews/{family}-{mode}.png'],check=True)
-              if screen_share or (family == 'iPhone' and not quick):
-                  bundle = f'build/{family}-ScreenShare.xcresult' if screen_share else 'build/UITests.xcresult'
+              if screen_share or not quick:
+                  bundle = f'build/{family}-ScreenShare.xcresult' if screen_share else f'build/{family}-UITests.xcresult'
                   test = ['xcodebuild','test','-project','TRLKA.xcodeproj','-scheme','TRLKA-iOS',
                           '-destination',f'platform=iOS Simulator,id={uid}','-derivedDataPath','build/ios',
                           '-parallel-testing-enabled','NO','-resultBundlePath',bundle,'CODE_SIGN_IDENTITY=-']
                   if screen_share:
                       test.append('-only-testing:TRLKA-UITests/InterfaceTests/testScreenShareFillsBothOrientationsAndReturnsToEqualTilesWhenItEnds')
-                  result = subprocess.run(test, check=not screen_share)
+                  elif family == 'iPad':
+                      test.extend(['-only-testing:TRLKA-UITests/InterfaceTests/testDirectVideoOpensRemoteWithDraggablePreviewAndResetsAfterCameraOff',
+                                   '-only-testing:TRLKA-UITests/InterfaceTests/testScreenShareFillsBothOrientationsAndReturnsToEqualTilesWhenItEnds'])
+                  result = subprocess.run(test, check=False)
+                  subprocess.run(['xcrun','xcresulttool','export','attachments','--path',bundle,
+                                  '--output-path',f'build/previews/{family}-attachments'],check=False)
                   if result.returncode:
                       failed_screen_share.append(family)
               subprocess.run(['xcrun','simctl','shutdown',uid],check=True)
           if failed_screen_share:
-              raise RuntimeError('Screen-share test failed on ' + ', '.join(failed_screen_share))
+              raise RuntimeError('Interface tests failed on ' + ', '.join(failed_screen_share))
           PY
       - name: Package local Mac preview
         if: inputs.call_preview_only != true && inputs.non_call_preview_only != true && inputs.screen_share_test_only != true
@@ -165,7 +170,8 @@ jobs:
           name: TRLKA-Apple-development-preview
           path: |
             apps/apple/build/TRLKA-macOS-preview.zip
-            apps/apple/build/previews/*.png
+            apps/apple/build/previews/**/*.png
+            apps/apple/build/previews/**/*.json
             apps/apple/build/previews/*.ips
             apps/apple/build/*.xcresult
           retention-days: 14

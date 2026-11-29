@@ -19,7 +19,8 @@ public enum CallPresentation: Equatable, Sendable {
             let primary: String
             if let preferredCamera, cameras.contains(preferredCamera) { primary = preferredCamera }
             else { primary = remote ?? participants.first ?? selfID }
-            let secondary = participants.first { $0 != primary && cameras.contains($0) }
+            // Keep the partner's avatar as a return target when only our own camera is expanded.
+            let secondary = primary == selfID ? remote : participants.first { $0 != primary && cameras.contains($0) }
             self = .directVideo(primary: primary, secondary: secondary)
         } else if !cameras.isEmpty || !screens.isEmpty || !compact {
             self = .tiles

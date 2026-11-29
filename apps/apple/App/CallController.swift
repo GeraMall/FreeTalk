@@ -564,7 +564,8 @@ final class CallController {
     #if os(iOS)
     /// Reuse the current video source and sender so the other person never needs to reconnect.
     func switchCamera() async {
-        guard active, cameraOn, !cameraBusy, let capture = capturer else { return }
+        guard active, cameraOn, !cameraBusy, let capture = capturer, let source = cameraSource else { return }
+        defer { withExtendedLifetime(source) {} }
         let next: AVCaptureDevice.Position = cameraPosition == .front ? .back : .front
         guard let device = RTCCameraVideoCapturer.captureDevices().first(where: { $0.position == next }) else {
             error = "Другая камера недоступна."; return
