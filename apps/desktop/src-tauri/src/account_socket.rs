@@ -75,7 +75,8 @@ pub(crate) async fn run(
                 }
             }
             let mut ready = false;
-            let mut last_received = Instant::now();
+            let opened_at = Instant::now();
+            let mut last_received = opened_at;
             let mut watchdog = tokio::time::interval(Duration::from_secs(5));
             while !authentication_failed {
                 if !current() {
@@ -130,7 +131,8 @@ pub(crate) async fn run(
                     _ = watchdog.tick() => {
                         // A missed server heartbeat or pre-auth stall must not leave a
                         // half-open socket indefinitely after a network/sleep transition.
-                        if last_received.elapsed() > Duration::from_secs(if ready {75} else {10}) { break; }
+                        if (!ready && opened_at.elapsed() >= Duration::from_secs(10))
+                            || (ready && last_received.elapsed() >= Duration::from_secs(75)) { break; }
                     }
                 }
             }
@@ -290,5 +292,84 @@ mod tests {
             }
             assert_eq!(final_reason,Some((1006,"Account reconnect attempts exhausted".into())));
         }).await.expect("native retry failover scenario stalled");
+    }
+
+    #[tokio::test]
+    async fn macos_background_heartbeats_cannot_extend_authentication_deadline() {
+        timeout(Duration::from_secs(20), authentication_deadline_scenario())
+            .await
+            .expect("native authentication deadline scenario stalled");
+    }
+
+    async fn authentication_deadline_scenario() {
+        use tokio_tungstenite::tungstenite::protocol::CloseFrame;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (send, receive) = mpsc::unbounded_channel();
+        let (events, mut renderer) = mpsc::unbounded_channel();
+        let worker = tokio::spawn(async move {
+            run(
+                &format!("ws://{address}/v1/chats/realtime"),
+                receive,
+                events,
+                |_| {},
+                || true,
+                || {},
+            )
+            .await;
+        });
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut server = accept_async(tcp).await.unwrap();
+        assert!(matches!(
+            renderer.recv().await,
+            Some(NativeSignalEvent::Open { .. })
+        ));
+        let authentication =
+            r#"{"type":"authenticate","token":"fixture-not-a-real-account-token-12345"}"#;
+        send.send(NativeCommand::Send(authentication.into()))
+            .unwrap();
+        assert!(
+            matches!(server.next().await,Some(Ok(Message::Text(value))) if value.as_str()==authentication)
+        );
+        let started = Instant::now();
+        let (mut writer, mut reader) = server.split();
+        let mut heartbeat = tokio::time::interval(Duration::from_millis(500));
+        let mut pongs = 0;
+        // A transport can remain responsive without ever authenticating. Its
+        // heartbeats must not restart the account's absolute ready deadline.
+        loop {
+            tokio::select! {
+                _ = heartbeat.tick() => {
+                    if writer.send(Message::Ping(vec![1].into())).await.is_err() { break; }
+                },
+                message = reader.next() => match message {
+                    Some(Ok(Message::Pong(_))) => pongs += 1,
+                    Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
+                    _ => {},
+                },
+            }
+        }
+        assert!(pongs >= 10, "heartbeat traffic was not exercised");
+        assert!(started.elapsed() >= Duration::from_secs(9));
+        assert!(started.elapsed() < Duration::from_secs(13));
+        drop(writer);
+        drop(reader);
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut server = accept_async(tcp).await.unwrap();
+        assert!(
+            matches!(server.next().await,Some(Ok(Message::Text(value))) if value.as_str()==authentication)
+        );
+        server
+            .close(Some(CloseFrame {
+                code: 4401.into(),
+                reason: "Unauthorized".into(),
+            }))
+            .await
+            .unwrap();
+        worker.await.unwrap();
+        assert!(matches!(
+            renderer.recv().await,
+            Some(NativeSignalEvent::Close { code: 4401, .. })
+        ));
     }
 }
