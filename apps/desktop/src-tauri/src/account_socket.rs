@@ -47,6 +47,7 @@ pub(crate) async fn run(
                 return;
             }
             let (mut writer, mut reader) = socket.split();
+            let mut authentication_failed = false;
             if first {
                 first = false;
                 let header = |name: &str| {
@@ -70,14 +71,13 @@ pub(crate) async fn run(
                     .await,
                     Ok(Ok(()))
                 ) {
-                    disconnected();
-                    continue;
+                    authentication_failed = true;
                 }
             }
             let mut ready = false;
             let mut last_received = Instant::now();
             let mut watchdog = tokio::time::interval(Duration::from_secs(5));
-            loop {
+            while !authentication_failed {
                 if !current() {
                     let _ = timeout(Duration::from_secs(1), writer.close()).await;
                     close(&events, 1000, "Account changed", "client");
@@ -142,6 +142,17 @@ pub(crate) async fn run(
         }
         if !current() {
             close(&events, 1000, "Account changed", "client");
+            return;
+        }
+        if attempt >= 3 {
+            // Hand a prolonged outage back to the existing JS endpoint pool and
+            // token refresh path instead of retrying one dead host forever.
+            close(
+                &events,
+                1006,
+                "Account reconnect attempts exhausted",
+                "transport",
+            );
             return;
         }
         let delay = Duration::from_secs((1u64 << attempt.min(5)).min(30));
@@ -248,5 +259,36 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn macos_background_hands_repeated_failure_back_to_endpoint_failover() {
+        timeout(Duration::from_secs(15), async {
+            let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address=listener.local_addr().unwrap();
+            let (send,receive)=mpsc::unbounded_channel();
+            let (events,mut renderer)=mpsc::unbounded_channel();
+            let worker=tokio::spawn(async move {
+                run(&format!("ws://{address}/v1/chats/realtime"),receive,events,|_|{},||true,||{}).await;
+            });
+            let authentication=r#"{"type":"authenticate","token":"fixture-not-a-real-account-token-12345"}"#;
+            for attempt in 0..4 {
+                let (tcp,_)=listener.accept().await.unwrap();
+                let mut server=accept_async(tcp).await.unwrap();
+                if attempt==0 {
+                    assert!(matches!(renderer.recv().await,Some(NativeSignalEvent::Open{..})));
+                    send.send(NativeCommand::Send(authentication.into())).unwrap();
+                }
+                assert!(matches!(server.next().await,Some(Ok(Message::Text(value))) if value.as_str()==authentication));
+                if attempt==0 { server.send(Message::Text(r#"{"type":"ready"}"#.into())).await.unwrap(); }
+                server.close(None).await.unwrap();
+            }
+            worker.await.unwrap();
+            let mut final_reason=None;
+            while let Some(event)=renderer.recv().await {
+                if let NativeSignalEvent::Close{code,reason,..}=event { final_reason=Some((code,reason)); }
+            }
+            assert_eq!(final_reason,Some((1006,"Account reconnect attempts exhausted".into())));
+        }).await.expect("native retry failover scenario stalled");
     }
 }

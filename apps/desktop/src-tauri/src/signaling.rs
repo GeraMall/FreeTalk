@@ -194,11 +194,18 @@ pub async fn signaling_receive(
     state: State<'_, NativeSignalingState>,
     connection_id: String,
 ) -> Result<NativeSignalEvent, String> {
-    let events = {
+    receive_next(&state, &connection_id).await
+}
+
+async fn receive_next(
+    state: &NativeSignalingState,
+    connection_id: &str,
+) -> Result<NativeSignalEvent, String> {
+    let (events, _generation) = {
         let connections = state.connections.lock().await;
         connections
-            .get(&connection_id)
-            .map(|connection| Arc::clone(&connection.events))
+            .get(connection_id)
+            .map(|connection| (Arc::clone(&connection.events), connection.generation))
             .ok_or_else(|| "Нативный сигналинг не подключён".to_string())?
     };
 
@@ -208,6 +215,16 @@ pub async fn signaling_receive(
         .recv()
         .await
         .ok_or_else(|| "Нативный сигналинг уже закрыт".to_string())?;
+    #[cfg(target_os = "macos")]
+    if matches!(event, NativeSignalEvent::Close { .. }) {
+        let mut connections = state.connections.lock().await;
+        if connections
+            .get(connection_id)
+            .is_some_and(|connection| connection.account && connection.generation == _generation)
+        {
+            connections.remove(connection_id);
+        }
+    }
     Ok(event)
 }
 
@@ -269,14 +286,8 @@ async fn run_connection(
         )
         .await;
         crate::macos_call_notifications::unregister_connection(&connection_id, generation);
-        let state = app.state::<NativeSignalingState>();
-        let mut connections = state.connections.lock().await;
-        if connections
-            .get(&connection_id)
-            .is_some_and(|connection| connection.generation == generation)
-        {
-            connections.remove(&connection_id);
-        }
+        // Preserve queued packets and the terminal reason until the renderer
+        // drains Close. Removing here loses 4401/Session ended behind old frames.
         return;
     }
     let max_event_bytes = if Url::parse(&url).is_ok_and(|url| url.path() == "/ws") {
@@ -401,6 +412,48 @@ pub fn resume_account_connections(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::{message_metadata, validate_message, validate_url, NativeSignalEvent};
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn macos_background_keeps_terminal_reason_behind_unread_events() {
+        use super::{receive_next, ConnectionControl, NativeSignalingState};
+        use std::sync::Arc;
+        use tokio::sync::{mpsc, Mutex};
+        let state = NativeSignalingState::default();
+        let (commands, _) = mpsc::unbounded_channel();
+        let (events, receiver) = mpsc::unbounded_channel();
+        state.connections.lock().await.insert(
+            "account".into(),
+            ConnectionControl {
+                generation: 7,
+                commands,
+                events: Arc::new(Mutex::new(receiver)),
+                account: true,
+            },
+        );
+        events
+            .send(NativeSignalEvent::Message {
+                data: r#"{"type":"ready"}"#.into(),
+            })
+            .unwrap();
+        events
+            .send(NativeSignalEvent::Close {
+                code: 4401,
+                reason: "Session ended".into(),
+                initiated_by: "server".into(),
+            })
+            .unwrap();
+        drop(events);
+        assert!(matches!(
+            receive_next(&state, "account").await,
+            Ok(NativeSignalEvent::Message { .. })
+        ));
+        assert!(state.connections.lock().await.contains_key("account"));
+        assert!(
+            matches!(receive_next(&state,"account").await,Ok(NativeSignalEvent::Close{code:4401,reason,..}) if reason=="Session ended")
+        );
+        assert!(!state.connections.lock().await.contains_key("account"));
+    }
 
     #[test]
     fn only_allows_freetalk_or_local_signaling() {
