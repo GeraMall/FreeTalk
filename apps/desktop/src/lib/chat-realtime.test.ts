@@ -186,6 +186,43 @@ describe('ChatRealtimeClient', () => {
     client.stop();
   });
 
+  it('replaces a stale native-resume socket with fresh authentication and ignores late events', async () => {
+    vi.useFakeTimers();
+    const token = vi.mocked(accountClient.realtimeAccessToken);
+    token.mockResolvedValueOnce('b'.repeat(48)).mockResolvedValueOnce('c'.repeat(48));
+    const onReady = vi.fn();
+    const listener = vi.fn();
+    const client = new ChatRealtimeClient(listener, undefined, onReady);
+    client.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const first = FakeWebSocket.instances[0]!;
+    const close = vi.spyOn(first, 'close');
+    first.open();
+    expect(JSON.parse(first.sent[0]!)).toEqual({ type: 'authenticate', token: 'b'.repeat(48) });
+    first.receive({ type: 'ready' });
+
+    client.reconnect();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(close).toHaveBeenCalledOnce();
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    const second = FakeWebSocket.instances[1]!;
+    second.open();
+    expect(JSON.parse(second.sent[0]!)).toEqual({ type: 'authenticate', token: 'c'.repeat(48) });
+    first.receive({ type: 'ready' });
+    first.receive({ type: 'call-invitation-resolved', invitationId: crypto.randomUUID() });
+    first.close();
+    expect(onReady).toHaveBeenCalledTimes(1);
+    expect(listener).not.toHaveBeenCalled();
+    second.receive({ type: 'ready' });
+    expect(onReady).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    client.stop();
+    client.reconnect();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+  });
+
   it('keeps a hidden window online, becomes away on idle, and goes offline only on stop', async () => {
     vi.useFakeTimers();
     const onPresence = vi.fn();

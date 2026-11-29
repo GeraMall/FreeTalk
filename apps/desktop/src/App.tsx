@@ -55,6 +55,12 @@ import { markVoiceActivity, setCallActive } from './lib/presence-activity';
 import { queueCallTimeoutNotice, startServiceDelivery } from './lib/service-chat';
 import { IncomingCallRingtone } from './lib/incoming-call-ringtone';
 import {
+  isMacDesktop,
+  MacBackgroundCalls,
+  type MacIncomingCallAction,
+} from './lib/macos-background-calls';
+import { pendingCallInvitation } from './lib/pending-call-invitation';
+import {
   VideoManager,
   ScreenCaptureCancelledError,
   type LocalVideoState,
@@ -311,6 +317,14 @@ export function App() {
   const notificationSounds = useRef(new NotificationSounds());
   const incomingCallRingtone = useRef(new IncomingCallRingtone());
   const incomingCallRef = useRef<IncomingCallInvitation | undefined>(undefined);
+  const macBackgroundCalls = useRef(new MacBackgroundCalls());
+  const incomingRealtime = useRef<ChatRealtimeClient | undefined>(undefined);
+  const incomingResponse = useRef<object | undefined>(undefined);
+  const nativeCallAction = useRef<(action: MacIncomingCallAction) => void>(() => undefined);
+  const nativeCallResume = useRef<() => void>(() => undefined);
+  const lastNativeResume = useRef(0);
+  const nativeCallEpoch = useRef(0);
+  const incomingAccountId = accountUser?.id;
   const settingsRef = useRef(settings);
   const updateCallBusy = useRef(false);
   updateCallBusy.current = Boolean(
@@ -461,13 +475,21 @@ export function App() {
 
   useEffect(() => {
     const ringtone = incomingCallRingtone.current;
-    if (!accountUser) {
+    const nativeCalls = macBackgroundCalls.current;
+    nativeCallEpoch.current += 1;
+    let disposed = false;
+    if (!incomingAccountId) {
+      nativeCalls.stop();
       ringtone.stop();
       setIncomingCall(undefined);
       return;
     }
     const realtime = new ChatRealtimeClient((event) => {
       if (event.type === 'incoming-call') {
+        if (Date.parse(event.expiresAt) <= Date.now()) {
+          nativeCalls.resolve(event.invitationId);
+          return;
+        }
         const invitation: IncomingCallInvitation = {
           invitationId: event.invitationId,
           roomId: event.roomId,
@@ -476,12 +498,14 @@ export function App() {
         };
         setIncomingCall(invitation);
         setIncomingCallBusy(false);
-        void ringtone.start(settingsRef.current);
+        if (nativeCalls.managed) ringtone.stop();
+        else void ringtone.start(settingsRef.current);
       } else if (
         event.type === 'call-invitation-resolved' &&
         incomingCallRef.current?.invitationId === event.invitationId
       ) {
         ringtone.stop();
+        nativeCalls.resolve(event.invitationId);
         closeIncomingCallNotification(event.invitationId);
         setIncomingCall(undefined);
         setIncomingCallBusy(false);
@@ -498,12 +522,36 @@ export function App() {
         });
       }
     });
-    realtime.start();
+    incomingRealtime.current = realtime;
+    if (isMacDesktop()) {
+      void nativeCalls
+        .start(
+          incomingAccountId,
+          settingsRef.current,
+          (action) => nativeCallAction.current(action),
+          () => nativeCallResume.current(),
+        )
+        .then(() => {
+          if (!disposed) realtime.start();
+        });
+    } else realtime.start();
     return () => {
+      disposed = true;
+      nativeCallEpoch.current += 1;
       realtime.stop();
+      nativeCalls.stop();
+      if (incomingRealtime.current === realtime) incomingRealtime.current = undefined;
+      incomingResponse.current = undefined;
       ringtone.stop();
     };
-  }, [accountUser]);
+  }, [incomingAccountId]);
+
+  useEffect(() => {
+    macBackgroundCalls.current.update({
+      incomingCallSound: settings.incomingCallSound,
+      outputVolume: settings.outputVolume,
+    });
+  }, [settings.incomingCallSound, settings.outputVolume]);
 
   useEffect(() => {
     if (!incomingCall) return;
@@ -515,6 +563,7 @@ export function App() {
       setIncomingCallSeconds(seconds);
       if (seconds === 0) {
         incomingCallRingtone.current.stop();
+        macBackgroundCalls.current.resolve(incomingCall.invitationId);
         setIncomingCall(undefined);
       }
     };
@@ -1749,6 +1798,8 @@ export function App() {
   };
 
   const logoutAccount = async () => {
+    nativeCallEpoch.current += 1;
+    macBackgroundCalls.current.stop();
     browserResume.current = undefined;
     clearBrowserActiveCall();
     cleanup();
@@ -1802,20 +1853,37 @@ export function App() {
     }
   };
 
-  const respondToIncomingCall = async (action: 'accept' | 'decline') => {
-    const invitation = incomingCallRef.current;
-    if (!invitation || incomingCallBusy) return;
+  const respondToIncomingCall = async (
+    action: 'accept' | 'decline',
+    selected?: IncomingCallInvitation,
+  ) => {
+    const invitation = selected ?? incomingCallRef.current;
+    const userId = accountUser?.id;
+    const epoch = nativeCallEpoch.current;
+    if (!invitation || !userId || incomingResponse.current) return;
+    const operation = {};
+    incomingResponse.current = operation;
+    macBackgroundCalls.current.resolve(invitation.invitationId);
     setIncomingCallBusy(true);
     try {
+      if (isMacDesktop() && !(await pendingCallInvitation(invitation.invitationId, userId))) {
+        if (nativeCallEpoch.current !== epoch) return;
+        if (incomingCallRef.current?.invitationId === invitation.invitationId)
+          setIncomingCall(undefined);
+        return;
+      }
+      if (nativeCallEpoch.current !== epoch || incomingResponse.current !== operation) return;
       const result = await accountClient.request<{
         invitation: { roomId: string; chatId?: string; status: 'accepted' | 'declined' };
       }>(`/v1/call-invitations/${invitation.invitationId}/respond`, {
         method: 'POST',
         body: JSON.stringify({ action }),
       });
+      if (accountClient.user?.id !== userId || incomingResponse.current !== operation) return;
       incomingCallRingtone.current.stop();
       closeIncomingCallNotification(invitation.invitationId);
-      setIncomingCall(undefined);
+      if (incomingCallRef.current?.invitationId === invitation.invitationId)
+        setIncomingCall(undefined);
       if (action === 'accept') {
         if (roomId) {
           browserResume.current = undefined;
@@ -1828,12 +1896,73 @@ export function App() {
         });
       }
     } catch (caught) {
+      if (incomingResponse.current !== operation) return;
       incomingCallRingtone.current.stop();
-      setIncomingCall(undefined);
+      if (incomingCallRef.current?.invitationId === invitation.invitationId)
+        setIncomingCall(undefined);
       setError(caught instanceof Error ? caught.message : 'Приглашение больше недоступно');
     } finally {
-      setIncomingCallBusy(false);
+      if (incomingResponse.current === operation) {
+        incomingResponse.current = undefined;
+        setIncomingCallBusy(false);
+      }
     }
+  };
+
+  nativeCallAction.current = (event) => {
+    const userId = accountUser?.id;
+    const epoch = nativeCallEpoch.current;
+    if (!userId || incomingResponse.current) return;
+    const current = incomingCallRef.current;
+    if (current && current.invitationId !== event.invitationId) {
+      macBackgroundCalls.current.resolve(event.invitationId);
+      return;
+    }
+    void pendingCallInvitation(event.invitationId, userId)
+      .then((invitation) => {
+        if (accountClient.user?.id !== userId || nativeCallEpoch.current !== epoch) return;
+        const latest = incomingCallRef.current;
+        if (latest && latest.invitationId !== event.invitationId) return;
+        if (!invitation) {
+          macBackgroundCalls.current.resolve(event.invitationId);
+          if (latest?.invitationId === event.invitationId) setIncomingCall(undefined);
+          return;
+        }
+        incomingCallRef.current = invitation;
+        setIncomingCall(invitation);
+        if (event.action !== 'open') void respondToIncomingCall(event.action, invitation);
+      })
+      .catch(() => {
+        if (accountClient.user?.id === userId && nativeCallEpoch.current === epoch)
+          setError(
+            'Не удалось проверить входящий вызов. Проверьте соединение и попробуйте ещё раз.',
+          );
+      });
+  };
+
+  nativeCallResume.current = () => {
+    const userId = accountUser?.id;
+    const epoch = nativeCallEpoch.current;
+    if (!userId || Date.now() - lastNativeResume.current < 1_000) return;
+    lastNativeResume.current = Date.now();
+    incomingRealtime.current?.reconnect();
+    const current = incomingCallRef.current;
+    if (!current) return;
+    void pendingCallInvitation(current.invitationId, userId)
+      .then((invitation) => {
+        if (
+          nativeCallEpoch.current !== epoch ||
+          accountClient.user?.id !== userId ||
+          incomingCallRef.current?.invitationId !== current.invitationId
+        )
+          return;
+        if (invitation) setIncomingCall(invitation);
+        else {
+          macBackgroundCalls.current.resolve(current.invitationId);
+          setIncomingCall(undefined);
+        }
+      })
+      .catch(() => undefined);
   };
 
   const selectInput = async (deviceId: string) => {

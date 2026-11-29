@@ -97,9 +97,11 @@ export class ChatRealtimeClient {
     this.connecting = true;
     const generation = ++this.generation;
     try {
+      const userId = accountClient.user?.id;
       const token = await accountClient.realtimeAccessToken();
-      if (this.stopped || generation !== this.generation) return;
-      const socket = createAccountSocket(accountRealtimeUrl());
+      if (this.stopped || generation !== this.generation || accountClient.user?.id !== userId)
+        return;
+      const socket = createAccountSocket(accountRealtimeUrl(), userId);
       this.socket = socket;
       const connectTimeout = window.setTimeout(() => socket.close(), CONNECT_TIMEOUT_MS);
 
@@ -158,6 +160,21 @@ export class ChatRealtimeClient {
     } finally {
       if (generation === this.generation) this.connecting = false;
     }
+  }
+
+  /** A native wake/unlock must replace an apparently open but stale connection. */
+  reconnect() {
+    if (this.stopped) return;
+    this.generation += 1;
+    this.connecting = false;
+    this.authenticated = false;
+    if (this.retryTimer !== undefined) window.clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
+    this.attempt = 0;
+    const previous = this.socket;
+    this.socket = undefined;
+    previous?.close(1000, 'Native resume');
+    void this.connect();
   }
 
   private readonly handleNetworkOnline = () => {

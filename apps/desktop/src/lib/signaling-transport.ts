@@ -59,7 +59,11 @@ class NativeSignalSocket extends EventTarget implements SignalSocket {
   private commandQueue: Promise<unknown> = Promise.resolve();
   private closeDispatched = false;
 
-  constructor(url: string, correlationId: string) {
+  constructor(
+    url: string,
+    correlationId: string,
+    private readonly accountUserId?: string,
+  ) {
     super();
     this.correlationId = correlationId;
     void this.connect(url);
@@ -147,7 +151,11 @@ class NativeSignalSocket extends EventTarget implements SignalSocket {
 
   private async connect(url: string) {
     try {
-      await invoke('signaling_connect', { connectionId: this.correlationId, url });
+      await invoke('signaling_connect', {
+        connectionId: this.correlationId,
+        url,
+        accountUserId: this.accountUserId,
+      });
       while (this.readyState !== WebSocket.CLOSED) {
         const event = await invoke<NativeSignalEvent>('signaling_receive', {
           connectionId: this.correlationId,
@@ -173,11 +181,14 @@ export function createSignalSocket(url: string): SignalSocket {
 }
 
 /** Account presence must keep answering server pings even when the window is hidden. */
-export function createAccountSocket(url: string): SignalSocket {
+export function createAccountSocket(url: string, accountUserId?: string): SignalSocket {
   const correlationId = crypto.randomUUID();
   const selected = currentSocketUrl(url);
   if (isTauri())
-    return trackEndpoint(new NativeSignalSocket(selected.url, correlationId), selected.base);
+    return trackEndpoint(
+      new NativeSignalSocket(selected.url, correlationId, accountUserId),
+      selected.base,
+    );
   const socket = new WebSocket(selected.url) as WebSocket & { correlationId: string };
   Object.defineProperty(socket, 'correlationId', { value: correlationId });
   return trackEndpoint(socket, selected.base);
