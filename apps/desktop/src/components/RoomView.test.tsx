@@ -20,7 +20,16 @@ const participants: Participant[] = [
   { id: selfId, name: 'Гера', muted: false, isOwner: true, connectedAt: 1 },
   { id: peerId, name: 'Друг', muted: false, isOwner: false, connectedAt: 2 },
 ];
-const stream = {} as MediaStream;
+function videoStream(settings: MediaTrackSettings = {}) {
+  const track = Object.assign(new EventTarget(), {
+    readyState: 'live',
+    getSettings: () => settings,
+  });
+  return Object.assign(new EventTarget(), {
+    getVideoTracks: () => [track],
+  }) as unknown as MediaStream;
+}
+const stream = videoStream();
 const { invokeMock, listenMock, isWindowFullscreenMock, setWindowFullscreenMock } = vi.hoisted(
   () => ({
     invokeMock: vi.fn(),
@@ -195,6 +204,73 @@ function view(
 }
 
 describe('RoomView media layouts', () => {
+  it('returns to compact voice geometry and dismisses focus when the final camera ends', () => {
+    const camera = videoStream();
+    const page = render(view('none', { [peerId]: { camera } }));
+    fireEvent.click(page.container.querySelector('.camera-tile')!);
+    expect(page.container.querySelector('.camera-focus-overlay')).toBeTruthy();
+    act(() => {
+      Object.defineProperty(camera.getVideoTracks()[0], 'readyState', { value: 'ended' });
+      camera.getVideoTracks()[0]!.dispatchEvent(new Event('ended'));
+    });
+    expect(page.container.querySelector('.camera-focus-overlay')).toBeNull();
+    expect(page.container.querySelector('.participants-grid')?.getAttribute('data-mode')).toBe(
+      'audio',
+    );
+    expect(page.container.querySelector('.camera-tile')).toBeNull();
+  });
+
+  it('uses the phone camera stage and keeps the existing chat handler during video', () => {
+    const previous = window.matchMedia;
+    window.matchMedia = vi
+      .fn()
+      .mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+    try {
+      const openChat = vi.fn();
+      const page = render(
+        view('camera', { [peerId]: { camera: stream } }, false, vi.fn(), vi.fn(), vi.fn(), {
+          conversation: true,
+          conversationType: 'direct',
+          onOpenConversationChat: openChat,
+        }),
+      );
+      expect(
+        page.container
+          .querySelector('.mobile-video-person.main')
+          ?.getAttribute('data-participant-id'),
+      ).toBe(peerId);
+      fireEvent.click(page.container.querySelector('.mobile-conversation-chat-button')!);
+      expect(openChat).toHaveBeenCalledOnce();
+    } finally {
+      window.matchMedia = previous;
+    }
+  });
+
+  it('shows the called person while waiting instead of the caller avatar on a phone', () => {
+    const previous = window.matchMedia;
+    window.matchMedia = vi
+      .fn()
+      .mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+    try {
+      const page = render(
+        view('none', {}, false, vi.fn(), vi.fn(), vi.fn(), {
+          conversation: true,
+          conversationType: 'direct',
+          participants: [participants[0]!],
+          waitingParticipants: [{ id: 'waiting', displayName: 'Ожидаемый собеседник' }],
+        }),
+      );
+      expect(page.container.querySelector('.mobile-voice-stage')?.textContent).toContain(
+        'Ожидаемый собеседник',
+      );
+      expect(page.container.querySelector('.mobile-voice-stage')?.textContent).not.toContain(
+        'Гера',
+      );
+    } finally {
+      window.matchMedia = previous;
+    }
+  });
+
   it.each(['direct', 'group'] as const)(
     'opens the existing %s conversation from a phone call without leaving the call',
     (conversationType) => {
@@ -1263,13 +1339,7 @@ describe('RoomView media layouts', () => {
   });
 
   it('shows screen-share resolution and frame rate next to the expand control', async () => {
-    const qualityStream = {
-      getVideoTracks: () => [
-        {
-          getSettings: () => ({ width: 1920, height: 1080, frameRate: 30 }),
-        },
-      ],
-    } as unknown as MediaStream;
+    const qualityStream = videoStream({ width: 1920, height: 1080, frameRate: 30 });
     const { getByLabelText } = render(view('none', { [peerId]: { screen: qualityStream } }));
     await waitFor(() =>
       expect(getByLabelText('Параметры демонстрации экрана').textContent).toBe(
@@ -1296,7 +1366,7 @@ describe('RoomView media layouts', () => {
   });
 
   it('splits the stage when two screens are shared', () => {
-    const remoteScreen = {} as MediaStream;
+    const remoteScreen = videoStream();
     const { container, getByLabelText, queryByRole } = render(
       view('both', { [peerId]: { camera: stream, screen: remoteScreen } }),
     );
