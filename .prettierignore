@@ -8,3 +8,5 @@ outputs/**
 .build-tmp/**
 **/build/**
 pnpm-lock.yaml
+# Caddy route fragments do not use a Prettier-supported grammar.
+deploy/**/*.inc
