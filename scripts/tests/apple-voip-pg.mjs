@@ -209,6 +209,27 @@ try {
   assert.equal((await http('GET', path, recipient)).invitation.status, 'accepted');
   await http('POST', path + '/respond', sibling, { action: 'accept' }, 409);
   checks.push('Invite status is recipient-only; successful answer is authoritative and single-use');
+  await http('POST', path + '/respond', sibling, { action: 'decline' }, 409);
+  await http('POST', path + '/respond', recipient, { action: 'decline' });
+  assert.equal((await http('GET', path, recipient)).invitation.status, 'declined');
+  await pool.query(
+    "UPDATE call_invitations SET status='pending',accepted_session_id=NULL WHERE id=$1",
+    [inviteID],
+  );
+  await http('POST', path + '/respond', recipient, { action: 'accept' });
+  await pool.query('INSERT INTO call_participants(call_id,user_id,display_name) VALUES($1,$2,$3)', [
+    call.id,
+    recipient.userID,
+    'recipient',
+  ]);
+  await http('POST', path + '/respond', recipient, { action: 'decline' }, 409);
+  await pool.query('UPDATE call_participants SET left_at=now() WHERE call_id=$1 AND user_id=$2', [
+    call.id,
+    recipient.userID,
+  ]);
+  checks.push(
+    'Only the accepting session can cancel before joining; another device or an already joined call is protected',
+  );
 
   await pool.query(
     "UPDATE call_invitations SET status='pending',expires_at=now()-interval '1 second' WHERE id=$1",
