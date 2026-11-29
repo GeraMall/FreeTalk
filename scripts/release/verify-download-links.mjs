@@ -5,6 +5,12 @@ const { version } = JSON.parse(
   readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
 );
 const site = process.argv[2] || 'https://trlka.com/';
+const desktopVersion = process.argv[3] || version;
+const linuxVersion = process.argv[4] || version;
+const androidVersion = process.argv[5] || version;
+for (const value of [desktopVersion, linuxVersion, androidVersion]) {
+  assert(/^\d+\.\d+\.\d+(?:-beta\.\d+)?$/.test(value), 'Invalid channel version');
+}
 const response = await fetch(site, { cache: 'no-store', signal: AbortSignal.timeout(20000) });
 assert.equal(response.status, 200, `Landing unavailable: ${site}`);
 const html = await response.text();
@@ -18,13 +24,14 @@ for (const link of new Set(links)) {
   const url = new URL(link, site);
   const android = url.pathname.endsWith('_android.apk');
   const linux = /(?:_amd64\.deb|_x86_64\.AppImage)$/.test(url.pathname);
+  const expectedVersion = android ? androidVersion : linux ? linuxVersion : desktopVersion;
   const expectedFolder = android
     ? '/downloads/android/'
-    : `/GeraMall/FreeTalk/releases/download/${linux ? 'linux' : 'desktop'}-v${version}/`;
+    : `/GeraMall/FreeTalk/releases/download/${linux ? 'linux' : 'desktop'}-v${expectedVersion}/`;
   assert(url.pathname.startsWith(expectedFolder), `Outdated release folder: ${link}`);
   const name = decodeURIComponent(url.pathname.slice(expectedFolder.length));
   assert(
-    name.startsWith(`Trlka_${version}_`),
+    name.startsWith(`Trlka_${expectedVersion}_`),
     `Installer filename differs from release version: ${link}`,
   );
   const content = await fetch(url, {
@@ -62,4 +69,6 @@ for (const link of new Set(links)) {
     }),
   );
 }
-console.log(`Verified ${links.length} download buttons for ${version}.`);
+console.log(
+  `Verified ${links.length} download buttons: desktop ${desktopVersion}, Linux ${linuxVersion}, Android ${androidVersion}.`,
+);
