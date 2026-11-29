@@ -76,6 +76,19 @@ async function session(userID) {
   return value;
 }
 
+async function participantEvent(event, roomId, session, displayName) {
+  const response = await fetch(base + '/v1/internal/call-event', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-freetalk-internal-secret': process.env.INTERNAL_SIGNALING_SECRET,
+    },
+    body: JSON.stringify({ event, roomId, userId: session.userID, displayName }),
+    signal: AbortSignal.timeout(8_000),
+  });
+  assert.equal(response.status, 200, `Internal participant ${event} failed`);
+}
+
 try {
   assert.equal((await pool.query('SELECT current_database() name')).rows[0].name, 'trlka_voip_lab');
   assert.equal(
@@ -237,16 +250,9 @@ try {
     [inviteID],
   );
   await http('POST', path + '/respond', recipient, { action: 'accept' });
-  await pool.query('INSERT INTO call_participants(call_id,user_id,display_name) VALUES($1,$2,$3)', [
-    call.id,
-    recipient.userID,
-    'recipient',
-  ]);
+  await participantEvent('join', room, recipient, 'recipient');
   await http('POST', path + '/respond', recipient, { action: 'decline' }, 409);
-  await pool.query('UPDATE call_participants SET left_at=now() WHERE call_id=$1 AND user_id=$2', [
-    call.id,
-    recipient.userID,
-  ]);
+  await participantEvent('leave', room, recipient, 'recipient');
   checks.push(
     'Only the accepting session can cancel before joining; another device or an already joined call is protected',
   );
