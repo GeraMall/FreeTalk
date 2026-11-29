@@ -54,6 +54,11 @@ func response(_ kind: String, command: [String: Any], timeout: TimeInterval = 3)
     throw HarnessFailure(description: "No \(kind) callback for request \(id)")
 }
 func snapshot() throws -> [String: Any] { try response("probe", command: ["kind": "probe"]) }
+func notifications(_ id: String) throws -> [String] {
+    let value = try response("probe-notifications", command: ["kind": "probe-notifications"])
+    let identifiers = (value["pendingIds"] as? [String] ?? []) + (value["deliveredIds"] as? [String] ?? [])
+    return identifiers.filter { $0.hasPrefix("trlka-incoming-" + id + ".") }
+}
 func activeID(_ value: [String: Any]) -> String? { value["activeId"] as? String }
 func activeCount(_ value: [String: Any]) -> Int { (value["activeCount"] as? NSNumber)?.intValue ?? -1 }
 func flag(_ value: [String: Any], _ name: String) -> Bool { value[name] as? Bool ?? false }
@@ -105,7 +110,8 @@ do {
     try require(NSSound(data: bytes) != nil, "Production WAV cannot be decoded by NSSound")
     bytes.withUnsafeBytes { memory in initializeBridge(callback, memory.bindMemory(to: UInt8.self).baseAddress!, memory.count) }
     let permission = try response("permission", command: ["kind": "permission", "request": false])
-    report["notificationAuthorization"] = permission["authorization"] ?? "unknown"
+    let authorization = permission["authorization"] as? String ?? "unknown"
+    report["notificationAuthorization"] = authorization
     try require(!window.isVisible, "Test window unexpectedly visible")
     report["hiddenWindow"] = true
     passed("Bridge initialization and permission query do not open a window")
@@ -147,6 +153,16 @@ do {
     passed("Duplicate invitation preserves original native expiry and stops sound without JS")
 
     try incoming(b, expires: Date().addingTimeInterval(10))
+    let canNotify = ["authorized", "provisional"].contains(authorization)
+    var notificationObserved = false
+    if canNotify {
+        let deadline = Date().addingTimeInterval(2)
+        repeat {
+            notificationObserved = !(try notifications(b)).isEmpty
+            if notificationObserved { break }
+            pump(0.1)
+        } while Date() < deadline
+    }
     try send(["kind": "resolve", "invitationId": a])
     state = try snapshot()
     try require(activeID(state) == b, "Old resolution stopped the new call")
@@ -154,6 +170,15 @@ do {
     state = try snapshot()
     try require(activeCount(state) == 0 && !flag(state, "playing"), "Matching resolution did not stop the call")
     passed("Stale resolution preserves the latest call; matching resolution stops it")
+    pump(0.2)
+    let remaining = try notifications(b)
+    try require(remaining.isEmpty, "Resolved call remains pending or delivered in Notification Center")
+    if notificationObserved {
+        passed("Actual pending/delivered notification is removed after call resolution")
+    } else {
+        checks.append(["name": "Notification Center delivery and removal", "status": "unavailable",
+                       "reason": canNotify ? "The OS did not expose a delivered/pending notification; no visual-delivery claim" : "Isolated test identity has no notification authorization; no prompt was requested"])
+    }
 
     try incoming(a, expires: Date().addingTimeInterval(0.4))
     try incoming(c, expires: Date().addingTimeInterval(10))
@@ -167,11 +192,13 @@ do {
 
     try send(["kind": "transport", "userId": user, "scope": scope, "connected": true])
     try incoming(c, expires: Date().addingTimeInterval(-1))
+    try incoming("not-a-uuid", expires: Date().addingTimeInterval(10))
+    try incoming(c, expires: Date().addingTimeInterval(90))
     try incoming(c, expires: Date().addingTimeInterval(10), asUser: otherUser)
     try incoming(c, expires: Date().addingTimeInterval(10), onScope: "old-account-socket")
     state = try snapshot()
     try require(activeCount(state) == 0, "Expired or unrelated account/scope call rang")
-    passed("Expired and stale account/transport invitations are rejected")
+    passed("Malformed, unbounded, expired and stale account/transport invitations are rejected")
 
     try incoming(b, expires: Date().addingTimeInterval(10))
     try send(["kind": "configure", "userId": NSNull(), "soundEnabled": true, "volume": 0.2])
