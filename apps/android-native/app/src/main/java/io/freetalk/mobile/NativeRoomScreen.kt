@@ -59,7 +59,8 @@ fun NativeRoomScreen(user: SignedInUser, roomId: String, status: String, signali
     var focus by remember(roomId) { mutableStateOf<CallFocus?>(null) }
     var conversationChatId by remember(roomId) { mutableStateOf<String?>(null) }
     val conversation = chats.firstOrNull { it.id == conversationChatId }
-    val directCall = conversation?.type == "direct"
+    val directCall = conversation?.let { chat -> chat.type == "direct" &&
+        state.peers.all { peer -> chat.members.any { it.id == peer.id } } } == true
     val waitingPeer = conversation?.takeIf { directCall }?.members?.firstOrNull { it.id != user.id }
         ?.takeIf { member -> state.peers.none { it.id == member.id } }
         ?.let { RoomPeer(it.id, it.displayName, it.avatarUrl, false, false) }

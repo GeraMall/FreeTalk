@@ -51,7 +51,7 @@ internal fun CallParticipants(peers: List<RoomPeer>, selfId: String, media: Nati
         val scroll = rememberScrollState()
         val canvas = if (selected == null && hero == null) grid.canvasHeight else height
         val canvasHeight by animateDpAsState(canvas.dp, tween(220), label = "call grid height")
-        LaunchedEffect(selected?.id) { if (selected != null && scroll.value != 0) scroll.scrollTo(0) }
+        LaunchedEffect(selected?.id, videoMode, hero?.id) { if (scroll.value != 0) scroll.scrollTo(0) }
         Box(Modifier.fillMaxSize().verticalScroll(scroll, enabled = selected == null && hero == null && grid.canvasHeight > height + 1f)) {
             Box(Modifier.fillMaxWidth().height(canvasHeight)) {
                 displayedPeers.forEachIndexed { index, peer -> key(peer.id) {
