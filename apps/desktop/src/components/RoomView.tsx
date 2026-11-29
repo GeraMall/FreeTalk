@@ -61,6 +61,9 @@ import type { LocalSettings } from '../lib/settings';
 import type { SignalingState } from '../lib/signaling-client';
 import type { LocalVideoState, VideoMediaSource } from '../lib/video-manager';
 import { RoomChatPanel } from './RoomChatPanel';
+import { MobileCallStage } from './MobileCallStage';
+import { useLiveCallMedia } from '../lib/call-presentation';
+import { useMobileLayout } from '../lib/mobile-layout';
 import { ActivitySwitchVote } from './ActivitySwitchVote';
 import { CallActivity } from './CallActivity';
 import { DeviceControlIcon } from './CallDock';
@@ -234,6 +237,8 @@ export function RoomView({
   onPeerMute,
   onModerationMute,
 }: RoomViewProps) {
+  const phoneLayout = useMobileLayout();
+  const liveMedia = useLiveCallMedia(localVideo, remoteVideos);
   const accountPresence = useRoomPresence(viewerId, participants);
   const [menuFor, setMenuFor] = useState<string>();
   const [reactionMenuOpen, setReactionMenuOpen] = useState(false);
@@ -329,15 +334,21 @@ export function RoomView({
   const openSlots = Math.max(0, ROOM_MAX_PARTICIPANTS - participants.length);
   const visibleWaitingParticipants = waitingCardsVisible ? waitingParticipants : [];
   const participantMedia = (participant: Participant) =>
-    participant.id === selfId
-      ? { camera: localVideo.cameraStream, screen: localVideo.screenStream }
-      : (remoteVideos[participant.id] ?? {});
+    participant.id === selfId ? liveMedia.local : (liveMedia.remote[participant.id] ?? {});
   const screenPresenters = ordered.filter((participant) =>
     Boolean(participantMedia(participant).screen),
   );
   const screenPresenter = screenPresenters[0];
   const hasCamera = ordered.some((participant) => Boolean(participantMedia(participant).camera));
   const roomMode = screenPresenter ? 'presentation' : hasCamera ? 'camera' : 'audio';
+  const mobileCallStage =
+    phoneLayout &&
+    conversation &&
+    !screenPresenter &&
+    !tabletVisible &&
+    (!hasCamera || (conversationType === 'direct' && participants.length <= 2));
+  const pendingMobilePeer =
+    conversationType === 'direct' && !hasConversationPeer ? waitingParticipants[0] : undefined;
   const focusedCameraParticipant = fullscreenCameraId
     ? ordered.find((participant) => participant.id === fullscreenCameraId)
     : undefined;
@@ -829,7 +840,7 @@ export function RoomView({
   const roomContent = (
     <main
       ref={roomShellRef}
-      className={`room-shell ${conversation ? `conversation-room${conversationType ? ` conversation-${conversationType}` : ''}` : ''} ${conversation && !conversationHidden ? 'conversation-call-compact' : ''} ${conversationHidden ? 'conversation-chat-hidden' : ''} ${embedded ? 'room-shell-embedded' : ''} ${roomChatVisible ? 'room-chat-open' : ''} ${screenFocusMode ? 'screen-focus-mode' : ''} ${roomMode === 'presentation' ? 'has-presentation' : ''} ${callFullscreen ? 'call-fullscreen' : ''} ${callControlsVisible || deviceMenu || reactionMenuOpen || mobileActionsOpen || activityHint ? 'call-controls-visible' : ''}`}
+      className={`room-shell ${phoneLayout ? 'mobile-call-layout' : ''} ${conversation ? `conversation-room${conversationType ? ` conversation-${conversationType}` : ''}` : ''} ${conversation && !conversationHidden ? 'conversation-call-compact' : ''} ${conversationHidden ? 'conversation-chat-hidden' : ''} ${embedded ? 'room-shell-embedded' : ''} ${roomChatVisible ? 'room-chat-open' : ''} ${screenFocusMode ? 'screen-focus-mode' : ''} ${roomMode === 'presentation' ? 'has-presentation' : ''} ${callFullscreen ? 'call-fullscreen' : ''} ${callControlsVisible || deviceMenu || reactionMenuOpen || mobileActionsOpen || activityHint ? 'call-controls-visible' : ''}`}
       onPointerMove={revealCallControls}
     >
       {onOpenConversationChat && (
@@ -935,7 +946,58 @@ export function RoomView({
             )}
           </div>
 
-          {screenPresenter ? (
+          {mobileCallStage ? (
+            <MobileCallStage
+              key={roomId}
+              selfId={selfId}
+              direct={conversationType === 'direct'}
+              people={[
+                ...ordered.map((person) => ({
+                  participant: person.id === selfId ? { ...person, muted } : person,
+                  camera: participantMedia(person).camera,
+                  speaking:
+                    !(person.id === selfId ? muted : person.muted) &&
+                    Boolean(person.id === selfId ? localSpeaking : peerState[person.id]?.speaking),
+                  status: person.muted
+                    ? 'Микрофон выключен'
+                    : connectionLabel(
+                        peerState[person.id]?.connection ?? 'new',
+                        peerState[person.id]?.hasAudio ?? false,
+                      ),
+                })),
+                ...(pendingMobilePeer
+                  ? [
+                      {
+                        participant: {
+                          id: pendingMobilePeer.id,
+                          name: pendingMobilePeer.displayName,
+                          avatar: pendingMobilePeer.avatarUrl ?? undefined,
+                          muted: false,
+                          isOwner: false,
+                          connectedAt: roomStartedAt,
+                        },
+                        speaking: false,
+                        status: 'Ожидание подключения',
+                        pending: true,
+                      },
+                    ]
+                  : []),
+              ]}
+              onActions={toggleParticipantActions}
+              renderVideo={({ participant, camera }) => (
+                <ParticipantVideo
+                  stream={camera!}
+                  source="camera"
+                  name={participant.name}
+                  mirrored={participant.id === selfId && settings.mirrorSelfVideo}
+                  muted
+                  volume={0}
+                  outputDeviceId={settings.outputDeviceId}
+                  showExpand={false}
+                />
+              )}
+            />
+          ) : screenPresenter ? (
             <div className="presentation-layout">
               <div className="presentation-stage-grid" data-count={screenPresenters.length}>
                 {screenPresenters.map((presenter) => (

@@ -1,6 +1,6 @@
 import { applyInterfaceTheme, storedInterfaceTheme } from './lib/interface-theme';
 import { PasskeyDesktopApproval } from './components/PasskeySettings';
-import { StrictMode } from 'react';
+import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { appLanguage } from './lib/app-language';
@@ -51,6 +51,14 @@ document.documentElement.classList.toggle('performance-low', lowPerformanceDevic
 
 const preview =
   import.meta.env.DEV && new URLSearchParams(window.location.search).has('chat-preview');
+const callPreview =
+  (import.meta.env.DEV &&
+    (themeSurface.has('call-preview') || themeSurface.has('call-preview-frame'))) ||
+  import.meta.env.VITE_CALL_LAYOUT_PREVIEW === 'true';
+const CallLayoutPreview =
+  import.meta.env.DEV || import.meta.env.VITE_CALL_LAYOUT_PREVIEW === 'true'
+    ? lazy(() => import('./components/CallLayoutPreview'))
+    : () => null;
 const notificationOverlay = new URLSearchParams(window.location.search).has('notification-overlay');
 const callPlaceholder =
   window.__FREETALK_CALL_PLACEHOLDER__ === true ||
@@ -65,6 +73,10 @@ const content =
     <NotificationOverlay />
   ) : callPlaceholder ? (
     <CallPopoutPlaceholder />
+  ) : callPreview ? (
+    <Suspense fallback={null}>
+      <CallLayoutPreview />
+    </Suspense>
   ) : preview ? (
     <ChatLayoutPreview />
   ) : (

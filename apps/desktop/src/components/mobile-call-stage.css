@@ -1,0 +1,242 @@
+.room-shell.mobile-call-layout .room-main {
+  min-height: 0;
+}
+.room-shell.mobile-call-layout.conversation-room .room-session-meta {
+  position: absolute;
+  z-index: 4;
+  inset: calc(44px + env(safe-area-inset-top)) auto auto 50%;
+  width: max-content;
+  margin: 0;
+  transform: translateX(-50%);
+}
+.room-shell.mobile-call-layout.conversation-room .room-security {
+  display: none;
+}
+.mobile-voice-stage {
+  width: 100%;
+  min-height: 0;
+  margin: auto;
+  animation: participant-media-appear 220ms ease-out;
+}
+.mobile-voice-stage.solo {
+  display: grid;
+  place-content: center;
+  padding: 24px 16px;
+}
+.mobile-voice-person {
+  position: relative;
+  min-width: 0;
+  color: var(--text, #e7edf6);
+}
+.mobile-voice-stage.solo .mobile-voice-person {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  text-align: center;
+}
+.mobile-call-avatar {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--ui-surface1-100, #1b2b42);
+  color: var(--text, #e7edf6);
+  font-size: 22px;
+  font-weight: 600;
+  box-shadow: 0 0 0 3px transparent;
+  transition:
+    box-shadow 220ms ease,
+    width 220ms ease,
+    height 220ms ease;
+}
+.mobile-call-avatar.speaking {
+  box-shadow: 0 0 0 3px var(--accent, #8da6dc);
+}
+.mobile-call-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+.mobile-voice-stage.solo .mobile-call-avatar {
+  width: clamp(96px, 36vw, 156px);
+  height: clamp(96px, 36vw, 156px);
+  font-size: 54px;
+}
+.mobile-call-identity {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.mobile-call-identity strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 650;
+}
+.mobile-call-identity small {
+  color: var(--muted, #92a2ba);
+  font-size: 12px;
+}
+.solo .mobile-call-identity strong {
+  font-size: 24px;
+}
+.mobile-voice-stage.list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 580px;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.mobile-voice-stage.list .mobile-voice-person {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--ui-surface1-28, rgba(16, 30, 47, 0.3));
+}
+.mobile-voice-stage.list .mobile-call-identity {
+  flex: 1;
+}
+.mobile-call-person-actions {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 50%;
+  color: var(--muted, #92a2ba);
+  background: transparent;
+}
+.room-shell.mobile-call-layout.conversation-room .room-main:has(> .mobile-video-stage) {
+  width: 100%;
+  padding: 0;
+  align-items: stretch;
+}
+.room-shell.mobile-call-layout .mobile-video-stage {
+  position: relative;
+  isolation: isolate;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-height: 180px;
+  overflow: hidden;
+  border-radius: 0;
+  background: var(--ui-surface0-100, #050c16);
+  --pip-width: clamp(88px, 29vw, 128px);
+  --pip-height: clamp(112px, 20dvh, 172px);
+  --pip-bottom: calc(88px + env(safe-area-inset-bottom));
+  padding-bottom: var(--pip-bottom);
+  box-sizing: border-box;
+}
+.mobile-video-person {
+  position: absolute;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: var(--ui-surface1-100, #142237);
+  transition:
+    left 220ms ease,
+    top 220ms ease,
+    width 220ms ease,
+    height 220ms ease,
+    border-radius 220ms ease;
+}
+.mobile-video-person.main {
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+.mobile-video-person.pip {
+  z-index: 2;
+  width: var(--pip-width);
+  height: var(--pip-height);
+  left: calc(12px + (100% - var(--pip-width) - 24px) * var(--pip-x));
+  top: calc(12px + (100% - var(--pip-height) - 24px - var(--pip-bottom)) * var(--pip-y));
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 16px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.mobile-video-person.pip:active {
+  cursor: grabbing;
+  transition: none;
+}
+.mobile-video-person .participant-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.mobile-video-person .participant-video video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.mobile-video-person > .mobile-call-identity {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 28px 16px 16px;
+  color: #fff;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.55));
+  pointer-events: none;
+}
+.mobile-video-person.main > .mobile-call-identity {
+  bottom: var(--pip-bottom);
+}
+.mobile-video-person .mobile-call-identity small {
+  color: #d3deee;
+}
+.mobile-video-person.pip > .mobile-call-identity {
+  padding: 20px 8px 8px;
+}
+.mobile-video-person.pip .mobile-call-identity strong {
+  font-size: 11px;
+}
+.mobile-video-person.pip .mobile-call-identity small {
+  display: none;
+}
+.mobile-video-person.main > .mobile-call-avatar {
+  width: 128px;
+  height: 128px;
+  font-size: 48px;
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  .mobile-voice-stage.solo .mobile-voice-person {
+    flex-direction: row;
+    text-align: left;
+  }
+  .mobile-voice-stage.solo .mobile-call-avatar {
+    width: 92px;
+    height: 92px;
+    font-size: 36px;
+  }
+  .room-shell.mobile-call-layout .mobile-video-stage {
+    min-height: 100px;
+    --pip-height: 100px;
+    --pip-width: 76px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mobile-voice-stage {
+    animation: none;
+  }
+  .mobile-call-avatar {
+    transition: none;
+  }
+  .mobile-video-person {
+    transition: none;
+  }
+}
