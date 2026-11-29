@@ -6,6 +6,26 @@ final class InterfaceTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testRevokedSessionReturnsToLoginAndReleasesActiveCall() {
+        for mode in ["home", "call-direct"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["--ui-preview", mode, "--ui-expire-session", "-AppleLanguages", "(ru)", "-AppleLocale", "ru_RU"]
+            app.launch()
+            let chat = app.buttons[mode == "home" ? "tab.chats" : "call.chat"]
+            XCTAssertTrue(chat.waitForExistence(timeout: 10))
+            chat.tap()
+            XCTAssertTrue(app.textFields["Почта или @username"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["Срок входа истёк. Войдите в аккаунт снова."].exists)
+            XCTAssertFalse(app.buttons["call.end"].exists)
+            XCTAssertFalse(app.buttons["call.return"].exists)
+            let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            attachment.name = "expired-session-\(mode)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            app.terminate()
+        }
+    }
+
     func testDirectVoiceUsesAvatarAndSwitchesToListWhenAnotherPersonJoins() {
         let app = launch("call-direct")
         let portrait = app.descendants(matching: .any).matching(identifier: "call.voice-portrait").firstMatch

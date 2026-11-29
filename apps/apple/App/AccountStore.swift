@@ -27,6 +27,7 @@ final class AccountStore {
     private let realtime = SocketChannel()
     private var expiryTask: Task<Void, Never>?
     private var ringtone: AVAudioPlayer?
+    private var authGeneration = 0
 
     init() {
         // Build configuration only; never accept server addresses from deep links.
@@ -47,16 +48,21 @@ final class AccountStore {
     }
 
     func restore() async {
+        authGeneration += 1
+        let expected = authGeneration
         phase = .restoring
         error = nil
         do {
-            user = try await client.restore()
+            let restored = try await client.restore()
+            guard expected == authGeneration else { return }
+            user = restored
             #if DEBUG
             if PreviewFixtures.mode == "login" { user = nil }
             #endif
             phase = user == nil ? .signedOut : .signedIn
             if user != nil { await startRealtime() }
         } catch {
+            guard expected == authGeneration else { return }
             self.error = error.localizedDescription
             phase = .unavailable
         }
@@ -65,6 +71,7 @@ final class AccountStore {
     private(set) var needsCaptcha = false
     func login(login: String, password: String, captchaToken: String? = nil) async {
         guard !working else { return }
+        authGeneration += 1
         working = true
         error = nil
         needsEmailVerification = false; needsCaptcha = false
@@ -81,6 +88,7 @@ final class AccountStore {
     }
 
     func verifyEmail(_ email: String, code: String) async throws {
+        authGeneration += 1
         user = try await client.verifyEmail(email: email, code: code)
         error = nil
         needsEmailVerification = false
@@ -90,6 +98,7 @@ final class AccountStore {
 
     func logout() async {
         guard !working else { return }
+        authGeneration += 1
         working = true
         defer { working = false }
         clearSessionActivity()
@@ -130,6 +139,15 @@ final class AccountStore {
     }
 
     private func startRealtime() async {
+        let expected = authGeneration
+        await client.setSessionExpiredHandler { [weak self] in
+            guard let self, authGeneration == expected, phase == .signedIn else { return }
+            authGeneration += 1
+            clearSessionActivity()
+            showLogin()
+            error = "Срок входа истёк. Войдите в аккаунт снова."
+        }
+        guard expected == authGeneration, phase == .signedIn else { return }
         #if DEBUG
         if PreviewFixtures.mode != nil {
             if ["call", "call-video", "call-screen", "call-direct", "call-direct-video", "minimized"].contains(PreviewFixtures.mode ?? "") {

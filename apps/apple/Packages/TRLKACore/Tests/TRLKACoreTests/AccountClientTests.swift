@@ -129,6 +129,59 @@ final class AccountClientTests: XCTestCase {
         XCTAssertNil(vault.read())
     }
 
+    @MainActor
+    func testRevokedSessionDuringUseClearsTokensAndNotifiesOnlyOnce() async throws {
+        let vault = MemoryVault("revoked-token")
+        let api = try client(vault: vault)
+        var notifications = 0
+        await api.setSessionExpiredHandler { notifications += 1 }
+        StubProtocol.handle = { request in
+            XCTAssertEqual(request.url?.path, "/api/v1/auth/refresh")
+            return (401, #"{"code":"INVALID_SESSION"}"#)
+        }
+        do { _ = try await api.chats(); XCTFail("Revoked session must fail") } catch {}
+        XCTAssertNil(vault.read())
+        XCTAssertEqual(notifications, 1)
+        do { _ = try await api.chats(); XCTFail("Reauthentication is required") } catch {}
+        XCTAssertEqual(notifications, 1, "The expired account should be dismissed only once")
+    }
+
+    @MainActor
+    func testLateRevocationCannotClearNewLogin() async throws {
+        let vault = MemoryVault("old-token")
+        let api = try client(vault: vault)
+        var notifications = 0
+        await api.setSessionExpiredHandler { notifications += 1 }
+        let refreshStarted = expectation(description: "Old account refresh started")
+        StubProtocol.handle = { request in
+            if request.url?.path == "/api/v1/auth/refresh" {
+                refreshStarted.fulfill()
+                Thread.sleep(forTimeInterval: 0.15)
+                return (401, #"{"code":"INVALID_SESSION"}"#)
+            }
+            XCTAssertEqual(request.url?.path, "/api/v1/auth/login")
+            return (200, "{\"user\":\(self.userJSON),\"session\":\(self.sessionJSON)}")
+        }
+        let oldRequest = Task { try await api.chats() }
+        await fulfillment(of: [refreshStarted], timeout: 2)
+        _ = try await api.login(login: "tester", password: "sample12345")
+        do { _ = try await oldRequest.value; XCTFail("Old request must fail") } catch {}
+        XCTAssertEqual(vault.read(), "refresh-new")
+        XCTAssertEqual(notifications, 0)
+    }
+
+    @MainActor
+    func testOfflineRefreshDoesNotSignOutActiveSession() async throws {
+        let vault = MemoryVault("saved-token")
+        let api = try client(vault: vault)
+        var notifications = 0
+        await api.setSessionExpiredHandler { notifications += 1 }
+        StubProtocol.handle = { _ in throw URLError(.notConnectedToInternet) }
+        do { _ = try await api.chats(); XCTFail("Offline request must fail") } catch {}
+        XCTAssertEqual(vault.read(), "saved-token")
+        XCTAssertEqual(notifications, 0)
+    }
+
     func testServerOutageRetainsSessionAndShowsSafeError() async throws {
         let vault = MemoryVault("saved-token")
         StubProtocol.handle = { _ in (503, "private upstream error") }

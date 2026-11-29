@@ -26,6 +26,10 @@ on:
         description: Run the complete iPhone UI suite and iPad call regressions without rebuilding Mac
         type: boolean
         default: false
+      auth_test_only:
+        description: Check revoked-session recovery and active-call cleanup on iPhone
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -60,10 +64,10 @@ jobs:
           bash apps/apple/script/prepare_tablet.sh
           (cd apps/apple && xcodegen generate)
       - name: Core contract and session tests
-        if: inputs.call_preview_only != true && inputs.non_call_preview_only != true && inputs.screen_share_test_only != true && inputs.direct_call_test_only != true && inputs.mobile_ui_test_only != true
+        if: inputs.call_preview_only != true && inputs.non_call_preview_only != true && inputs.screen_share_test_only != true && inputs.direct_call_test_only != true && inputs.mobile_ui_test_only != true && inputs.auth_test_only != true
         run: swift test --package-path apps/apple/Packages/TRLKACore
       - name: Build Mac app
-        if: inputs.call_preview_only != true && inputs.non_call_preview_only != true && inputs.screen_share_test_only != true && inputs.direct_call_test_only != true && inputs.mobile_ui_test_only != true
+        if: inputs.call_preview_only != true && inputs.non_call_preview_only != true && inputs.screen_share_test_only != true && inputs.direct_call_test_only != true && inputs.mobile_ui_test_only != true && inputs.auth_test_only != true
         run: bash apps/apple/script/build_and_run.sh macos --build-only
       - name: Build iPhone and iPad app
         working-directory: apps/apple
@@ -75,7 +79,7 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")" = com.trlka.ios
           file "$APP/TRLKA"
           codesign --verify --deep --strict --verbose=2 "$APP"
-          if [[ '${{ inputs.call_preview_only }}' != 'true' && '${{ inputs.non_call_preview_only }}' != 'true' && '${{ inputs.screen_share_test_only }}' != 'true' && '${{ inputs.direct_call_test_only }}' != 'true' && '${{ inputs.mobile_ui_test_only }}' != 'true' ]]; then
+          if [[ '${{ inputs.call_preview_only }}' != 'true' && '${{ inputs.non_call_preview_only }}' != 'true' && '${{ inputs.screen_share_test_only }}' != 'true' && '${{ inputs.direct_call_test_only }}' != 'true' && '${{ inputs.mobile_ui_test_only }}' != 'true' && '${{ inputs.auth_test_only }}' != 'true' ]]; then
             xcodebuild -project TRLKA.xcodeproj -scheme TRLKA-iOS \
               -destination 'generic/platform=iOS' -derivedDataPath build/device \
               CODE_SIGNING_ALLOWED=NO build
@@ -89,6 +93,7 @@ jobs:
           TRLKA_SCREEN_SHARE_TEST_ONLY: ${{ inputs.screen_share_test_only }}
           TRLKA_DIRECT_CALL_TEST_ONLY: ${{ inputs.direct_call_test_only }}
           TRLKA_MOBILE_UI_TEST_ONLY: ${{ inputs.mobile_ui_test_only }}
+          TRLKA_AUTH_TEST_ONLY: ${{ inputs.auth_test_only }}
         run: |
           mkdir -p build/previews
           xcrun simctl list devices available --json > build/devices.json
@@ -99,6 +104,7 @@ jobs:
           screen_share = os.environ.get('TRLKA_SCREEN_SHARE_TEST_ONLY') == 'true'
           direct_call = os.environ.get('TRLKA_DIRECT_CALL_TEST_ONLY') == 'true'
           mobile_ui = os.environ.get('TRLKA_MOBILE_UI_TEST_ONLY') == 'true'
+          auth = os.environ.get('TRLKA_AUTH_TEST_ONLY') == 'true'
           by_runtime = json.load(open('build/devices.json'))['devices']
           sdk = subprocess.check_output(['xcrun','--sdk','iphonesimulator','--show-sdk-version'], text=True).strip()
           version = lambda s: tuple(map(int, s.replace('-', '.').split('.')))
@@ -108,7 +114,7 @@ jobs:
           devices = by_runtime[runtime]
           print('Simulator runtime:', runtime, 'SDK:', sdk, flush=True)
           failed_screen_share = []
-          for family in (('iPhone',) if quick and not screen_share else ('iPhone', 'iPad')):
+          for family in (('iPhone',) if auth or quick and not screen_share else ('iPhone', 'iPad')):
               device = next(d for d in devices if d['name'].startswith(family))
               uid = device['udid']
               subprocess.run(['xcrun','simctl','boot',uid], check=False)
@@ -118,6 +124,8 @@ jobs:
               modes = [] if screen_share else ['settings','bot','conversation','home','chats','friends','history','login'] if non_call else ['call-direct','call-direct-video','call-direct-video-light'] if quick or direct_call or mobile_ui else (['login','home','chats','conversation','bot','bot-profile','minimized','call','call-video','call-direct','call-direct-video','settings','friends','history'] if family == 'iPhone' else ['home','chats','conversation','bot','settings','call','call-video','call-direct','call-direct-video'])
               if non_call:
                   modes = ['home','home-light','login-light']
+              if auth:
+                  modes = []
               if mobile_ui and family == 'iPhone':
                   modes += ['home','chats','conversation','settings','home-light','chats-light','settings-light','login-light']
               for mode in modes:
@@ -157,7 +165,9 @@ jobs:
                   test = ['xcodebuild','test','-project','TRLKA.xcodeproj','-scheme','TRLKA-iOS',
                           '-destination',f'platform=iOS Simulator,id={uid}','-derivedDataPath','build/ios',
                           '-parallel-testing-enabled','NO','-resultBundlePath',bundle,'CODE_SIGN_IDENTITY=-']
-                  if screen_share:
+                  if auth:
+                      test.append('-only-testing:TRLKA-UITests/InterfaceTests/testRevokedSessionReturnsToLoginAndReleasesActiveCall')
+                  elif screen_share:
                       test.append('-only-testing:TRLKA-UITests/InterfaceTests/testScreenShareFillsBothOrientationsAndReturnsToEqualTilesWhenItEnds')
                   elif direct_call:
                       test.append('-only-testing:TRLKA-UITests/InterfaceTests/testDirectVideoOpensRemoteWithDraggablePreviewAndResetsAfterCameraOff')
@@ -176,7 +186,7 @@ jobs:
               raise RuntimeError('Interface tests failed on ' + ', '.join(failed_screen_share))
           PY
       - name: Package local Mac preview
-        if: inputs.call_preview_only != true && inputs.non_call_preview_only != true && inputs.screen_share_test_only != true && inputs.direct_call_test_only != true && inputs.mobile_ui_test_only != true
+        if: inputs.call_preview_only != true && inputs.non_call_preview_only != true && inputs.screen_share_test_only != true && inputs.direct_call_test_only != true && inputs.mobile_ui_test_only != true && inputs.auth_test_only != true
         working-directory: apps/apple
         run: |
           bash script/sign_preview.sh

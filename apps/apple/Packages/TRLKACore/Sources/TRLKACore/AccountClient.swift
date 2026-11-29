@@ -15,6 +15,12 @@ public actor AccountClient {
     private var refreshTask: Task<Session, Error>?
     private var generation = 0
     private var accessExpiry = Date.distantPast
+    private var expiredGeneration: Int?
+    private var sessionExpired: (@MainActor @Sendable () -> Void)?
+
+    public func setSessionExpiredHandler(_ handler: @escaping @MainActor @Sendable () -> Void) {
+        sessionExpired = handler
+    }
 
     public func realtimeToken() async throws -> String {
         if accessToken == nil || accessExpiry.timeIntervalSinceNow < 30 { try await refresh() }
@@ -180,6 +186,7 @@ public actor AccountClient {
 
     public func login(login: String, password: String, captchaToken: String? = nil) async throws -> AccountUser {
         generation += 1
+        expiredGeneration = nil
         let expected = generation
         var body = ["login": login.trimmingCharacters(in: .whitespacesAndNewlines), "password": password]
         if let captchaToken { body["captchaToken"] = captchaToken }
@@ -198,6 +205,7 @@ public actor AccountClient {
             let response: UserResponse = try await request("v1/me")
             return response.user
         } catch let error as APIError where error.status == 401 {
+            if expiredGeneration == expected, accessToken == nil { return nil }
             guard generation == expected else { throw CancellationError() }
             try clear()
             return nil
@@ -459,6 +467,7 @@ public actor AccountClient {
 
     private func clear() throws {
         generation += 1
+        expiredGeneration = nil
         refreshTask?.cancel()
         refreshTask = nil
         accessToken = nil
@@ -468,6 +477,7 @@ public actor AccountClient {
 
     private func accept(_ session: Session) throws {
         try vault.write(session.refreshToken)
+        expiredGeneration = nil
         accessToken = session.accessToken
         accessExpiry = WireDate.parse(session.accessExpiresAt) ?? .distantPast
     }
@@ -485,7 +495,15 @@ public actor AccountClient {
             guard generation == expected else { throw CancellationError() }
             refreshTask = nil
         } catch {
-            if generation == expected { refreshTask = nil }
+            if generation == expected {
+                refreshTask = nil
+                if let failure = error as? APIError, failure.status == 401 {
+                    // Only a rejected refresh revokes local login; outages and endpoint errors do not.
+                    try? clear()
+                    expiredGeneration = expected
+                    await sessionExpired?()
+                }
+            }
             throw error
         }
     }

@@ -54,12 +54,21 @@ enum PreviewFixtures {
 }
 
 final class PreviewProtocol: URLProtocol {
+    private static let lock = NSLock()
+    private static var revoked = false
+    private static func expiresSession(for path: String) -> Bool {
+        guard CommandLine.arguments.contains("--ui-expire-session") else { return false }
+        lock.lock(); defer { lock.unlock() }
+        if path.hasSuffix("/chats") || path.hasSuffix("/messages") { revoked = true }
+        return revoked && (path.hasSuffix("/chats") || path.hasSuffix("/messages") || path.hasSuffix("/auth/refresh"))
+    }
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         guard let url = request.url else { return }
-        let result = PreviewFixtures.response(url.path)
-        let response = HTTPURLResponse(url: url, statusCode: result.isEmpty ? 403 : 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+        let expired = Self.expiresSession(for: url.path)
+        let result = expired ? ["code": "INVALID_SESSION", "message": "Срок входа истёк."] : PreviewFixtures.response(url.path)
+        let response = HTTPURLResponse(url: url, statusCode: expired ? 401 : result.isEmpty ? 403 : 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: result))
         client?.urlProtocolDidFinishLoading(self)
