@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 
 internal object WebIcons {
+    val PhoneHangup: ImageVector by lazy { vector("phone-hangup", listOf("M3.3 11.7a14 14 0 0 1 17.4 0 2 2 0 0 1 .3 2.9l-1.6 1.6a1 1 0 0 1-1.3.1l-2.3-1.5a1 1 0 0 1-.4-.8v-2a13 13 0 0 0-6.8 0v2a1 1 0 0 1-.4.8l-2.3 1.5a1 1 0 0 1-1.3-.1L3 14.6a2 2 0 0 1 .3-2.9Z")) }
     val ArrowBack: ImageVector by lazy { vector("arrow-left", listOf("m12 19-7-7 7-7", "M19 12H5")) }
     val ArrowForward: ImageVector by lazy { vector("arrow-right", listOf("M5 12h14", "m12 5 7 7-7 7")) }
     val ExitToApp: ImageVector by lazy { vector("log-out", listOf("m16 17 5-5-5-5", "M21 12H9", "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4")) }

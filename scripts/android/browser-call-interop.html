@@ -106,6 +106,40 @@
             await new Promise((r) => setTimeout(r, 500));
           }
           latest.passed = latest.passed === true;
+          if (latest.passed && window.interopVideo) {
+            latest.videoCycles = [];
+            const waitNative = async (predicate) => {
+              const until = performance.now() + 15000;
+              while (performance.now() < until) {
+                const state = await (await fetch(bridge + '/status')).json();
+                if (predicate(state)) return state;
+                await new Promise((resolve) => setTimeout(resolve, 100));
+              }
+              throw Error('Native camera state / decoded frames timed out');
+            };
+            for (let cycle = 0; cycle < 3; cycle++) {
+              const before = await waitNative((state) => !state.camera);
+              const canvas = document.createElement('canvas');
+              canvas.width = 640; canvas.height = 360;
+              const painter = canvas.getContext('2d');
+              let frame = 0;
+              const timer = setInterval(() => {
+                painter.fillStyle = `hsl(${frame++ % 360} 70% 50%)`;
+                painter.fillRect(0, 0, 640, 360);
+              }, 50);
+              const stream = canvas.captureStream(20);
+              const track = stream.getVideoTracks()[0];
+              try {
+                await manager.setVideoTrack(track, 'camera', stream);
+                const native = await waitNative((state) => state.camera && state.videoFrames > before.videoFrames + 5);
+                if (pc.getTransceivers().filter((item) => item.sender.track?.kind === 'video').length !== 1)
+                  throw Error('Browser accumulated active video senders');
+                latest.videoCycles.push({ cycle, trackId: track.id, native });
+                await manager.setVideoTrack(null, 'camera');
+                await waitNative((state) => !state.camera);
+              } finally { clearInterval(timer); track.stop(); }
+            }
+          }
           window.interopResult = latest;
           status.textContent = JSON.stringify(latest, null, 2);
           polling = false;

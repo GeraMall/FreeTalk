@@ -3,8 +3,11 @@ package io.freetalk.mobile
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,33 +41,39 @@ fun CallToolbar(muted: Boolean, camera: Boolean, sharing: Boolean, mediaReady: B
     onMic: () -> Unit, onAudio: () -> Unit, onCamera: () -> Unit, onCameraOptions: () -> Unit,
     onScreen: () -> Unit, onReaction: () -> Unit, onChat: () -> Unit, onMore: () -> Unit, onLeave: () -> Unit,
     onActivity: (() -> Unit)? = null, cameraStarting: Boolean = false, compact: Boolean = false) {
-    val height = if (compact) 48.dp else 54.dp
-    Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-        .padding(horizontal = 10.dp, vertical = if (compact) 4.dp else 12.dp), contentAlignment = Alignment.Center) {
-        Row(Modifier.widthIn(max = if (onActivity != null) 294.dp else 234.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val control = Modifier.weight(1f).height(height)
-            CallSquare(if (muted) WebIcons.MicOff else WebIcons.Mic, "Микрофон", if (muted) MobileDesign.red else MobileDesign.green,
+    BoxWithConstraints(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+        .padding(horizontal = 10.dp, vertical = if (compact) 4.dp else 10.dp), contentAlignment = Alignment.Center) {
+        val count = if (onActivity != null) 5 else 4
+        val gap = 8.dp
+        val diameter = minOf(if (compact) 48.dp else 52.dp, (maxWidth - gap * (count - 1)) / count).coerceAtLeast(48.dp)
+        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+            val control = Modifier.width(diameter)
+            CallCircle(if (muted) WebIcons.MicOff else WebIcons.Mic, "Микрофон", if (muted) MobileDesign.red else MobileDesign.text,
                 control, active = !muted, onClick = onMic)
-            CallSquare(if (camera) WebIcons.Videocam else WebIcons.VideocamOff, "Камера", if (camera || cameraStarting) MobileDesign.accent else MobileDesign.red,
+            CallCircle(if (camera) WebIcons.Videocam else WebIcons.VideocamOff, "Камера", if (camera || cameraStarting) MobileDesign.accent else MobileDesign.muted,
                 control, active = camera, enabled = mediaReady, pending = cameraStarting, onClick = onCamera)
-            if (onActivity != null) CallSquare(WebIcons.Category, "Игры", MobileDesign.accent, control, onClick = onActivity)
-            CallSquare(WebIcons.MoreHoriz, "Ещё", MobileDesign.text, control, onClick = onMore)
-            CallSquare(WebIcons.ExitToApp, "Выйти", Color.White, control, destructive = true, onClick = onLeave)
+            if (onActivity != null) CallCircle(WebIcons.Category, "Игры", MobileDesign.text, control, onClick = onActivity)
+            CallCircle(WebIcons.MoreHoriz, "Ещё", MobileDesign.text, control, onClick = onMore)
+            CallCircle(WebIcons.PhoneHangup, "Выйти", Color.White, control, destructive = true, onClick = onLeave)
         }
     }
 }
 
 @Composable
-private fun CallSquare(icon: ImageVector, title: String, tint: Color, modifier: Modifier, active: Boolean = false,
+private fun CallCircle(icon: ImageVector, title: String, tint: Color, modifier: Modifier, active: Boolean = false,
     enabled: Boolean = true, destructive: Boolean = false, pending: Boolean = false, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
-    Column(modifier.clip(shape)
-        .background(if (destructive) Color(0xFFE8315C) else tint.copy(alpha = if (active) .16f else .10f))
-        .border(1.dp, tint.copy(alpha = if (active) .38f else .15f), shape)
-        .clickable(enabled = enabled, role = Role.Button, onClickLabel = title, onClick = onClick),
-        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        if (pending) CircularProgressIndicator(Modifier.size(18.dp), color = tint, strokeWidth = 2.dp)
-        else WebIcon(icon, title, Modifier.size(20.dp), tint = tint.copy(alpha = if (enabled) 1f else .4f))
-        MobileText(title, color = tint, fontSize = 8.sp, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+    val interaction = remember { MutableInteractionSource() }
+    Column(modifier.clickable(interactionSource = interaction, indication = null, enabled = enabled,
+        role = Role.Button, onClickLabel = title, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val accented = active && tint == MobileDesign.accent
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(CircleShape)
+            .background(if (destructive) Color(0xFFE8315C) else if (accented) MobileDesign.accent.copy(alpha = .15f) else MobileDesign.text.copy(alpha = .07f))
+            .border(1.dp, if (destructive) Color.Transparent else if (accented) MobileDesign.accent.copy(alpha = .45f) else MobileDesign.stroke.copy(alpha = .6f), CircleShape)
+            .indication(interaction, ripple()), contentAlignment = Alignment.Center) {
+            if (pending) CircularProgressIndicator(Modifier.size(20.dp), color = tint, strokeWidth = 2.dp)
+            else WebIcon(icon, title, Modifier.size(22.dp), tint = tint.copy(alpha = if (enabled) 1f else .4f))
+        }
+        MobileText(title, color = if (destructive) MobileDesign.text else MobileDesign.muted, fontSize = 10.sp, maxLines = 1)
     }
 }

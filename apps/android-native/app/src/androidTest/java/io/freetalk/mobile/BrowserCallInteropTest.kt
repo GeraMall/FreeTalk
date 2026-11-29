@@ -22,6 +22,9 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicLong
+import org.webrtc.VideoSink
+import org.webrtc.VideoTrack
 
 /** Explicitly selected manual interop fixture, never part of ordinary connected tests. */
 class BrowserCallInteropTest {
@@ -42,6 +45,13 @@ class BrowserCallInteropTest {
         val configured = CountDownLatch(1)
         val completed = CountDownLatch(1)
         val browserPassed = AtomicBoolean(false)
+        var observedVideo: VideoTrack? = null
+        val decodedFrames = AtomicLong()
+        val decodedSize = AtomicReference(0 to 0)
+        val videoSink = VideoSink { frame ->
+            decodedSize.set(frame.rotatedWidth to frame.rotatedHeight)
+            decodedFrames.incrementAndGet()
+        }
         val server = ServerSocket(18898, 8, InetAddress.getByName("127.0.0.1"))
         val running = AtomicBoolean(true)
         instrumentation.runOnMainSync {
@@ -87,7 +97,15 @@ class BrowserCallInteropTest {
                                 val snapshot = AtomicReference("{}")
                                 val done = CountDownLatch(1)
                                 main.post {
+                                    val video = media.get()?.videos?.get("$browser:camera")
+                                    if (video !== observedVideo) {
+                                        observedVideo?.removeSink(videoSink)
+                                        observedVideo = video
+                                        video?.addSink(videoSink)
+                                    }
                                     snapshot.set(JSONObject().put("connected", media.get()?.connections?.get(browser) == "Подключён")
+                                        .put("camera", video != null).put("videoFrames", decodedFrames.get())
+                                        .put("videoWidth", decodedSize.get().first).put("videoHeight", decodedSize.get().second)
                                         .put("states", JSONObject(media.get()?.connections.orEmpty())).put("error", media.get()?.error.orEmpty()).toString())
                                     done.countDown()
                                 }
@@ -124,6 +142,7 @@ class BrowserCallInteropTest {
         } finally {
             running.set(false); server.close(); thread.join(1000)
             instrumentation.runOnMainSync {
+                observedVideo?.removeSink(videoSink)
                 media.get()?.close(); signal.dispose(); CallService.afterStart = null
                 context.stopService(Intent(context, CallService::class.java))
             }

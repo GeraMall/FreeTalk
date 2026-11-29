@@ -64,6 +64,7 @@ class NativeCallMedia(private val context: Context, private val signal: RoomSign
     private var screenQuality = ScreenShareQuality()
     private var screenSize: Pair<Int, Int>? = null
     private var cameraAttempt = 0
+    private var captureGeneration = 0L
     private var cameraTimeout: Runnable? = null
     private data class Capture(val capturer: VideoCapturer, val source: VideoSource, val helper: SurfaceTextureHelper, val track: VideoTrack)
     private data class SenderBinding(val sender: RtpSender, val transceiver: RtpTransceiver)
@@ -75,6 +76,7 @@ class NativeCallMedia(private val context: Context, private val signal: RoomSign
         val channels = mutableListOf<DataChannel>()
         val senders = mutableMapOf<String, SenderBinding>()
         val remoteTracks = mutableMapOf<String, VideoTrack>()
+        val remoteTracksByMid = mutableMapOf<String, VideoTrack>()
         var remoteSources: JSONObject? = null
         var state = PeerConnection.PeerConnectionState.NEW
         var lastRtpSnapshotAt = 0L
@@ -159,6 +161,20 @@ class NativeCallMedia(private val context: Context, private val signal: RoomSign
                 val track = receiver.track()
                 if (track is AudioTrack) { track.setEnabled(!deafened); track.setVolume(outputGain()) }
                 if (track is VideoTrack) { peers[id]?.remoteTracks?.put(track.id(), track); refreshRemoteVideo(id) }
+            }
+            override fun onTrack(transceiver: RtpTransceiver) {
+                // Capture these from the observer. getTransceivers() disposes the Java
+                // wrappers returned by addTransceiver() in the bundled WebRTC SDK.
+                val mid = transceiver.mid
+                val track = transceiver.receiver.track()
+                post {
+                    if (track is VideoTrack) {
+                        val p = peers[id] ?: return@post
+                        if (mid != null) p.remoteTracksByMid[mid] = track
+                        p.remoteTracks[track.id()] = track
+                        refreshRemoteVideo(id)
+                    }
+                }
             }
         }) ?: error("Не удалось создать медиасоединение")
         val peer = Peer(pc); peers[id] = peer
@@ -314,8 +330,14 @@ class NativeCallMedia(private val context: Context, private val signal: RoomSign
             if (sources == null) p.remoteTracks.values.firstOrNull()?.let { put("$id:camera", it) }
             else listOf("camera", "screen").forEach { sourceName ->
                 val source = sources.optJSONObject(sourceName)
-                val trackId = source?.takeIf { it.optBoolean("active") }?.optString("trackId")
-                if (!trackId.isNullOrBlank()) p.remoteTracks[trackId]?.let { put("$id:$sourceName", it) }
+                if (source?.optBoolean("active") == true) {
+                    val mid = source.optString("mid").takeIf { it.isNotBlank() && it != "null" }
+                    val trackId = source.optString("trackId")
+                    // replaceTrack preserves the receiver identity even when the sender's
+                    // trackId changes. The negotiated MID is the authoritative binding.
+                    val track = if (mid != null) p.remoteTracksByMid[mid] else p.remoteTracks[trackId]
+                    track?.let { put("$id:$sourceName", it) }
+                }
             }
         }
         videos = videos.filterKeys { !it.startsWith("$id:") } + mapped
@@ -343,6 +365,10 @@ class NativeCallMedia(private val context: Context, private val signal: RoomSign
             ),
         )
         val sender = transceiver.sender
+        configureVideoSender(sender, source)
+        return SenderBinding(sender, transceiver)
+    }
+    private fun configureVideoSender(sender: RtpSender, source: String) {
         if (source == "screen") {
             val params = sender.parameters
             params.degradationPreference = when (screenQuality.content) {
@@ -353,7 +379,6 @@ class NativeCallMedia(private val context: Context, private val signal: RoomSign
             params.encodings.forEach { it.maxFramerate = screenQuality.fps }
             sender.setParameters(params)
         }
-        return SenderBinding(sender, transceiver)
     }
     private fun processingPreferences() = listOf("echoCancellation", "autoGainControl", "noiseSuppression").joinToString { NativeSettingsStore.boolean(it).toString() }
     private fun configuredAudioSource() = factory.createAudioSource(MediaConstraints().apply {
@@ -438,7 +463,7 @@ class NativeCallMedia(private val context: Context, private val signal: RoomSign
                             clearCameraTimeout()
                             cameraStarting = false
                             camera = true
-                            publishCapture("camera", it.track)
+                            runCatching { publishCapture("camera", it.track) }.onFailure { failCamera(attempt) }
                         }
                     }
                 }
@@ -516,7 +541,9 @@ class NativeCallMedia(private val context: Context, private val signal: RoomSign
         if (captures.containsKey(name)) return
         val source = factory.createVideoSource(name == "screen")
         val helper = SurfaceTextureHelper.create("capture-$name", egl.eglBaseContext)
-        val track = factory.createVideoTrack(name, source)
+        // A restarted capture is a new track. Reusing "camera"/"screen" lets the
+        // remote source announcement bind to an old receiver before SDP catches up.
+        val track = factory.createVideoTrack("$name-${++captureGeneration}", source)
         try {
             if (name == "screen") source.adaptOutputFormat(width, height, fps)
             capturer.initialize(helper, context, source.capturerObserver)
@@ -528,7 +555,17 @@ class NativeCallMedia(private val context: Context, private val signal: RoomSign
     }
     private fun publishCapture(name: String, track: VideoTrack) {
         videos = videos + ("self:$name" to track)
-        peers.forEach { (id, p) -> p.senders[name] = addVideoSender(p.pc, name, track); negotiate(id); publishVideo(p) }
+        peers.forEach { (id, p) ->
+            val existing = p.senders[name]
+            if (existing == null) {
+                p.senders[name] = addVideoSender(p.pc, name, track)
+                negotiate(id)
+            } else {
+                check(existing.sender.setTrack(track, false)) { "Не удалось подключить видео" }
+                configureVideoSender(existing.sender, name)
+            }
+            publishVideo(p)
+        }
     }
     fun stopCapture(name: String) {
         if (name == "camera") {
@@ -546,7 +583,10 @@ class NativeCallMedia(private val context: Context, private val signal: RoomSign
         val key = "self:$name"
         if (videos.containsKey(key)) {
             videos = videos - key
-            peers.forEach { (id, p) -> p.senders.remove(name)?.let { p.pc.removeTrack(it.sender) }; publishVideo(p); negotiate(id) }
+            c.track.setEnabled(false)
+            // Keep one negotiated sender per source. Camera toggles do not add SDP
+            // sections or leave stale receivers behind; the inactive state hides it.
+            peers.values.forEach { p -> p.senders[name]?.sender?.setTrack(null, false); publishVideo(p) }
         }
         runCatching { c.capturer.stopCapture() }; c.capturer.dispose(); c.helper.dispose(); c.track.dispose(); c.source.dispose()
         if (name == "screen") sharing = false

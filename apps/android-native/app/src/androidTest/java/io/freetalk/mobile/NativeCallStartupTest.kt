@@ -99,6 +99,65 @@ class NativeCallStartupTest {
             }
             Thread.sleep(1000)
             assertTrue(pair[0].connections[b] == "Подключён" && pair[1].connections[a] == "Подключён")
+            if (context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)) {
+                instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.CAMERA)
+                val cameraService = CountDownLatch(1)
+                instrumentation.runOnMainSync {
+                    CallService.afterStart = { cameraService.countDown() }
+                    context.startForegroundService(Intent(context, CallService::class.java).putExtra("types",
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA))
+                }
+                assertTrue("Camera foreground service did not start", cameraService.await(15, TimeUnit.SECONDS))
+                var initialBinding: Any? = null
+                var initialReceiver: org.webrtc.VideoTrack? = null
+                repeat(3) { cycle ->
+                    compose.runOnIdle { pair[0].startCamera() }
+                    compose.waitUntil(15_000) { compose.runOnIdle { pair[1].videos.containsKey("$a:camera") } }
+                    val received = compose.runOnIdle { checkNotNull(pair[1].videos["$a:camera"]) }
+                    // Never call pc.transceivers here: libwebrtc replaces/disposes wrappers
+                    // on that getter, invalidating the binding held by the production engine.
+                    compose.runOnIdle {
+                        val peers = NativeCallMedia::class.java.getDeclaredField("peers").apply { isAccessible = true }.get(pair[0]) as Map<*, *>
+                        val peer = checkNotNull(peers[b])
+                        val senders = peer.javaClass.getDeclaredField("senders").apply { isAccessible = true }.get(peer) as Map<*, *>
+                        val binding = checkNotNull(senders["camera"])
+                        val pc = peer.javaClass.getDeclaredField("pc").apply { isAccessible = true }.get(peer) as org.webrtc.PeerConnection
+                        assertEquals("Camera toggles must not accumulate video m-lines", 1,
+                            pc.localDescription.description.lineSequence().count { it.startsWith("m=video ") })
+                        if (cycle == 0) { initialBinding = binding; initialReceiver = received }
+                        else {
+                            assertSame("Camera restart must retain its sender/transceiver", initialBinding, binding)
+                            assertSame("Camera restart must reuse the negotiated receiver", initialReceiver, received)
+                        }
+                    }
+                    val frames = CountDownLatch(5)
+                    val geometry = AtomicReference(0 to 0)
+                    val sink = org.webrtc.VideoSink { frame ->
+                        geometry.set(frame.rotatedWidth to frame.rotatedHeight)
+                        frames.countDown()
+                    }
+                    compose.runOnIdle { received.addSink(sink) }
+                    try {
+                        assertTrue("Remote peer did not decode camera frames on cycle $cycle", frames.await(12, TimeUnit.SECONDS))
+                        // Rate control can start at 180p before raising resolution. This checks
+                        // sustained real decoding and lifecycle, not bandwidth-dependent quality.
+                        assertTrue("Remote decoded geometry is invalid: ${geometry.get()}", geometry.get().let { it.first >= 160 && it.second >= 160 })
+                        android.util.Log.i("TRLKA_MEDIA_TEST", "remoteCameraCycle=$cycle decoded=${geometry.get()}")
+                        if (cycle == 1 && android.hardware.camera2.CameraManager::class.java.let { context.getSystemService(it).cameraIdList.size > 1 }) {
+                            val afterSwitch = CountDownLatch(10)
+                            val switchedSink = org.webrtc.VideoSink { afterSwitch.countDown() }
+                            compose.runOnIdle { pair[0].switchCamera(); received.addSink(switchedSink) }
+                            try {
+                                assertTrue("Remote video stopped after switching camera", afterSwitch.await(12, TimeUnit.SECONDS))
+                                compose.runOnIdle { assertTrue(pair[0].error, pair[0].error.isEmpty()) }
+                            } finally { compose.runOnIdle { received.removeSink(switchedSink) } }
+                        }
+                    } finally { compose.runOnIdle { received.removeSink(sink) } }
+                    compose.runOnIdle { pair[0].stopCapture("camera") }
+                    compose.waitUntil(10_000) { compose.runOnIdle { !pair[1].videos.containsKey("$a:camera") } }
+                    assertTrue("Camera toggle interrupted audio", pair[0].connections[b] == "Подключён" && pair[1].connections[a] == "Подключён")
+                }
+            }
         } finally {
             instrumentation.runOnMainSync {
                 engines.get().forEach { it.close() }

@@ -146,6 +146,9 @@ class NativeCameraUiTest {
             compose.runOnIdle { tracks.value = emptyMap() }
             compose.onNodeWithTag("call-voice-avatar").assertIsDisplayed()
             compose.onNodeWithTag("call-pip").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Микрофон").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Камера").assertIsDisplayed()
+            compose.onNodeWithText("Выйти").assertIsDisplayed()
             captureCallPreview("camera-off")
             compose.runOnIdle { tracks.value = previous }
             compose.onNodeWithTag("call-pip").assertIsDisplayed()

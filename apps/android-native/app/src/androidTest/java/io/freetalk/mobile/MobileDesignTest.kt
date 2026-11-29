@@ -23,6 +23,9 @@ class MobileDesignTest {
         org.junit.Assert.assertEquals(first.height, second.height, .1f)
         org.junit.Assert.assertTrue(second.top >= first.bottom)
         org.junit.Assert.assertTrue(first.width > first.height * 2)
+        compose.onNodeWithContentDescription("Микрофон").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Камера").assertIsDisplayed()
+        compose.onNodeWithText("Выйти").assertIsDisplayed()
         captureCallPreview("group-voice")
     }
 
