@@ -104,7 +104,8 @@ class DesignPreviewActivity : ComponentActivity() {
                         if (direct) presentation.focus?.peerId else focused, { focused = it }, Modifier.weight(1f)
                             .padding(horizontal = if (fullscreen || direct && presentation.focus != null) 0.dp else 16.dp), screenFullscreen = fullscreen, onFullscreenChat = openChat,
                         directCall = direct, automaticFocus = presentation.automatic, cameraStage = direct && presentation.focus != null)
-                    if (!fullscreen) CallToolbar(mic, false, false, true, { mic = !mic }, {}, { screen = if (direct) "direct-video" else "video" }, {}, {}, {}, {}, {},
+                    if (!fullscreen) CallToolbar(mic, previewCallMedia?.camera == true, previewCallMedia?.sharing == true, true,
+                        { mic = !mic }, {}, { screen = if (direct) "direct-video" else "video" }, {}, {}, {}, {}, {},
                         { minimized = false; screen = "home" }, onActivity = { screen = "tablet" })
                 }
             }
