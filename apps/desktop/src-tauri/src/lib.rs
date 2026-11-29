@@ -526,7 +526,7 @@ pub fn run() {
             let first_launch = !first_launch_marker.exists();
             // Only a new desktop profile gets this default. Never overwrite an
             // existing user's OS autostart choice during an application update.
-            if first_launch {
+            if first_launch && app.config().identifier != "com.trlka.call-preview" {
                 use tauri_plugin_autostart::ManagerExt;
                 if let Err(error) = app.autolaunch().enable() {
                     eprintln!("Could not enable first-launch autostart: {error}");
