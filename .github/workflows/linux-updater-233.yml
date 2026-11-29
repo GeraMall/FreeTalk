@@ -1,8 +1,9 @@
 name: Stage and verify Linux updates
 
 on:
+  workflow_dispatch:
   push:
-    branches: [preview/linux-updater-234]
+    branches: [release/linux-mobile-calls-beta236]
     paths:
       - '.github/workflows/linux-updater-233.yml'
       - 'apps/linux-desktop/**'
@@ -11,6 +12,10 @@ on:
       - 'scripts/linux/**'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
+
+env:
+  VITE_CALL_LAYOUT_PREVIEW: 'false'
+  VITE_INVITE_BASE_URL: https://trlka.com
 
 permissions:
   contents: read
@@ -42,7 +47,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends file libfuse2 squashfs-tools
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @freetalk/desktop build
+      - run: pnpm check
+      - run: node scripts/release/verify-production-frontend.mjs
       - run: python3 -I apps/linux-desktop/install-update.test.py -v
       - name: Build the exact production packages
         run: |
@@ -55,10 +61,10 @@ jobs:
           file candidate/*.AppImage | grep -E 'ELF 64-bit.*x86-64'
       - uses: actions/checkout@v4
         with:
-          ref: d1ee82dec901c794ece29316009250a61367449c
+          ref: a6c8c706a3e03692e66dfb815362bcd2168e6849
           path: previous-source
           persist-credentials: false
-      - name: Build isolated installed clients from the released beta.233 source
+      - name: Build isolated installed clients from the released beta.234 source
         run: |
           version=$(node -p 'require("./apps/linux-desktop/package.json").version')
           mkdir -m 700 "$RUNNER_TEMP/trlka-test-key"
@@ -72,7 +78,7 @@ jobs:
             pnpm install --frozen-lockfile
             pnpm --filter @freetalk/desktop build
             bash scripts/linux/build-updater-packages.sh "$destination" \
-              "$RUNNER_TEMP/trlka-isolated" 0.4.0-beta.233 "$key.pub"
+              "$RUNNER_TEMP/trlka-isolated" 0.4.0-beta.234 "$key.pub"
           )
           node scripts/linux/create-update-feed.mjs --assets candidate \
             --output fixtures/cases --version "$version" \
@@ -191,7 +197,7 @@ jobs:
 
   signed-stage:
     needs: [package, upgrade]
-    if: github.repository == 'GeraMall/FreeTalk' && github.ref == 'refs/heads/preview/linux-updater-234'
+    if: github.repository == 'GeraMall/FreeTalk' && github.ref == 'refs/heads/release/linux-mobile-calls-beta236'
     runs-on: ubuntu-22.04
     timeout-minutes: 12
     steps:
@@ -211,7 +217,7 @@ jobs:
           version=$(node -p 'require("./apps/linux-desktop/package.json").version')
           node scripts/linux/create-update-feed.mjs \
             --assets signed-linux --output signed-linux --version "$version" \
-            --notes 'Одинаковые карточки участников звонка и полноэкранная демонстрация с поворотом.'
+            --notes 'Звонки с живым состоянием камеры, удобный чат и ссылки приглашения TRLKA.'
           (cd signed-linux; sha256sum ./*.deb ./*.AppImage ./*.sig latest.json > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
