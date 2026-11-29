@@ -1,0 +1,62 @@
+name: macOS background call checks
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-background-calls-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    runs-on: macos-26
+    timeout-minutes: 40
+    env:
+      VITE_CALL_LAYOUT_PREVIEW: 'false'
+      VITE_INVITE_BASE_URL: https://trlka.com
+      VITE_SIGNALING_URL: ${{ vars.FREETALK_BETA_SIGNALING_URL }}
+      VITE_API_URL: ${{ vars.FREETALK_BETA_API_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record exact source and runner
+        run: |
+          mkdir -p outputs/macos/background-calls
+          git rev-parse HEAD > outputs/macos/background-calls/source.txt
+          sw_vers > outputs/macos/background-calls/runner.txt
+          xcodebuild -version >> outputs/macos/background-calls/runner.txt
+      - name: Test native Swift bridge in an isolated hidden bundle
+        run: python3 scripts/macos/test-background-calls.py
+      - uses: pnpm/action-setup@v4
+        with: { version: 11.19.0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache macOS native dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/desktop/src-tauri/target
+          key: macos-background-native-v1-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
+          restore-keys: macos-background-native-v1-
+      - run: pnpm install --frozen-lockfile
+      - name: Compile production frontend assets
+        run: pnpm --filter @freetalk/desktop build
+      - name: Run native Rust transport and state regressions
+        run: |
+          set -o pipefail
+          cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --lib -- --test-threads=1 2>&1 | tee outputs/macos/background-calls/rust-tests.log
+      - name: Verify production frontend has no preview fixtures
+        run: node scripts/release/verify-production-frontend.mjs
+      - name: Upload exact evidence and hidden test bundle
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-background-calls-${{ github.sha }}
+          if-no-files-found: error
+          retention-days: 14
+          path: outputs/macos/background-calls/
