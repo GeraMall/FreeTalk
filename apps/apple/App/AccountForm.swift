@@ -100,7 +100,7 @@ struct AccountForm: View {
                     if let notice { Text(notice).foregroundStyle(Brand.online).font(.callout) }
                     Button(mode == .requestReset ? "Отправить код" : mode == .reset ? "Сохранить пароль" : mode.title) {
                         Task { await submit() }
-                    }.buttonStyle(PrimaryButton()).disabled(!valid || busy).opacity(valid && !busy ? 1 : 0.55)
+                    }.buttonStyle(PrimaryButton()).disabled(!valid || busy)
                     if mode == .requestReset {
                         Button("У меня есть код сброса") { changeMode(.reset) }
                     } else if mode == .verify || mode == .reset {
