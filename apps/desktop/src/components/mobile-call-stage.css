@@ -23,7 +23,9 @@
   color: #dce5f4;
   text-shadow: 0 1px 4px #000;
 }
-.room-shell.mobile-call-layout:has(.mobile-video-stage) .voice-dock .dock-control {
+.room-shell.mobile-call-layout:has(.mobile-video-stage)
+  .voice-dock
+  :is(.dock-control, .mobile-call-more-toggle) {
   color: #dce5f4;
   background: #0c1828;
   border-color: #34455d;
@@ -38,6 +40,11 @@
 }
 .room-shell.mobile-call-layout:has(.mobile-video-stage) .voice-dock .dock-mobile-label {
   color: #dce5f4;
+}
+.room-shell.mobile-call-layout:has(.mobile-video-stage)
+  .voice-dock
+  :is(.dock-icon, .dock-icon svg, .mobile-call-more-toggle svg) {
+  color: inherit;
 }
 .mobile-voice-stage {
   width: 100%;
