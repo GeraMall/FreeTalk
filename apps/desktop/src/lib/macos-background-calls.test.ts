@@ -127,6 +127,32 @@ it('preserves native resume reasons so activation does not replace a live incomi
   calls.stop();
 });
 
+it('requests consent on first renderer focus even if native app activation occurred before startup', async () => {
+  invoke.mockResolvedValue({ ...status, authorization: 'not-determined' });
+  const focus = vi.mocked(document.hasFocus);
+  focus.mockReturnValue(false);
+  const calls = new MacBackgroundCalls();
+  await calls.start(user, { incomingCallSound: true, outputVolume: 1 }, vi.fn(), vi.fn());
+  expect(invoke).toHaveBeenCalledTimes(1);
+  focus.mockReturnValue(true);
+  document.dispatchEvent(new Event('pointerdown'));
+  await vi.waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith('macos_call_notifications_permission', { request: true }),
+  );
+  calls.stop();
+  await vi.waitFor(() =>
+    expect(invoke).toHaveBeenLastCalledWith('macos_call_notifications_configure', {
+      userId: null,
+      soundEnabled: false,
+      volume: 0,
+    }),
+  );
+  invoke.mockClear();
+  window.dispatchEvent(new Event('focus'));
+  document.dispatchEvent(new Event('pointerdown'));
+  expect(invoke).not.toHaveBeenCalled();
+});
+
 it('cleans up a partially installed listener if the other native listener fails', async () => {
   const stop = vi.fn();
   listen

@@ -87,6 +87,18 @@ export class MacBackgroundCalls {
       if (generation !== this.generation) return false;
       this.managed = status.managed && status.supported;
       this.authorization = status.authorization;
+      if (this.managed) {
+        // The app may already be active before WKWebView first obtains focus.
+        const foreground = () => void this.requestPermissionIfForeground(generation);
+        window.addEventListener('focus', foreground);
+        document.addEventListener('visibilitychange', foreground);
+        document.addEventListener('pointerdown', foreground);
+        this.listeners.push(() => {
+          window.removeEventListener('focus', foreground);
+          document.removeEventListener('visibilitychange', foreground);
+          document.removeEventListener('pointerdown', foreground);
+        });
+      }
       void this.requestPermissionIfForeground(generation);
       return this.managed;
     } catch {
