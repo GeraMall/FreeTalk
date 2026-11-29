@@ -10,12 +10,12 @@ test do not establish that a physical locked iPhone receives a call.
 
 All routes require the existing authenticated account session.
 
-| Route                                            | Request / result                                                                                                                                                                                              |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PUT /v1/me/apple-voip-device`                   | Strict JSON `{ "token": "<hex>", "environment": "sandbox" \| "production" }`; returns `{ "ok": true, "enabled": false \| true }`.                                                                             |
-| `DELETE /v1/me/apple-voip-device`                | No body removes this session's registration. Optional `{ "token": "<hex>" }` only removes that exact token for this session; returns `{ "ok": true }`.                                                        |
-| `GET /v1/call-invitations/:id`                   | Invitee-only status, `Cache-Control: private, no-store`. Caller/outsider receives 404. Returns `{ "invitation": { "id", "callUUID", "recipientId", "status", "roomId", "chatId", "inviter", "expiresAt" } }`. |
-| Existing `POST /v1/call-invitations/:id/respond` | The same live-call and access checks apply at acceptance. A late, ended, blocked or already answered invitation returns 409.                                                                                  |
+| Route                                            | Request / result                                                                                                                                                                                                                     |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PUT /v1/me/apple-voip-device`                   | Strict JSON `{ "token": "<hex>", "environment": "sandbox" \| "production" }`; returns `{ "ok": true, "enabled": false \| true }`.                                                                                                    |
+| `DELETE /v1/me/apple-voip-device`                | No body removes this session's registration. Optional `{ "token": "<hex>" }` only removes that exact token for this session; returns `{ "ok": true }`.                                                                               |
+| `GET /v1/call-invitations/:id`                   | Invitee-only status, `Cache-Control: private, no-store`. Caller/outsider receives 404. Returns `{ "invitation": { "id", "callUUID", "recipientId", "status", "roomId", "chatId", "inviter", "expiresAt" } }`.                        |
+| Existing `POST /v1/call-invitations/:id/respond` | The same live-call and access checks apply at acceptance. A late, ended, blocked or already answered invitation returns 409. The accepting session can compensate with `action: "decline"` before its account joins (details below). |
 
 Tokens accept an even number of hexadecimal characters between 32 and 512, not
 one assumed fixed token size. The server obtains session/account ownership from
@@ -24,6 +24,17 @@ environment/token to a new authenticated session removes its previous owner.
 Unchanged registrations preserve generation; rotation changes it. A stale
 client invalidation can therefore delete only its captured token. Logout and
 other session revocation also remove registrations through a database trigger.
+
+Acceptance records `accepted_session_id`. If the accepting client hangs up or
+cannot obtain microphone permission before joining, it may send the existing
+`decline` action. An accepted invitation changes to declined only for that exact
+session and while no active participant for the invitee is recorded in the call.
+Another device cannot cancel the answer; a client already in the call must use
+the ordinary leave path. The response transaction and participant start/join
+writes serialize on the call row. The status check is re-read after acquiring
+that lock; it does not rely on the client's earlier connecting-state snapshot.
+As with all signaling events, delivery to the API is asynchronous; the native
+client must still cancel its in-flight local join when hanging up.
 
 The initial APNs payload is the existing incoming-call event with explicit
 recipient and a stable CallKit UUID:
@@ -80,7 +91,8 @@ reported call. Local logout must not depend on a successful DELETE request.
   the current call. HTTP/2 connect and request deadlines are 3 and 5 seconds.
   APNs response bodies, device tokens, credentials and payloads are not logged.
 
-Schema 033 adds `apple_voip_devices`, `apple_voip_deliveries` and the session
+Schema 033 adds `call_invitations.accepted_session_id`, `apple_voip_devices`,
+`apple_voip_deliveries` and the session
 revocation trigger. Foreign keys cascade on session/device/invitation deletion.
 The existing 15-minute maintenance timer prunes at most 1000 old claims and 1000
 expired/revoked registrations per pass using row locks and `SKIP LOCKED`. Claims

@@ -926,7 +926,7 @@ app.post('/v1/internal/call-event', { config: { rateLimit: false } }, async (req
       const call = await client.query<{ id: string }>(
         `WITH existing AS (
            SELECT id FROM call_sessions WHERE room_id=$1::text AND ended_at IS NULL
-           ORDER BY started_at DESC LIMIT 1
+           ORDER BY started_at DESC LIMIT 1 FOR UPDATE
          ), inserted AS (
            INSERT INTO call_sessions(room_id,created_by,chat_id)
            SELECT $1::text,$2,(SELECT chat_id FROM call_room_scopes WHERE room_id=$1::text)
@@ -952,7 +952,7 @@ app.post('/v1/internal/call-event', { config: { rateLimit: false } }, async (req
     await db.query(
       `WITH active_call AS (
          SELECT id FROM call_sessions WHERE room_id=$1 AND ended_at IS NULL
-         ORDER BY started_at DESC LIMIT 1
+         ORDER BY started_at DESC LIMIT 1 FOR UPDATE
        )
        INSERT INTO call_participants(call_id,user_id,anonymous_user_id,display_name)
        SELECT active_call.id,$2,$3,$4 FROM active_call

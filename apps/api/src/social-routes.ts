@@ -2544,18 +2544,37 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
     const { invitationId } = callInvitationParams.parse(request.params);
     const { action } = z.object({ action: z.enum(['accept', 'decline']) }).parse(request.body);
     const status = action === 'accept' ? 'accepted' : 'declined';
-    const invitation = await db.query<{
-      room_id: string;
-      chat_id: string | null;
-      inviter_id: string;
-      invitee_id: string;
-    }>(
-      `UPDATE call_invitations invitation SET status=$1,responded_at=now()
-       WHERE invitation.id=$2 AND invitation.invitee_id=$3 AND invitation.status='pending'
-         AND (${liveInvitationSql})
-       RETURNING invitation.room_id,invitation.chat_id,invitation.inviter_id,invitation.invitee_id`,
-      [status, invitationId, user.id],
-    );
+    const invitation = await transaction(async (client) => {
+      // The internal join/start path takes the same call row lock before writing
+      // participants. Re-read on the following statement after waiting, so a
+      // completed join cannot be cancelled by a stale connecting-screen action.
+      await client.query(
+        `SELECT call.id FROM call_sessions call
+         JOIN call_invitations invitation ON invitation.call_id=call.id
+         WHERE invitation.id=$1 AND invitation.invitee_id=$2 FOR UPDATE OF call`,
+        [invitationId, user.id],
+      );
+      return client.query<{
+        room_id: string;
+        chat_id: string | null;
+        inviter_id: string;
+        invitee_id: string;
+      }>(
+        `UPDATE call_invitations invitation SET status=$1,responded_at=now(),
+           accepted_session_id=CASE WHEN $1='accepted' THEN $4::uuid ELSE accepted_session_id END
+         WHERE invitation.id=$2 AND invitation.invitee_id=$3 AND (
+           (invitation.status='pending' AND (${liveInvitationSql}))
+           OR ($1='declined' AND invitation.status='accepted' AND invitation.accepted_session_id=$4::uuid
+             AND NOT EXISTS (
+               SELECT 1 FROM call_participants participant
+               WHERE participant.call_id=invitation.call_id AND participant.user_id=invitation.invitee_id
+                 AND participant.left_at IS NULL
+             ))
+         )
+         RETURNING invitation.room_id,invitation.chat_id,invitation.inviter_id,invitation.invitee_id`,
+        [status, invitationId, user.id, user.sessionId],
+      );
+    });
     if (!invitation.rows[0])
       return reply
         .code(409)

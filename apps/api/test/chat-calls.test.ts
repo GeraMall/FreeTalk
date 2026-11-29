@@ -18,6 +18,7 @@ const friend = '33333333-3333-4333-8333-333333333333';
 const chat = '44444444-4444-4444-8444-444444444444';
 const group = '55555555-5555-4555-8555-555555555555';
 const room = 'ABCDEFGHJKLM';
+const session = '77777777-7777-4777-8777-777777777777';
 const result = (rows: object[] = []) => ({ rows, rowCount: rows.length });
 let app: ReturnType<typeof Fastify>;
 beforeEach(() => {
@@ -28,7 +29,13 @@ beforeEach(() => {
   registerSocialRoutes(
     app,
     async () =>
-      ({ id: self, display_name: 'Гера', avatar_data: null, updated_at: new Date() }) as never,
+      ({
+        id: self,
+        sessionId: session,
+        display_name: 'Гера',
+        avatar_data: null,
+        updated_at: new Date(),
+      }) as never,
   );
 });
 afterEach(async () => {
@@ -80,6 +87,13 @@ describe('conversation calls', () => {
       payload: { action: 'decline' },
     });
     expect(response.statusCode).toBe(200);
+    const responseUpdate = query.mock.calls.find(([sql]) =>
+      sql.startsWith('UPDATE call_invitations'),
+    );
+    expect(responseUpdate?.[1]).toEqual(['declined', invitationId, self, session]);
+    expect(responseUpdate?.[0]).toContain('invitation.accepted_session_id=$4::uuid');
+    expect(responseUpdate?.[0]).toContain('participant.left_at IS NULL');
+    expect(query.mock.calls.some(([sql]) => sql.includes('FOR UPDATE OF call'))).toBe(true);
     expect(publish).toHaveBeenCalledWith([peer], {
       type: 'call-invitation-resolved',
       invitationId,

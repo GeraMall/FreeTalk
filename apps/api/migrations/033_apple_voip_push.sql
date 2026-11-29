@@ -1,3 +1,8 @@
+-- An answer cancelled before joining may only be compensated by the session
+-- that accepted it, never another device signed into the same account.
+ALTER TABLE call_invitations ADD COLUMN accepted_session_id uuid
+  REFERENCES sessions(id) ON DELETE SET NULL;
+
 CREATE TABLE apple_voip_devices (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   session_id uuid NOT NULL UNIQUE REFERENCES sessions(id) ON DELETE CASCADE,
