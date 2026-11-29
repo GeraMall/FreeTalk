@@ -11,6 +11,7 @@ export interface MacIncomingCallAction {
   invitationId: string;
   action: 'accept' | 'decline' | 'open';
 }
+export type MacCallResumeReason = 'wake' | 'unlock' | 'activated';
 type CallSoundSettings = Pick<LocalSettings, 'incomingCallSound' | 'outputVolume'>;
 const unavailable: MacCallNotificationStatus = {
   supported: false,
@@ -39,7 +40,7 @@ export class MacBackgroundCalls {
     userId: string,
     settings: CallSoundSettings,
     onAction: (action: MacIncomingCallAction) => void,
-    onResume: () => void,
+    onResume: (reason: MacCallResumeReason) => void,
   ) {
     this.stop();
     const generation = ++this.generation;
@@ -66,7 +67,7 @@ export class MacBackgroundCalls {
           )
             return;
           void this.requestPermissionIfForeground(generation);
-          onResume();
+          onResume(payload.reason as MacCallResumeReason);
         }),
       ]);
       const installed = installedResults.flatMap((result) =>

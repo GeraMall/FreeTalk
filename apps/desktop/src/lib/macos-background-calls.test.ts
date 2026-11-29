@@ -113,6 +113,20 @@ it('does not prompt while hidden and retries permission after a foreground activ
   calls.stop();
 });
 
+it('preserves native resume reasons so activation does not replace a live incoming socket', async () => {
+  const calls = new MacBackgroundCalls();
+  const resume = vi.fn();
+  await calls.start(user, { incomingCallSound: true, outputVolume: 1 }, vi.fn(), resume);
+  const callback = listeners.get('macos-call-notifications-resume')!;
+  for (const reason of ['activated', 'unlock', 'wake']) {
+    callback({ payload: { reason } });
+    expect(resume).toHaveBeenLastCalledWith(reason);
+  }
+  callback({ payload: { reason: 'unknown' } });
+  expect(resume).toHaveBeenCalledTimes(3);
+  calls.stop();
+});
+
 it('cleans up a partially installed listener if the other native listener fails', async () => {
   const stop = vi.fn();
   listen

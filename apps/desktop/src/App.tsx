@@ -57,6 +57,7 @@ import { IncomingCallRingtone } from './lib/incoming-call-ringtone';
 import {
   isMacDesktop,
   MacBackgroundCalls,
+  type MacCallResumeReason,
   type MacIncomingCallAction,
 } from './lib/macos-background-calls';
 import { pendingCallInvitation } from './lib/pending-call-invitation';
@@ -321,7 +322,7 @@ export function App() {
   const incomingRealtime = useRef<ChatRealtimeClient | undefined>(undefined);
   const incomingResponse = useRef<object | undefined>(undefined);
   const nativeCallAction = useRef<(action: MacIncomingCallAction) => void>(() => undefined);
-  const nativeCallResume = useRef<() => void>(() => undefined);
+  const nativeCallResume = useRef<(reason: MacCallResumeReason) => void>(() => undefined);
   const lastNativeResume = useRef(0);
   const nativeCallEpoch = useRef(0);
   const incomingAccountId = accountUser?.id;
@@ -529,7 +530,7 @@ export function App() {
           incomingAccountId,
           settingsRef.current,
           (action) => nativeCallAction.current(action),
-          () => nativeCallResume.current(),
+          (reason) => nativeCallResume.current(reason),
         )
         .then(() => {
           if (!disposed) realtime.start();
@@ -1940,12 +1941,12 @@ export function App() {
       });
   };
 
-  nativeCallResume.current = () => {
+  nativeCallResume.current = (reason) => {
     const userId = accountUser?.id;
     const epoch = nativeCallEpoch.current;
-    if (!userId || Date.now() - lastNativeResume.current < 1_000) return;
+    if (!userId || (reason !== 'wake' && Date.now() - lastNativeResume.current < 1_000)) return;
     lastNativeResume.current = Date.now();
-    incomingRealtime.current?.reconnect();
+    if (reason === 'wake') incomingRealtime.current?.reconnect();
     const current = incomingCallRef.current;
     if (!current) return;
     void pendingCallInvitation(current.invitationId, userId)
