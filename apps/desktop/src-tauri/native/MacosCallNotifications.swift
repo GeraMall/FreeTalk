@@ -238,6 +238,7 @@ private final class CallNotifications: NSObject, UNUserNotificationCenterDelegat
             emit(["kind": "probe", "requestId": value["requestId"] ?? 0,
                   "activeId": activeId as Any? ?? NSNull(), "activeCount": activeId == nil ? 0 : 1,
                   "playing": sound?.isPlaying ?? false, "currentTime": sound?.currentTime ?? 0,
+                  "expiresAtMs": expiresAt, "nowMs": Date().timeIntervalSince1970 * 1000,
                   "activity": activity != nil, "authorization": authorization,
                   "trackedNotificationIds": Array(notificationIds)])
         case "probe-notifications":
