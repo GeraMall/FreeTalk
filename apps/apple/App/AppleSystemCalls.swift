@@ -35,6 +35,8 @@ import TRLKACore
     private var registration: Task<Void, Never>?
     private var registrationGeneration = 0
     private var systemMuted = false
+    private var accountEpoch = 0
+    private var invitationEpochs: [UUID: (epoch: Int, received: Date)] = [:]
     private var enabled: Bool {
         #if DEBUG
         if PreviewFixtures.mode != nil { return false }
@@ -67,6 +69,7 @@ import TRLKACore
     }
     func signedIn() { start(); syncToken() }
     func signedOut() {
+        accountEpoch += 1
         registrationGeneration += 1
         registration?.cancel(); registration = nil; registeredToken = nil
         calls.reset()
@@ -81,6 +84,7 @@ import TRLKACore
         value["callUUID"] = id; value["recipientId"] = user.id
         guard let bytes = try? JSONSerialization.data(withJSONObject: value), let call = try? VoIPCall.decode(bytes) else { return false }
         if account.calls.active && nativeID != call.callUUID { return true }
+        bindInvitation(call.callUUID)
         calls.receive(call, push: false, displayName: String(call.inviter.displayName.prefix(128)))
         return true
     }
@@ -110,8 +114,15 @@ import TRLKACore
             }
             return
         }
+        bindInvitation(call.callUUID)
         calls.receive(call, push: true, displayName: name, completion: completion)
     }
+
+    private func bindInvitation(_ id: UUID) {
+        invitationEpochs = invitationEpochs.filter { $0.value.received > Date().addingTimeInterval(-300) || $0.key == calls.currentID }
+        if invitationEpochs[id] == nil { invitationEpochs[id] = (accountEpoch, Date()) }
+    }
+    private func ownsInvitation(_ id: UUID) -> Bool { invitationEpochs[id]?.epoch == accountEpoch }
 
     // MARK: IncomingCallSystem
     func report(id: UUID, name: String, completion: @escaping @MainActor (Bool) -> Void) {
@@ -143,8 +154,10 @@ import TRLKACore
     // MARK: IncomingCallService
     func validate(_ call: VoIPCall) async throws -> AppleCallInvitation {
         try Task.checkCancellation()
+        guard ownsInvitation(call.callUUID) else { throw CancellationError() }
         await account.restore()
         try Task.checkCancellation()
+        guard ownsInvitation(call.callUUID) else { throw CancellationError() }
         guard let user = account.user, account.phase == .signedIn else {
             if account.phase == .unavailable { throw URLError(.networkConnectionLost) }
             throw APIError(status: 401, code: "NO_SESSION", message: "Войдите в TRLKA для ответа на звонки.")
@@ -152,7 +165,7 @@ import TRLKACore
         guard user.id == call.recipientId else { throw APIError(status: 403, code: "WRONG_RECIPIENT", message: "Приглашение другого аккаунта.") }
         let value = try await account.client.appleCallInvitation(id: call.invitationId)
         try Task.checkCancellation()
-        guard account.user?.id == call.recipientId, value.callUUID == call.callUUID,
+        guard ownsInvitation(call.callUUID), account.user?.id == call.recipientId, value.callUUID == call.callUUID,
               value.id.lowercased() == call.invitationId.lowercased(), value.recipientId == call.recipientId,
               value.roomId == call.roomId else { throw APIError(status: 403, code: "INVALID_INVITATION", message: "Приглашение недоступно.") }
         return value
@@ -162,8 +175,17 @@ import TRLKACore
         guard status.status == "pending", let user = account.user, !account.calls.active else {
             throw APIError(status: 409, code: "CALL_UNAVAILABLE", message: "Этот звонок уже завершён или принят.")
         }
+        if AVCaptureDevice.authorizationStatus(for: .audio) != .authorized {
+            var authorized = false
+            if UIApplication.shared.applicationState == .active { authorized = await AVCaptureDevice.requestAccess(for: .audio) }
+            guard authorized else {
+                let failure = APIError(status: 0, code: "MIC_PERMISSION", message: "Откройте TRLKA и разрешите доступ к микрофону для ответа на звонки.")
+                account.error = failure.message
+                throw failure
+            }
+        }
         let result = try await IncomingCallAdmission.respond(available: {
-            account.user?.id == call.recipientId && calls.currentID == call.callUUID && !account.calls.active
+            ownsInvitation(call.callUUID) && account.user?.id == call.recipientId && calls.currentID == call.callUUID && !account.calls.active
         }, request: {
             try await account.client.respond(invitationID: call.invitationId, accept: true)
         })
@@ -185,7 +207,9 @@ import TRLKACore
         }
     }
     func decline(_ call: VoIPCall) async {
-        guard account.user?.id == call.recipientId, account.phase == .signedIn else { return }
+        guard ownsInvitation(call.callUUID) else { return }
+        await account.restore()
+        guard ownsInvitation(call.callUUID), account.user?.id == call.recipientId, account.phase == .signedIn else { return }
         _ = try? await account.client.respond(invitationID: call.invitationId, accept: false)
     }
     func hangUp(id: UUID) {
@@ -283,6 +307,9 @@ extension AppleSystemCalls: CXProviderDelegate {
         MainActor.assumeIsolated {
             let seconds = max(0.1, min(25, action.timeoutDate.timeIntervalSinceNow - 1))
             calls.answer(id: action.callUUID, timeout: .seconds(seconds)) { success in
+                guard !action.isComplete, action.timeoutDate > Date() else {
+                    self.calls.actionTimedOut(id: action.callUUID); return
+                }
                 if success { action.fulfill() } else { action.fail() }
             }
         }

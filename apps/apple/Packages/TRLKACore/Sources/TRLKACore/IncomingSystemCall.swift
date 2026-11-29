@@ -185,7 +185,7 @@ public enum SystemCallEnd: String, Sendable { case failed, remoteEnded, unanswer
 
     public func userEnded(id: UUID) {
         guard currentID == id, let call else { return }
-        let decline = phase != .connected
+        let decline = phase == .ringing || phase == .reporting
         finish(id, reason: .remoteEnded)
         if decline { Task { await service.decline(call) } }
     }
@@ -200,6 +200,7 @@ public enum SystemCallEnd: String, Sendable { case failed, remoteEnded, unanswer
 
     private func finish(_ id: UUID, reason: SystemCallEnd, stopMedia: Bool = true) {
         guard currentID == id else { return }
+        let abandonedAnswer = phase == .answering ? call : nil
         generation += 1
         terminal[id] = (now().addingTimeInterval(300), reason)
         currentID = nil; call = nil; phase = nil
@@ -209,6 +210,7 @@ public enum SystemCallEnd: String, Sendable { case failed, remoteEnded, unanswer
         done?(false)
         system.ended(id: id, reason: reason)
         if stopMedia { service.hangUp(id: id) }
+        if let abandonedAnswer { Task { await service.decline(abandonedAnswer) } }
     }
     private func reason(_ status: String) -> SystemCallEnd {
         status == "accepted" ? .answeredElsewhere : status == "declined" ? .declinedElsewhere : .remoteEnded

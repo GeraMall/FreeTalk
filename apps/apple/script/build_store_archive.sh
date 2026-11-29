@@ -12,7 +12,7 @@ archive="$PWD/build/TRLKA-AppStore.xcarchive"
 [[ ! -e "$archive" ]] || { echo "Archive already exists at $archive." >&2; exit 1; }
 xcodebuild -project TRLKA.xcodeproj -scheme TRLKA-iOS -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$archive" \
-  DEVELOPMENT_TEAM="$DEVELOPMENT_TEAM" CODE_SIGN_STYLE=Automatic archive
+  DEVELOPMENT_TEAM="$DEVELOPMENT_TEAM" TRLKA_APNS_ENVIRONMENT="${TRLKA_APNS_ENVIRONMENT:-production}" CODE_SIGN_STYLE=Automatic archive
 app="$archive/Products/Applications/TRLKA.app"
 codesign --verify --deep --strict "$app"
 codesign -d --entitlements :- "$app" > "$PWD/build/signed-ios-entitlements.plist"

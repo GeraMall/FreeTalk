@@ -18,9 +18,11 @@ import XCTest
     var ended: [UUID] = []
     var declines = 0
     var validationError: Error?
+    var answerError: Error?
     var status: AppleCallInvitation!
     var onValidate: (() -> Void)?
     var onAnswer: (() -> Void)?
+    var onDecline: (() -> Void)?
     var answerContinuation: CheckedContinuation<Void, Error>?
     func validate(_ call: VoIPCall) async throws -> AppleCallInvitation {
         validations += 1; onValidate?()
@@ -29,9 +31,10 @@ import XCTest
     }
     func answer(_ call: VoIPCall) async throws {
         answers += 1
+        if let answerError { onAnswer?(); throw answerError }
         try await withCheckedThrowingContinuation { answerContinuation = $0; onAnswer?() }
     }
-    func decline(_ call: VoIPCall) async { declines += 1 }
+    func decline(_ call: VoIPCall) async { declines += 1; onDecline?() }
     func hangUp(id: UUID) { ended.append(id) }
     func completeAnswer() { let pending = answerContinuation; answerContinuation = nil; pending?.resume() }
 }
@@ -211,5 +214,20 @@ final class IncomingSystemCallTests: XCTestCase {
         XCTAssertEqual(completed, 1)
         XCTAssertNil(calls.currentID)
         XCTAssertEqual(server.validations, 0)
+    }
+
+    @MainActor func testFailedAcceptedAnswerCompensatesWithoutLeavingCallerWaiting() async throws {
+        let (calls, ui, server, call) = try fixture()
+        calls.receive(call, push: true); ui.reports[0].1(true)
+        server.answerError = APIError(status: 0, code: "MIC_PERMISSION", message: "Unlock and grant microphone access")
+        let declined = expectation(description: "Abandoned answer is declined using the captured invitation")
+        server.onDecline = { declined.fulfill() }
+        var result: Bool?
+        calls.answer(id: call.callUUID) { result = $0 }
+        await fulfillment(of: [declined], timeout: 2)
+        XCTAssertEqual(result, false)
+        XCTAssertNil(calls.currentID)
+        XCTAssertEqual(server.declines, 1)
+        XCTAssertEqual(ui.endReasons.last, .failed)
     }
 }
