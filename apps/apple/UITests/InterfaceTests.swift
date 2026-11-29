@@ -6,8 +6,7 @@ final class InterfaceTests: XCTestCase {
         continueAfterFailure = false
     }
 
-    @MainActor
-    func testDirectVoiceUsesAvatarAndSwitchesToListWhenAnotherPersonJoins() async {
+    func testDirectVoiceUsesAvatarAndSwitchesToListWhenAnotherPersonJoins() {
         let app = launch("call-direct")
         let portrait = app.descendants(matching: .any).matching(identifier: "call.voice-portrait").firstMatch
         XCTAssertTrue(portrait.waitForExistence(timeout: 10))
@@ -22,8 +21,7 @@ final class InterfaceTests: XCTestCase {
         XCTAssertTrue(app.buttons["call.end"].isHittable)
     }
 
-    @MainActor
-    func testDirectVideoOpensRemoteWithDraggablePreviewAndResetsAfterCameraOff() async {
+    func testDirectVideoOpensRemoteWithDraggablePreviewAndResetsAfterCameraOff() {
         XCUIDevice.shared.orientation = .portrait
         defer { XCUIDevice.shared.orientation = .portrait }
         let app = launch("call-direct-video")
@@ -41,18 +39,18 @@ final class InterfaceTests: XCTestCase {
         origin.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.4)))
         XCTAssertLessThan(preview.frame.midX, app.frame.midX)
         preview.tap()
-        let swapped = await waitForCallLayout { preview.value as? String == "22222222-2222-4222-8222-222222222222" }
+        let swapped = waitForDirectCallLayout { preview.exists && preview.value as? String == "22222222-2222-4222-8222-222222222222" }
         XCTAssertTrue(swapped)
         XCUIDevice.shared.orientation = .landscapeLeft
-        let rotated = await waitForCallLayout { app.frame.width > app.frame.height && app.buttons["call.end"].isHittable && preview.isHittable }
+        let rotated = waitForDirectCallLayout { app.frame.width > app.frame.height && app.buttons["call.end"].isHittable && preview.isHittable }
         XCTAssertTrue(rotated)
         XCTAssertTrue(app.frame.contains(preview.frame))
         attachCallScreen("direct-video-landscape", app: app)
         XCUIDevice.shared.orientation = .portrait
-        let upright = await waitForCallLayout { app.frame.height > app.frame.width && app.buttons["call.camera"].isHittable }
+        let upright = waitForDirectCallLayout { app.frame.height > app.frame.width && app.buttons["call.camera"].isHittable }
         XCTAssertTrue(upright)
         app.buttons["call.camera"].tap()
-        let ownStopped = await waitForCallLayout { !preview.exists && stage.exists }
+        let ownStopped = waitForDirectCallLayout { !preview.exists && stage.exists }
         XCTAssertTrue(ownStopped, "Stopping the focused self camera must return to the remote video")
         previewAction("call.toggle-preview-camera", in: app)
         let portrait = app.descendants(matching: .any).matching(identifier: "call.voice-portrait").firstMatch
@@ -76,6 +74,11 @@ final class InterfaceTests: XCTestCase {
         if !option.isHittable { sheet.swipeUp() }
         XCTAssertTrue(option.isHittable)
         option.tap()
+    }
+
+    private func waitForDirectCallLayout(_ ready: @escaping () -> Bool) -> Bool {
+        let condition = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in ready() }, object: nil)
+        return XCTWaiter.wait(for: [condition], timeout: 8) == .completed
     }
 
     func testRoomChatShowsSignalingHistoryAndReturnsToCall() {
