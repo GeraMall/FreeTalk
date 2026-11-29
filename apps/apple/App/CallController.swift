@@ -12,8 +12,8 @@ import QuartzCore
 @MainActor @Observable
 final class CallController {
     enum EndReason { case local, remote, failed }
-    @ObservationIgnored var onJoined: (() -> Void)?
-    @ObservationIgnored var onEnded: ((EndReason) -> Void)?
+    @ObservationIgnored var onJoined: ((UUID?) -> Void)?
+    @ObservationIgnored var onEnded: ((EndReason, UUID?) -> Void)?
     @ObservationIgnored var onMuted: ((Bool) -> Void)?
     enum Phase { case idle, preparing, connecting, connected, reconnecting }
     var phase: Phase = .idle
@@ -58,6 +58,7 @@ final class CallController {
     private var peers: [String: MediaPeer] = [:]
     private var ice: [RTCIceServer] = [RTCIceServer(urlStrings: ["stun:stun.cloudflare.com:3478"])]
     private var generation = 0
+    private(set) var systemCallID: UUID?
     private var cameraGeneration = 0
     private var ringTask: Task<Void, Never>?
     private let joinDeadline = CallJoinDeadline()
@@ -148,6 +149,7 @@ final class CallController {
     private var previousAudio: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
     private var systemManagedAudio = false
     private var systemAudioActive = false
+    private var systemHadRemote = false
     #endif
 
     init(client: AccountClient) {
@@ -167,12 +169,14 @@ final class CallController {
         }
     }
 
-    func start(user: AccountUser, chat: Chat? = nil, join code: String? = nil, attachedChatID: String? = nil, systemManaged: Bool = false) async {
+    func start(user: AccountUser, chat: Chat? = nil, join code: String? = nil, attachedChatID: String? = nil, systemCallID requestedSystemID: UUID? = nil) async {
         #if DEBUG
         if PreviewFixtures.mode != nil { error = "В снимке интерфейса звонки отключены."; return }
         #endif
         if active { presented = true; return }
         generation += 1
+        systemCallID = requestedSystemID
+        let systemManaged = requestedSystemID != nil
         let expected = generation
         phase = .preparing; error = nil; presented = true
         do {
@@ -283,12 +287,18 @@ final class CallController {
             }
             if rejoining { peers.values.forEach { $0.close() }; peers.removeAll() }
             participants = decode([RoomParticipant].self, message["participants"]) ?? []
+            #if os(iOS)
+            if systemManagedAudio && !participants.contains(where: { $0.id != selfID }) {
+                end(reason: .remote); return
+            }
+            #endif
             if let timestamp = message["roomStartedAt"] as? Double { startedAt = Date(timeIntervalSince1970: timestamp / 1000) }
             else if !rejoining { startedAt = Date() }
             participants.filter { $0.id != selfID }.forEach { _ = ensure($0.id) }
             publishAudioState()
             refreshPhase()
-            if !rejoining { onJoined?() }
+            guard active else { return }
+            if !rejoining { onJoined?(systemCallID) }
             if rejoining && tabletPresented { sendTablet(["kind": "tablet-join", "joined": true]) }
             sendInvitations()
         case "room-chat-message", "room-chat-updated", "room-chat-typing":
@@ -364,6 +374,13 @@ final class CallController {
     }
 
     private func refreshPhase() {
+        #if os(iOS)
+        if systemManagedAudio {
+            let hasRemote = participants.contains { $0.id != selfID }
+            if systemHadRemote && !hasRemote { end(reason: .remote); return }
+            systemHadRemote = systemHadRemote || hasRemote
+        }
+        #endif
         let joined = Set(participants.compactMap(\.accountId))
         waiting.removeAll { joined.contains($0.id) }
         revision += 1
@@ -681,6 +698,8 @@ final class CallController {
 
     func end(reason: EndReason = .local) {
         let wasActive = active
+        let endedSystemID = systemCallID
+        systemCallID = nil
         generation += 1
         joinDeadline.cancel()
         #if DEBUG
@@ -717,9 +736,14 @@ final class CallController {
                 try? session.setCategory(previousAudio.0, mode: previousAudio.1, options: previousAudio.2)
             }
         }
-        previousAudio = nil; audioInterrupted = false; systemManagedAudio = false
+        previousAudio = nil; audioInterrupted = false; systemManagedAudio = false; systemHadRemote = false
         #endif
-        if wasActive { onEnded?(reason) }
+        if wasActive { onEnded?(reason, endedSystemID) }
+    }
+
+    func endSystemCall(id: UUID) {
+        guard systemCallID == id else { return }
+        end()
     }
 
     private func configureAudio() throws {
@@ -731,8 +755,8 @@ final class CallController {
             rtc.useManualAudio = true
             rtc.isAudioEnabled = systemAudioActive
             rtc.lockForConfiguration(); defer { rtc.unlockForConfiguration() }
-            try rtc.setCategory(AVAudioSession.Category.playAndRecord.rawValue, with: [.defaultToSpeaker, .allowBluetooth])
-            try rtc.setMode(AVAudioSession.Mode.voiceChat.rawValue)
+            try rtc.setCategory(.playAndRecord, with: [.defaultToSpeaker, .allowBluetooth])
+            try rtc.setMode(.voiceChat)
         } else {
             RTCAudioSession.sharedInstance().useManualAudio = false
             try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetooth])
@@ -766,7 +790,7 @@ final class CallController {
                 if systemManagedAudio {
                     let rtc = RTCAudioSession.sharedInstance()
                     rtc.lockForConfiguration(); defer { rtc.unlockForConfiguration() }
-                    try? rtc.setCategory(AVAudioSession.Category.playAndRecord.rawValue, with: desired)
+                    try? rtc.setCategory(.playAndRecord, with: desired)
                 } else { try? session.setCategory(.playAndRecord, mode: .voiceChat, options: desired) }
             }
             if speaker != usingSpeaker {

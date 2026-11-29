@@ -27,6 +27,7 @@ import TRLKACore
     private var registry: PKPushRegistry?
     private lazy var calls = IncomingCallCoordinator(system: self, service: self)
     private var nativeID: UUID?
+    private var nativeRoom: String?
     private var joined: (UUID, CheckedContinuation<Void, Error>)?
     private var startTask: Task<Void, Never>?
     private var registeredToken: String?
@@ -52,8 +53,8 @@ import TRLKACore
         provider = CXProvider(configuration: configuration)
         super.init()
         provider.setDelegate(self, queue: .main)
-        account.calls.onJoined = { [weak self] in self?.completeJoin() }
-        account.calls.onEnded = { [weak self] reason in self?.nativeEnded(reason) }
+        account.calls.onJoined = { [weak self] id in self?.completeJoin(id) }
+        account.calls.onEnded = { [weak self] reason, id in self?.nativeEnded(reason, id: id) }
         account.calls.onMuted = { [weak self] muted in self?.updateSystemMute(muted) }
     }
 
@@ -161,17 +162,22 @@ import TRLKACore
         guard status.status == "pending", let user = account.user, !account.calls.active else {
             throw APIError(status: 409, code: "CALL_UNAVAILABLE", message: "Этот звонок уже завершён или принят.")
         }
-        let result = try await account.client.respond(invitationID: call.invitationId, accept: true)
-        try Task.checkCancellation()
-        guard account.user?.id == call.recipientId, calls.currentID == call.callUUID else { throw CancellationError() }
+        let result = try await IncomingCallAdmission.respond(available: {
+            account.user?.id == call.recipientId && calls.currentID == call.callUUID && !account.calls.active
+        }, request: {
+            try await account.client.respond(invitationID: call.invitationId, accept: true)
+        })
         guard result.roomId == call.roomId else { throw APIError(status: 409, code: "CALL_CHANGED", message: "Приглашение изменилось.") }
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                joined = (call.callUUID, continuation); nativeID = call.callUUID; systemMuted = false
+                joined = (call.callUUID, continuation); nativeID = call.callUUID; nativeRoom = call.roomId; systemMuted = false
                 startTask = Task { [weak self] in
                     guard let self else { return }
-                    await account.calls.start(user: user, join: result.roomId, attachedChatID: result.chatId, systemManaged: true)
-                    if nativeID == call.callUUID && !account.calls.active { failJoin(call.callUUID) }
+                    guard calls.currentID == call.callUUID, nativeID == call.callUUID, !account.calls.active, !Task.isCancelled else {
+                        failJoin(call.callUUID); return
+                    }
+                    await account.calls.start(user: user, join: result.roomId, attachedChatID: result.chatId, systemCallID: call.callUUID)
+                    if nativeID == call.callUUID && (!account.calls.active || account.calls.systemCallID != call.callUUID) { failJoin(call.callUUID) }
                 }
             }
         } onCancel: {
@@ -184,22 +190,23 @@ import TRLKACore
     }
     func hangUp(id: UUID) {
         guard nativeID == id else { return }
-        nativeID = nil
+        nativeID = nil; nativeRoom = nil
         startTask?.cancel(); startTask = nil
         failJoin(id)
-        account.calls.end()
+        account.calls.endSystemCall(id: id)
     }
-    private func completeJoin() {
-        guard let (id, continuation) = joined, nativeID == id, calls.currentID == id else { return }
+    private func completeJoin(_ joinedSystemID: UUID?) {
+        guard let (id, continuation) = joined, joinedSystemID == id, account.calls.systemCallID == id,
+              account.calls.roomID == nativeRoom, nativeID == id, calls.currentID == id else { return }
         joined = nil; continuation.resume()
     }
     private func failJoin(_ id: UUID) {
         guard let (pending, continuation) = joined, pending == id else { return }
         joined = nil; continuation.resume(throwing: CancellationError())
     }
-    private func nativeEnded(_ reason: CallController.EndReason) {
-        guard let id = nativeID else { return }
-        nativeID = nil; failJoin(id)
+    private func nativeEnded(_ reason: CallController.EndReason, id endedSystemID: UUID?) {
+        guard let id = nativeID, endedSystemID == id else { return }
+        nativeID = nil; nativeRoom = nil; failJoin(id)
         calls.nativeEnded(id: id, reason: reason == .failed ? .failed : .remoteEnded)
     }
     private func updateSystemMute(_ muted: Bool) {

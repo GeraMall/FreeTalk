@@ -180,4 +180,36 @@ final class IncomingSystemCallTests: XCTestCase {
         XCTAssertThrowsError(try VoIPCall.decode(Data(text.replacingOccurrences(of: "\"callUUID\":\"\(id)\"", with: "\"callUUID\":\"\(recipient)\"").utf8)))
         XCTAssertThrowsError(try VoIPCall.decode(Data(text.replacingOccurrences(of: "ABCDEFGHJKLM", with: "https://bad.invalid").utf8)))
     }
+
+    @MainActor func testOutgoingCallStartingDuringAcceptPreventsIncomingMediaClaim() async {
+        var activeOutgoingCall = false
+        var mediaStarts = 0
+        var response: CheckedContinuation<String, Never>?
+        let requestStarted = expectation(description: "Accept POST is in flight")
+        let pending = Task {
+            do {
+                _ = try await IncomingCallAdmission.respond(available: { !activeOutgoingCall }, request: {
+                    await withCheckedContinuation { response = $0; requestStarted.fulfill() }
+                })
+                mediaStarts += 1
+                XCTFail("A delayed incoming answer must not claim the outgoing call")
+            } catch {}
+        }
+        await fulfillment(of: [requestStarted], timeout: 2)
+        activeOutgoingCall = true
+        response?.resume(returning: "accepted")
+        await pending.value
+        XCTAssertEqual(mediaStarts, 0)
+        XCTAssertTrue(activeOutgoingCall)
+    }
+
+    @MainActor func testProviderFailureStillCompletesPushAndLeavesNoCall() throws {
+        let (calls, ui, server, call) = try fixture()
+        var completed = 0
+        calls.receive(call, push: true) { completed += 1 }
+        ui.reports[0].1(false)
+        XCTAssertEqual(completed, 1)
+        XCTAssertNil(calls.currentID)
+        XCTAssertEqual(server.validations, 0)
+    }
 }

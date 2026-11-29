@@ -33,6 +33,17 @@ public struct AppleCallInvitation: Decodable, Sendable {
 
 public enum SystemCallEnd: String, Sendable { case failed, remoteEnded, unanswered, answeredElsewhere, declinedElsewhere }
 
+/// Recheck ownership after the server accepts: another local call may start while HTTP waits.
+@MainActor public enum IncomingCallAdmission {
+    public static func respond<Value>(available: () -> Bool, request: () async throws -> Value) async throws -> Value {
+        guard available() else { throw CancellationError() }
+        let result = try await request()
+        try Task.checkCancellation()
+        guard available() else { throw CancellationError() }
+        return result
+    }
+}
+
 @MainActor public protocol IncomingCallSystem: AnyObject {
     func report(id: UUID, name: String, completion: @escaping @MainActor (Bool) -> Void)
     func update(id: UUID, name: String)
