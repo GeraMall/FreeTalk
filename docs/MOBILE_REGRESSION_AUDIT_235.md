@@ -75,7 +75,9 @@ networks remains a separate validation requirement.
 ## Local validation setup
 
 - Android SDK: `D:/FreeTalk/.toolchains/android-sdk`.
-- Java 17: `D:/FreeTalk/.toolchains/jdk/jdk-17.0.20.1+1`.
+- Java 17: `C:/Program Files/Microsoft/jdk-17.0.20.101-hotspot`.
+  The moved D: JDK stalled during local Gradle startup and is not the verified
+  runtime for this preview.
 - Existing AVD: `D:/Android/avd/trlka_android_224.avd` (Android 36 x86-64).
 - Prior signed preview: `D:/DevCache/trlka-call-layout-mobile/outputs/mobile/beta234/Trlka_0.4.0-beta.234_android.apk`.
 - Native Android release uses the previous native preview signing key; the old
