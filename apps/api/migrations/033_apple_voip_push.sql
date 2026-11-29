@@ -6,7 +6,9 @@ ALTER TABLE call_invitations ADD COLUMN accepted_session_id uuid
 CREATE TABLE apple_voip_devices (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   session_id uuid NOT NULL UNIQUE REFERENCES sessions(id) ON DELETE CASCADE,
-  token varchar(512) NOT NULL CHECK (token ~ '^[0-9a-f]{32,512}$' AND length(token) % 2 = 0),
+  token varchar(512) NOT NULL CHECK (
+    token ~ '^[0-9a-f]+$' AND length(token) BETWEEN 32 AND 512 AND length(token) % 2 = 0
+  ),
   environment varchar(10) NOT NULL CHECK (environment IN ('sandbox','production')),
   generation uuid NOT NULL DEFAULT gen_random_uuid(),
   registered_at timestamptz NOT NULL DEFAULT now(),
