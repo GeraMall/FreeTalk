@@ -68,9 +68,9 @@ struct CallScreen: View {
                     callHeader(call, compact: true)
                         .padding(10).background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 18))
                     Spacer(minLength: 0)
-                    callControls(call).padding(8)
+                    callControls(call, onVideo: true).padding(8)
                         .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 20))
-                }.padding(.horizontal, 12).padding(.vertical, 6).foregroundStyle(.white)
+                }.padding(.horizontal, 12).padding(.vertical, 6).foregroundStyle(.white).tint(.white)
                     .environment(\.colorScheme, .dark)
             }
             #if os(iOS)
@@ -127,7 +127,7 @@ struct CallScreen: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Демонстрация экрана").font(.subheadline.weight(.semibold))
                         .accessibilityIdentifier("call.presentation")
-                    if let presenter { Text(presenter.name).font(.caption).foregroundStyle(Brand.muted).lineLimit(1) }
+                    if let presenter { Text(presenter.name).font(.caption).foregroundStyle(.white.opacity(0.75)).lineLimit(1) }
                 }
                 Spacer(minLength: 4)
                 chatButton(call)
@@ -135,12 +135,13 @@ struct CallScreen: View {
             .padding(.trailing, 6)
             .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 14))
             Spacer(minLength: 0)
-            callControls(call)
+            callControls(call, onVideo: true)
                 .padding(6)
                 .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 16))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
+        .foregroundStyle(.white).tint(.white).environment(\.colorScheme, .dark)
         .accessibilityAction(.escape) { focus = nil }
     }
     #endif
@@ -201,18 +202,20 @@ struct CallScreen: View {
         VStack(spacing: 16) {
             HStack(spacing: 14) {
                 Button { call.presented = false } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 20, weight: .medium)).frame(width: 44, height: 44).trlkaPanel(14)
+                    Image(systemName: "chevron.left").font(.system(size: 20, weight: .medium)).frame(width: 44, height: 44)
+                        .background(compact ? Color.white.opacity(0.12) : Brand.surface.opacity(0.7), in: RoundedRectangle(cornerRadius: 14))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(compact ? .white.opacity(0.2) : Brand.stroke, lineWidth: 1))
                 }
                 .buttonStyle(CompactControlStyle()).accessibilityLabel("Свернуть звонок").accessibilityIdentifier("call.minimize")
                 VStack(alignment: .leading, spacing: 5) {
                     Text(call.title).font(.headline).lineLimit(1)
                     HStack(spacing: 5) {
                         Circle().fill(call.qualityColor).frame(width: 6, height: 6)
-                        Text(call.qualityText).font(.caption).foregroundStyle(Brand.muted)
+                        Text(call.qualityText).font(.caption).foregroundStyle(compact ? .white.opacity(0.75) : Brand.muted)
                     }
                 }
                 Spacer(minLength: 4)
-                Text(call.startedAt, style: .timer).font(.caption.monospacedDigit()).foregroundStyle(Brand.muted)
+                Text(call.startedAt, style: .timer).font(.caption.monospacedDigit()).foregroundStyle(compact ? .white.opacity(0.75) : Brand.muted)
                 if compact { chatButton(call) }
                 if compact {
                     Button { invite = true } label: { Image(systemName: "person.badge.plus").frame(width: 32, height: 36) }
@@ -258,8 +261,10 @@ struct CallScreen: View {
         }.scrollIndicators(.hidden).trlkaPanel(22).accessibilityIdentifier("call.audio-list")
     }
 
-    private func callControls(_ call: CallController) -> some View {
-        VStack(spacing: 16) {
+    private func callControls(_ call: CallController, onVideo: Bool = false) -> some View {
+        let accent = onVideo ? Color(red: 0.65, green: 0.73, blue: 0.95) : Brand.accent
+        let online = onVideo ? Color(red: 0.33, green: 0.90, blue: 0.65) : Brand.online
+        return VStack(spacing: 16) {
             #if os(iOS)
             if call.sharingScreen {
                 Button { call.toggleScreen() } label: {
@@ -268,16 +273,16 @@ struct CallScreen: View {
             }
             #endif
             HStack(spacing: 8) {
-                CallButton(title: "Микрофон", icon: call.muted ? "mic.slash.fill" : "mic.fill", color: call.muted ? .pink : Brand.online, highlighted: !call.muted) { call.setMuted(!call.muted) }
+                CallButton(title: "Микрофон", icon: call.muted ? "mic.slash.fill" : "mic.fill", color: call.muted ? .pink : online, highlighted: !call.muted) { call.setMuted(!call.muted) }
                     .accessibilityIdentifier("call.microphone")
-                CallButton(title: "Камера", icon: call.cameraOn ? "video.fill" : "video.slash.fill", color: call.cameraOn ? Brand.accent : .pink) { Task { await call.toggleCamera() } }
+                CallButton(title: "Камера", icon: call.cameraOn ? "video.fill" : "video.slash.fill", color: call.cameraOn ? accent : .pink) { Task { await call.toggleCamera() } }
                     .accessibilityIdentifier("call.camera")
                     .accessibilityValue(call.cameraOn ? "Включена" : "Выключена").disabled(call.cameraBusy)
                 #if os(iOS)
-                CallButton(title: "Игры", icon: "gamecontroller", color: Brand.accent, highlighted: call.tablet?["open"] as? Bool == true) { call.openTablet() }
+                CallButton(title: "Игры", icon: "gamecontroller", color: accent, highlighted: call.tablet?["open"] as? Bool == true) { call.openTablet() }
                     .disabled(call.tablet == nil || call.phase == .reconnecting).accessibilityIdentifier("call.tablet")
                 #endif
-                CallButton(title: "Ещё", icon: "ellipsis", color: .primary) { more = true }
+                CallButton(title: "Ещё", icon: "ellipsis", color: onVideo ? .white : .primary) { more = true }
                     .accessibilityIdentifier("call.more")
                 CallButton(title: "Выйти", icon: "rectangle.portrait.and.arrow.right", color: .white, destructive: true) { call.end() }
                     .accessibilityIdentifier("call.end")
@@ -335,6 +340,7 @@ struct ParticipantCard: View {
                 .transition(.opacity)
                 if !presentation && !edgeToEdge {
                     VStack { Spacer(); HStack { identity.font(.system(size: compact ? 10 : 12, weight: .semibold)); Spacer(minLength: 4); if !compact { activity } }.padding(compact ? 6 : 10).background(LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom)) }
+                        .foregroundStyle(.white)
                         .transition(.opacity)
                 }
             }
