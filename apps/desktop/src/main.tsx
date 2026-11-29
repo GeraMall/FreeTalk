@@ -65,7 +65,8 @@ const callPlaceholder =
   new URLSearchParams(window.location.search).has('call-placeholder');
 if (notificationOverlay) document.documentElement.classList.add('notification-overlay-document');
 const passkeyChallenge = new URLSearchParams(location.hash.slice(1)).get('passkey');
-const customWindowChrome = usesCustomWindowChrome();
+const customWindowChrome =
+  usesCustomWindowChrome() && !(callPreview && themeSurface.has('call-preview-frame'));
 const content =
   passkeyChallenge && /^[A-Za-z0-9_-]{43}$/.test(passkeyChallenge) ? (
     <PasskeyDesktopApproval challenge={passkeyChallenge} />
