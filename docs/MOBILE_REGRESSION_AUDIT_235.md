@@ -148,3 +148,39 @@ the separate Windows executable is only a mobile-web layout viewer.
 
 Physical Android/iPhone/tablet and long-running carrier/network coverage remains
 outside these emulator, browser and CI checks. No public update was published.
+
+## Final Apple package and verification
+
+The final iPhone/iPad source is `84d25b229d43c45c8f7c8e5bd62b06260cb3e424`.
+The unsigned device archive is
+`outputs/apple-beta235/84d25b2-final-ipa/Trlka_0.4.0-235_iPhone-iPad_unsigned.ipa`
+(13,119,852 bytes; SHA-256
+`cb4fb6a6d8563d609ced78a333bd5144b7964b67e6fb06cc1360967fa12c8c91`).
+CI [46268111933](https://github.com/GeraMall/FreeTalk/actions/runs/46268111933)
+built and verified the arm64 iOS 17+ archive for iPhone and iPad. The downloaded
+file independently matches the CI hash. Debug fixtures are excluded.
+
+- 38 core tests passed. The native media regression on unchanged media sources
+  passed three camera and three screen restarts, with frames decoded by the
+  second peer (log `outputs/apple-beta235/native-media-three-cycles.log`).
+- Full UI CI [46265868326](https://github.com/GeraMall/FreeTalk/actions/runs/46265868326)
+  passed 11/11 iPhone and 2/2 iPad cases on `f5303c5`: voice avatar/list,
+  camera/PiP drag and swap, rotation, camera stop/restart, screen sharing,
+  chat/keyboard/navigation, QR settings and account controls. Detailed log:
+  `outputs/apple-beta235/f530-final-ui.log`.
+- The PiP drag bug used a moving local coordinate space; global drag
+  coordinates now keep the preview under the finger. Strict UI assertions
+  passed. Some XCTest landscape PNG attachments were cropped by the screenshot
+  harness and are not usable visual evidence; rotation/bounds assertions and
+  stable simulator screenshots are reported separately.
+- Manual review found a stale dark creation card on the light home screen.
+  The only app change after the full UI pass rebuilds that card when its palette
+  is restored; the room input remains in parent state, and call/navigation code
+  is unchanged. Targeted CI
+  [46268109244](https://github.com/GeraMall/FreeTalk/actions/runs/46268109244)
+  passed, with dark/light home and forced-dark login screenshots independently
+  reviewed under `outputs/apple-beta235/84d25b2-home-check/previews`.
+
+The IPA is unsigned and cannot be presented as an installable TestFlight/App Store
+release. Apple signing is still required. Background incoming-call wake through
+PushKit/CallKit is not implemented, and no physical iPhone validation was done.
