@@ -1,6 +1,7 @@
 import { db, transaction } from './db.js';
 import { env } from './env.js';
 import { publishChatEvent } from './social-routes.js';
+import { resolveUnavailableCallInvitations } from './call-invitation-state.js';
 
 // Require two successful snapshots separated by a grace period. An unavailable
 // signaling service must never be interpreted as an empty room list.
@@ -117,6 +118,7 @@ export function startCallReconciliation(logError: (error: unknown) => void) {
         changed.push(...orphaned.rows);
         return changed;
       });
+      for (const roomId of expired) await resolveUnavailableCallInvitations({ roomId });
       for (const message of messages)
         await publishChatEvent(message.chat_id, {
           type: 'message-updated',

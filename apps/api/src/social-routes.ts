@@ -12,6 +12,8 @@ import { inspectRemoteGif } from './remote-gif.js';
 import { registerGifLibraryRoutes, accessibleGif, privateGif } from './gif-library.js';
 import { resolveLinkPreview, resolvePreviewImage } from './link-preview.js';
 import { sendIncomingCallPush } from './web-push.js';
+import { deliverAppleIncomingCall, pruneAppleVoipState } from './apple-voip.js';
+import { liveInvitationSql, resolveUnavailableCallInvitations } from './call-invitation-state.js';
 import { registerChatCollections } from './chat-collections.js';
 import { ensureCallRoomScope, readCallRoomAccess } from './call-room-access.js';
 import {
@@ -429,43 +431,7 @@ async function ensureDirectChat(client: PoolClient, firstUserId: string, secondU
 }
 
 async function expirePendingCallInvitations() {
-  const expired = await transaction(async (client) => {
-    const due = await client.query<{
-      id: string;
-      room_id: string;
-      inviter_id: string;
-      invitee_id: string;
-      chat_id: string;
-    }>(
-      `WITH due AS (
-         SELECT id FROM call_invitations
-         WHERE status='pending' AND expires_at<=now()
-         FOR UPDATE SKIP LOCKED
-       ), updated AS (
-         UPDATE call_invitations invitation
-         SET status='missed',responded_at=now()
-         FROM due WHERE invitation.id=due.id
-         RETURNING invitation.id,invitation.room_id,invitation.inviter_id,
-                   invitation.invitee_id,invitation.chat_id
-       )
-       SELECT * FROM updated`,
-    );
-    return due.rows;
-  });
-  for (const invitation of expired) {
-    chatRealtimeHub.publish([invitation.invitee_id], {
-      type: 'call-invitation-resolved',
-      invitationId: invitation.id,
-      status: 'missed',
-    });
-    chatRealtimeHub.publish([invitation.inviter_id], {
-      type: 'call-invitation-resolved',
-      invitationId: invitation.id,
-      status: 'missed',
-      roomId: invitation.room_id,
-      inviteeId: invitation.invitee_id,
-    });
-  }
+  await resolveUnavailableCallInvitations();
 }
 
 async function isGroupChat(chatId: string) {
@@ -2503,6 +2469,9 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
         inviter: { id: user.id, displayName: user.display_name, avatarUrl },
         expiresAt: invitation.expiresAt.toISOString(),
       });
+      void deliverAppleIncomingCall(invitation.id).catch(() =>
+        app.log.warn('Apple incoming-call delivery failed'),
+      );
       void sendIncomingCallPush({
         inviteeId: invitation.inviteeId,
         invitationId: invitation.id,
@@ -2522,6 +2491,53 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
     });
   });
 
+  app.get('/v1/call-invitations/:invitationId', async (request, reply) => {
+    const user = await requireUser(request, reply);
+    if (!user) return;
+    const { invitationId } = callInvitationParams.parse(request.params);
+    await resolveUnavailableCallInvitations({ invitationId, inviteeId: user.id });
+    const result = await db.query<{
+      id: string;
+      room_id: string;
+      chat_id: string;
+      invitee_id: string;
+      inviter_id: string;
+      display_name: string;
+      has_avatar: boolean;
+      expires_at: Date;
+      status: 'pending' | 'accepted' | 'declined' | 'missed';
+    }>(
+      `SELECT invitation.id,invitation.room_id,invitation.chat_id,invitation.invitee_id,
+         invitation.inviter_id,caller.display_name,caller.avatar_data IS NOT NULL AS has_avatar,
+         invitation.expires_at,CASE WHEN invitation.status='pending' AND NOT (${liveInvitationSql})
+           THEN 'missed' ELSE invitation.status END AS status
+       FROM call_invitations invitation JOIN users caller ON caller.id=invitation.inviter_id
+       WHERE invitation.id=$1 AND invitation.invitee_id=$2`,
+      [invitationId, user.id],
+    );
+    const invitation = result.rows[0];
+    if (!invitation) return reply.code(404).send({ code: 'CALL_INVITATION_NOT_FOUND' });
+    reply.header('Cache-Control', 'private, no-store');
+    return {
+      invitation: {
+        id: invitation.id,
+        callUUID: invitation.id,
+        recipientId: invitation.invitee_id,
+        roomId: invitation.room_id,
+        chatId: invitation.chat_id,
+        status: invitation.status,
+        expiresAt: invitation.expires_at.toISOString(),
+        inviter: {
+          id: invitation.inviter_id,
+          displayName: invitation.display_name,
+          avatarUrl: invitation.has_avatar
+            ? publicApiUrl(`/v1/users/${invitation.inviter_id}/avatar`)
+            : null,
+        },
+      },
+    };
+  });
+
   app.post('/v1/call-invitations/:invitationId/respond', async (request, reply) => {
     const user = await requireUser(request, reply);
     if (!user) return;
@@ -2534,9 +2550,10 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
       inviter_id: string;
       invitee_id: string;
     }>(
-      `UPDATE call_invitations SET status=$1,responded_at=now()
-       WHERE id=$2 AND invitee_id=$3 AND status='pending' AND expires_at>now()
-       RETURNING room_id,chat_id,inviter_id,invitee_id`,
+      `UPDATE call_invitations invitation SET status=$1,responded_at=now()
+       WHERE invitation.id=$2 AND invitation.invitee_id=$3 AND invitation.status='pending'
+         AND (${liveInvitationSql})
+       RETURNING invitation.room_id,invitation.chat_id,invitation.inviter_id,invitation.invitee_id`,
       [status, invitationId, user.id],
     );
     if (!invitation.rows[0])
@@ -2633,6 +2650,7 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
 
   // Production can call this periodically; the process also performs best-effort cleanup.
   const cleanup = setInterval(() => {
+    void pruneAppleVoipState().catch(() => undefined);
     void db
       .query(
         `WITH expired AS (

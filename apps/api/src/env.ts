@@ -31,8 +31,26 @@ const envSchema = z
     WEB_PUSH_VAPID_PUBLIC_KEY: z.string().min(40).optional(),
     WEB_PUSH_VAPID_PRIVATE_KEY: z.string().min(20).optional(),
     WEB_PUSH_SUBJECT: z.string().default('mailto:support@trlka.com'),
+    APNS_TEAM_ID: z
+      .string()
+      .regex(/^[A-Z0-9]{10}$/)
+      .optional(),
+    APNS_KEY_ID: z
+      .string()
+      .regex(/^[A-Z0-9]{10}$/)
+      .optional(),
+    APNS_PRIVATE_KEY_PATH: z.string().min(1).optional(),
+    APNS_VOIP_TOPIC: z.literal('com.trlka.ios.voip').default('com.trlka.ios.voip'),
   })
   .superRefine((value, context) => {
+    const appleCredentials = [value.APNS_TEAM_ID, value.APNS_KEY_ID, value.APNS_PRIVATE_KEY_PATH];
+    if (appleCredentials.some(Boolean) && !appleCredentials.every(Boolean)) {
+      context.addIssue({
+        code: 'custom',
+        path: ['APNS_TEAM_ID'],
+        message: 'APNS_TEAM_ID, APNS_KEY_ID and APNS_PRIVATE_KEY_PATH must be configured together',
+      });
+    }
     if (value.NODE_ENV === 'production' && value.EMAIL_DELIVERY_MODE !== 'smtp') {
       context.addIssue({
         code: 'custom',

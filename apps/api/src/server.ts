@@ -37,6 +37,8 @@ import { registerMobileBetaRoutes } from './mobile-beta.js';
 import { registerPasskeyRoutes } from './passkeys.js';
 import { registerQrLoginRoutes } from './qr-login.js';
 import { registerWebPush, startWebPush } from './web-push.js';
+import { configureAppleVoip, registerAppleVoip } from './apple-voip.js';
+import { resolveUnavailableCallInvitations } from './call-invitation-state.js';
 import {
   registerServiceChat,
   startSupportDelivery,
@@ -971,6 +973,7 @@ app.post('/v1/internal/call-event', { config: { rateLimit: false } }, async (req
        AND left_at IS NULL`,
       [input.roomId, input.userId ?? null, input.anonymousUserId ?? null],
     );
+    await resolveUnavailableCallInvitations({ roomId: input.roomId });
     await refreshCallMessage(input.roomId);
   } else {
     await transaction(async (client) => {
@@ -982,6 +985,7 @@ app.post('/v1/internal/call-event', { config: { rateLimit: false } }, async (req
         [input.roomId],
       );
     });
+    await resolveUnavailableCallInvitations({ roomId: input.roomId });
     await refreshCallMessage(input.roomId);
   }
   return { ok: true };
@@ -1035,6 +1039,8 @@ registerPasskeyRoutes(app, requireUser);
 registerAndroidPush(app, requireUser);
 startAndroidPush(app);
 registerWebPush(app, requireUser);
+configureAppleVoip(app);
+registerAppleVoip(app, requireUser);
 startWebPush(app);
 registerAdminRoutes(app);
 startInfrastructureSampler();
