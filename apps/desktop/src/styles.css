@@ -22971,3 +22971,177 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
     height: 17px;
   }
 }
+
+/* Match the native phone controls. The circle is the icon surface; the whole
+   circle-and-label area remains tappable. Desktop/tablet controls stay intact. */
+.room-shell.mobile-call-layout .mobile-conversation-chat-button {
+  min-height: 44px;
+  gap: 7px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 24px;
+  color: var(--text, #e7edf6);
+  background: var(--ui-surface1-100, #152235);
+  font-size: 12px;
+  font-weight: 550;
+  box-shadow: none;
+}
+.room-shell.mobile-call-layout .mobile-conversation-chat-button svg {
+  width: 19px;
+  height: 19px;
+}
+.room-shell.mobile-call-layout:has(.mobile-video-stage) .mobile-conversation-chat-button {
+  color: #edf2fa;
+  background: rgba(22, 32, 46, 0.92);
+}
+.room-shell.mobile-call-layout .voice-dock.mobile-call-toolbar {
+  --call-control-surface: var(--ui-surface2-100, #202d3e);
+  --call-control-text: var(--text, #e7edf6);
+  --call-control-muted: var(--muted, #92a2ba);
+}
+.room-shell.mobile-call-layout .voice-dock.mobile-call-toolbar,
+.mobile-conversation-call-workspace.call-expanded
+  .room-shell.mobile-call-layout
+  .voice-dock.mobile-call-toolbar,
+.room-account-shell.account-shell-with-chat-sidebar
+  .mobile-conversation-call-workspace.call-expanded
+  .room-shell.mobile-call-layout
+  .voice-dock.mobile-call-toolbar {
+  position: fixed !important;
+  inset: auto auto calc(12px + env(safe-area-inset-bottom)) 50% !important;
+  display: grid !important;
+  grid-template-columns: repeat(4, 64px) !important;
+  grid-template-rows: 78px !important;
+  gap: clamp(8px, 4vw, 20px) !important;
+  width: max-content !important;
+  max-width: calc(100vw - 24px) !important;
+  height: 78px !important;
+  min-height: 78px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  transform: translateX(-50%) !important;
+}
+.room-shell.mobile-call-layout:has(.mobile-video-stage) .voice-dock.mobile-call-toolbar {
+  --call-control-surface: rgba(22, 32, 46, 0.92);
+  --call-control-text: #edf2fa;
+  --call-control-muted: #b5c2d5;
+}
+.room-shell.mobile-call-layout .voice-dock.mobile-call-toolbar .dock-island.dock-primary-actions {
+  display: contents !important;
+}
+.room-shell.mobile-call-layout
+  .voice-dock.mobile-call-toolbar
+  .dock-primary-actions
+  .dock-split-control {
+  width: 64px !important;
+  min-width: 64px !important;
+  height: 78px !important;
+  background: transparent !important;
+  border: 0 !important;
+}
+.room-shell.mobile-call-layout .voice-dock.mobile-call-toolbar .dock-device-arrow {
+  display: none !important;
+}
+.room-shell.mobile-call-layout
+  .voice-dock.mobile-call-toolbar
+  :is(.dock-control, .mobile-call-more-toggle, .leave-button) {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 7px !important;
+  width: 64px !important;
+  min-width: 64px !important;
+  max-width: 64px !important;
+  height: 78px !important;
+  min-height: 78px !important;
+  max-height: 78px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--call-control-text) !important;
+  box-shadow: none !important;
+  transform: none;
+}
+.room-shell.mobile-call-layout .voice-dock.mobile-call-toolbar .mobile-call-more-toggle {
+  grid-column: 3 !important;
+}
+.room-shell.mobile-call-layout .voice-dock.mobile-call-toolbar .leave-button {
+  grid-column: 4 !important;
+}
+.room-shell.mobile-call-layout .voice-dock.mobile-call-toolbar .dock-icon {
+  display: grid;
+  place-items: center;
+  width: 52px !important;
+  height: 52px !important;
+  flex: 0 0 52px;
+  border: 1px solid var(--ui-line-12, rgba(147, 168, 194, 0.12));
+  border-radius: 50%;
+  background: var(--call-control-surface);
+  color: var(--call-control-text) !important;
+  transition:
+    background 160ms ease,
+    transform 160ms ease;
+}
+.room-shell.mobile-call-layout .voice-dock.mobile-call-toolbar .dock-icon svg {
+  width: 22px !important;
+  height: 22px !important;
+  color: inherit !important;
+}
+.room-shell.mobile-call-layout
+  .voice-dock.mobile-call-toolbar
+  :is(.muted, .video-control:not(.active))
+  .dock-icon {
+  color: var(--call-control-muted) !important;
+}
+.room-shell.mobile-call-layout
+  .voice-dock.mobile-call-toolbar
+  :is(.mobile-call-more-toggle.active, .sharing)
+  .dock-icon {
+  background: #384968;
+  color: #fff !important;
+}
+.room-shell.mobile-call-layout .voice-dock.mobile-call-toolbar .leave-button .dock-icon {
+  color: #fff !important;
+  background: #e8445c;
+  border-color: transparent;
+}
+.room-shell.mobile-call-layout .voice-dock.mobile-call-toolbar .mobile-hangup-icon svg {
+  transform: rotate(135deg);
+}
+.room-shell.mobile-call-layout .voice-dock.mobile-call-toolbar button:active > .dock-icon {
+  transform: scale(0.94);
+}
+.room-shell.mobile-call-layout .voice-dock.mobile-call-toolbar .dock-mobile-label {
+  display: block;
+  color: var(--call-control-text) !important;
+  font-size: 10px !important;
+  line-height: 14px;
+  font-weight: 500;
+}
+.room-shell.mobile-call-layout .voice-dock.mobile-call-toolbar .dock-secondary-actions {
+  position: absolute;
+  inset: auto auto 90px 50%;
+  display: grid;
+  grid-template-columns: repeat(3, 64px);
+  grid-auto-flow: row;
+  justify-content: center;
+  gap: 12px 20px;
+  width: 280px;
+  max-width: calc(100vw - 24px);
+  border-radius: 24px;
+  background: var(--ui-surface0-96, #081320);
+  transform: translate(-50%, 8px);
+}
+.room-shell.mobile-call-layout
+  .voice-dock.mobile-call-toolbar.mobile-actions-open
+  .dock-secondary-actions {
+  max-height: 300px;
+  min-height: 0;
+  padding: 18px 14px;
+  transform: translate(-50%, 0);
+}
