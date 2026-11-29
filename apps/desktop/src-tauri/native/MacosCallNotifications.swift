@@ -143,7 +143,11 @@ private final class CallNotifications: NSObject, UNUserNotificationCenterDelegat
             self.emit(["kind": "expired", "invitationId": id])
         }
         deadline = expiry
-        DispatchQueue.main.asyncAfter(deadline: .now() + (end - now) / 1000, execute: expiry)
+        // CoreAudio can take noticeable time to initialize on the first ring.
+        // Preserve the server's absolute deadline instead of adding that setup
+        // latency to the caller's invitation lifetime.
+        let remaining = max(0, end - Date().timeIntervalSince1970 * 1000) / 1000
+        DispatchQueue.main.asyncAfter(deadline: .now() + remaining, execute: expiry)
 
         // Being the active app does not mean its window is visible (it can be
         // minimized). Submit the notification and decide foreground suppression
