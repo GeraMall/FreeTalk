@@ -23,6 +23,7 @@ const checks = [];
 const sessions = [];
 const users = [];
 let child;
+let deliveryDB;
 let log = '';
 const base = 'http://127.0.0.1:18791';
 
@@ -120,6 +121,12 @@ try {
   assert.equal((await device(recipient.id)).generation, original.generation);
   await http('PUT', endpoint, recipient, { token: tokenB, environment: 'sandbox' });
   assert.notEqual((await device(recipient.id)).generation, original.generation);
+  await http('DELETE', endpoint, recipient, { token: tokenA });
+  assert.equal(
+    (await device(recipient.id)).token,
+    tokenB,
+    'Old token invalidation removed the new registration',
+  );
   await http('PUT', endpoint, outsider, { token: tokenB, environment: 'sandbox' });
   assert.equal(await device(recipient.id), undefined);
   assert.equal((await device(outsider.id)).token, tokenB);
@@ -152,6 +159,11 @@ try {
     `INSERT INTO call_sessions(room_id,chat_id,created_by) VALUES($1,$2,$3) RETURNING id`,
     [room, chat.id, caller.userID],
   );
+  await pool.query('INSERT INTO call_participants(call_id,user_id,display_name) VALUES($1,$2,$3)', [
+    call.id,
+    caller.userID,
+    'caller',
+  ]);
   await pool.query('INSERT INTO call_room_scopes(room_id,is_private,chat_id) VALUES($1,true,$2)', [
     room,
     chat.id,
@@ -163,6 +175,27 @@ try {
     [inviteID, call.id, room, caller.userID, recipient.userID, chat.id],
   );
   const path = `/v1/call-invitations/${inviteID}`;
+  // Execute the actual delivery/claim SQL with a local transport boundary. No APNs
+  // credential or external network is used, and a second event cannot ring twice.
+  const { deliverAppleIncomingCall } = await import('../../apps/api/dist/apple-voip.js');
+  deliveryDB = (await import('../../apps/api/dist/db.js')).db;
+  let delivered = 0;
+  const transport = {
+    async send(token, environment, call, stillAuthorized) {
+      assert.equal(token, tokenC);
+      assert.equal(environment, 'production');
+      assert.equal(call.callUUID, inviteID);
+      assert.equal(call.recipientId, recipient.userID);
+      assert.equal(call.type, 'incoming-call');
+      assert.equal(await stillAuthorized(), true);
+      delivered += 1;
+      return { kind: 'sent', status: 200 };
+    },
+  };
+  await deliverAppleIncomingCall(inviteID, transport);
+  await deliverAppleIncomingCall(inviteID, transport);
+  assert.equal(delivered, 1, 'The same invitation was delivered twice');
+  checks.push('Real delivery SQL selects the right account/device and claims a call only once');
   await http('GET', path, outsider, undefined, 404);
   await http('GET', path, caller, undefined, 404);
   const pending = (await http('GET', path, recipient)).invitation;
@@ -186,6 +219,16 @@ try {
     "UPDATE call_invitations SET status='pending',expires_at=now()+interval '1 minute' WHERE id=$1",
     [inviteID],
   );
+  await pool.query('UPDATE call_participants SET left_at=now() WHERE call_id=$1 AND user_id=$2', [
+    call.id,
+    caller.userID,
+  ]);
+  assert.equal((await http('GET', path, recipient)).invitation.status, 'missed');
+  await http('POST', path + '/respond', recipient, { action: 'accept' }, 409);
+  await pool.query('UPDATE call_participants SET left_at=NULL WHERE call_id=$1 AND user_id=$2', [
+    call.id,
+    caller.userID,
+  ]);
   await pool.query('UPDATE call_sessions SET ended_at=now() WHERE id=$1', [call.id]);
   assert.equal((await http('GET', path, recipient)).invitation.status, 'missed');
   await http('POST', path + '/respond', recipient, { action: 'accept' }, 409);
@@ -194,6 +237,12 @@ try {
   await pool.query('UPDATE sessions SET revoked_at=now() WHERE id=$1', [recipient.id]);
   await http('PUT', endpoint, recipient, { token: tokenA, environment: 'sandbox' }, 401);
   await http('GET', path, recipient, undefined, 401);
+  await pool.query('UPDATE sessions SET revoked_at=now() WHERE id=$1', [sibling.id]);
+  assert.equal(
+    await device(sibling.id),
+    undefined,
+    'Revoking a session did not remove its push registration',
+  );
   checks.push('Revoked account sessions cannot register devices or inspect calls');
   writeFileSync(
     new URL('report.json', output),
@@ -207,4 +256,5 @@ try {
     await once(child, 'exit');
   }
   await pool.end();
+  await deliveryDB?.end();
 }
