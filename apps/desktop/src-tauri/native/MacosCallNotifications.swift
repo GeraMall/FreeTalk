@@ -16,6 +16,8 @@ private final class CallNotifications: NSObject, UNUserNotificationCenterDelegat
     var authorization = "unknown"
     var activity: NSObjectProtocol?
     var sleeping = false
+    var sessionInactive = false
+    var displayAsleep = false
     var sound: NSSound?
     var activeId: String?
     var expiresAt: Double = 0
@@ -58,7 +60,17 @@ private final class CallNotifications: NSObject, UNUserNotificationCenterDelegat
             self.resume("wake")
         })
         observers.append(workspace.addObserver(forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.sessionInactive = false
             self?.resume("unlock")
+        })
+        observers.append(workspace.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.sessionInactive = true
+        })
+        observers.append(workspace.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.displayAsleep = true
+        })
+        observers.append(workspace.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.displayAsleep = false
         })
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             self?.emit(["kind": "resume", "reason": "activated"])
@@ -79,7 +91,7 @@ private final class CallNotifications: NSObject, UNUserNotificationCenterDelegat
     func resume(_ reason: String) {
         // A pre-sleep packet/notification may no longer describe a live call.
         // Clear it before asking Rust/JS to reconnect and reconcile status.
-        clear()
+        if reason == "wake" || expiresAt <= Date().timeIntervalSince1970 * 1000 { clear() }
         updateActivity()
         emit(["kind": "resume", "reason": reason])
     }
@@ -133,7 +145,9 @@ private final class CallNotifications: NSObject, UNUserNotificationCenterDelegat
         deadline = expiry
         DispatchQueue.main.asyncAfter(deadline: .now() + (end - now) / 1000, execute: expiry)
 
-        guard !NSApp.isActive else { return }
+        // Being the active app does not mean its window is visible (it can be
+        // minimized). Submit the notification and decide foreground suppression
+        // in willPresent using the actual key window as well as session state.
         center.getNotificationSettings { [weak self] settings in
             DispatchQueue.main.async {
                 guard let self, self.serial == currentSerial, self.activeId == id,
@@ -241,7 +255,12 @@ private final class CallNotifications: NSObject, UNUserNotificationCenterDelegat
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([]) // The foreground app already presents the call card.
+        DispatchQueue.main.async { [weak self] in
+            let key = NSApp.keyWindow
+            let visibleForeground = NSApp.isActive && key?.isVisible == true && key?.isMiniaturized == false
+                && self?.sessionInactive != true && self?.displayAsleep != true
+            completionHandler(visibleForeground ? [] : [.banner, .list])
+        }
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter,

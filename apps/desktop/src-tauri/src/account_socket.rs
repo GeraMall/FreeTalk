@@ -79,14 +79,14 @@ pub(crate) async fn run(
             let mut watchdog = tokio::time::interval(Duration::from_secs(5));
             loop {
                 if !current() {
-                    let _ = writer.close().await;
+                    let _ = timeout(Duration::from_secs(1), writer.close()).await;
                     close(&events, 1000, "Account changed", "client");
                     return;
                 }
                 tokio::select! {
                     command = commands.recv() => match command {
-                        Some(NativeCommand::Close) | None => { let _ = writer.close().await; return; },
-                        Some(NativeCommand::Reconnect) => { let _ = writer.close().await; break; },
+                        Some(NativeCommand::Close) | None => { let _ = timeout(Duration::from_secs(1), writer.close()).await; return; },
+                        Some(NativeCommand::Reconnect) => { let _ = timeout(Duration::from_secs(1), writer.close()).await; break; },
                         Some(NativeCommand::Send(value)) => {
                             if let Ok(value_json) = serde_json::from_str::<serde_json::Value>(&value) {
                                 if value_json["type"] == "authenticate" {

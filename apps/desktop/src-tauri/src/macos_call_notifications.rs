@@ -506,13 +506,13 @@ mod platform {
             }
             Some("resume") => {
                 let reason = value["reason"].as_str().unwrap_or("activated");
-                if reason != "activated" {
+                if reason == "wake" {
                     state.pending = None;
                 }
                 let _ = service
                     .app
                     .emit("macos-call-notifications-resume", json!({"reason":reason}));
-                if reason != "activated" {
+                if reason == "wake" {
                     crate::signaling::resume_account_connections(service.app.clone());
                 }
             }
