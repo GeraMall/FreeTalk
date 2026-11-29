@@ -2,6 +2,17 @@ name: macOS background call checks
 
 on:
   workflow_dispatch:
+  push:
+    branches: [feat/macos-background-calls-237]
+    paths:
+      - apps/desktop/src-tauri/**
+      - apps/desktop/src/lib/macos-background-calls*
+      - apps/desktop/src/lib/pending-call-invitation*
+      - apps/desktop/src/lib/chat-realtime*
+      - apps/desktop/src/lib/signaling-transport*
+      - apps/desktop/src/App.tsx
+      - scripts/macos/**
+      - .github/workflows/macos-background-calls.yml
 
 permissions:
   contents: read
