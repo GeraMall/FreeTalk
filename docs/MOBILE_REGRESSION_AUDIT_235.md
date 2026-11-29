@@ -106,6 +106,15 @@ SHA-256: `4a0b54ead18a3e77b8905f17349af489494a2bb442584979fe604219e828142f`.
 - `final-polished-instrumentation.txt` reports `OK (18 tests)` in 53.012 seconds.
   The opt-in browser interop case is run separately, not counted as a network
   success merely because the default suite completed.
+- Hosted Android CI [46265756793](https://github.com/GeraMall/FreeTalk/actions/runs/46265756793)
+  completed successfully on 29 November 2026 for the exact APK source `a09b78b`.
+  Build, JVM tests, lint and Android 36 emulator checks passed: 18 instrumented
+  cases completed, with zero failures and the single opt-in browser case skipped.
+  Phone/tablet/landscape screenshot capture and artifact upload also completed.
+  The optional `calls235` screenshot-directory pull was unavailable after the
+  connected-test cleanup; detailed call screenshots remain the separately
+  verified local captures. The store AAB step was intentionally skipped by this
+  preview workflow. Full runner log: `outputs/mobile/beta235/final-cloud-ci.log`.
 - `composer-320-instrumentation.txt` and `composer-360-instrumentation.txt` each
   pass their keyboard, composer and GIF/sticker menu case at the respective
   narrow phone width.
