@@ -28,6 +28,9 @@ class MobileDesignTest {
 
     private fun captureCallPreview(name: String) {
         val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        compose.waitForIdle()
+        instrumentation.waitForIdleSync()
+        android.os.SystemClock.sleep(650)
         val directory = java.io.File(instrumentation.targetContext.getExternalFilesDir(null), "calls235").apply { mkdirs() }
         val bitmap = instrumentation.uiAutomation.takeScreenshot()
         java.io.File(directory, "$name.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }

@@ -139,12 +139,12 @@ private fun ParticipantTile(peer: RoomPeer, selfId: String, media: NativeCallMed
                 MobileText(if (waiting) "Вызываем…" else if (peer.muted) "Микрофон выключен" else if (speaking) "Говорит" else if (self) "Ожидаем собеседника" else media?.connections?.get(peer.id) ?: "Подключение…",
                     color = MobileDesign.muted, fontSize = 13.sp)
             }
-        } else if (videoMode && track == null) {
-            Column(Modifier.padding(horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        } else if (videoMode) {
+            Column(Modifier.padding(horizontal = 6.dp).then(if (track != null) Modifier.clearAndSetSemantics {} else Modifier), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 MobileAvatar(peer.name, peer.avatar, if (width < 140 || compact) 32.dp else if (edgeToEdge) (height * .38f).coerceIn(56f, 132f).dp else 56.dp)
                 MobileText(label, fontSize = if (compact) 10.sp else if (edgeToEdge) 23.sp else 13.sp, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (edgeToEdge && track != null) Color.White else MobileDesign.text)
             }
         } else if (!videoMode) {
             Row(Modifier.fillMaxSize().padding(12.dp), verticalAlignment = Alignment.CenterVertically,
