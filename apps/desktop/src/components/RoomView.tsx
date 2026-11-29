@@ -33,6 +33,7 @@ import {
   CircleDot,
   Crown,
   LogOut,
+  Phone,
   Maximize2,
   MessageCircle,
   Mic,
@@ -326,7 +327,7 @@ export function RoomView({
       <span className="dock-icon">
         <Shapes aria-hidden="true" />
       </span>
-      {layoutClass === 'activity-control-mobile' && (
+      {(phoneLayout || layoutClass === 'activity-control-mobile') && (
         <span className="dock-mobile-label">{t('Активность')}</span>
       )}
     </button>
@@ -1330,7 +1331,7 @@ export function RoomView({
       </div>
 
       <footer
-        className={`voice-dock ${mobileActionsOpen ? 'mobile-actions-open' : ''}`}
+        className={`voice-dock ${phoneLayout ? 'mobile-call-toolbar' : ''} ${mobileActionsOpen ? 'mobile-actions-open' : ''}`}
         aria-label={t('Управление звонком')}
       >
         {screenPresenter && (
@@ -1434,7 +1435,7 @@ export function RoomView({
             )}
           </div>
         </div>
-        {activityButton('activity-control-mobile')}
+        {!phoneLayout && activityButton('activity-control-mobile')}
         {activityHint > 0 && (
           <span className="call-activity-hint" key={activityHint} role="status">
             {t('Скоро')}
@@ -1446,7 +1447,9 @@ export function RoomView({
           aria-expanded={mobileActionsOpen}
           onClick={() => setMobileActionsOpen((open) => !open)}
         >
-          <MoreHorizontal aria-hidden="true" />
+          <span className="dock-icon">
+            <MoreHorizontal aria-hidden="true" />
+          </span>
           <span className="dock-mobile-label">{t('Ещё')}</span>
         </button>
         <div className="dock-island dock-secondary-actions">
@@ -1578,7 +1581,13 @@ export function RoomView({
           data-tooltip={t('Выйти из комнаты')}
           onClick={onLeave}
         >
-          <LogOut size={18} />
+          {phoneLayout ? (
+            <span className="dock-icon mobile-hangup-icon">
+              <Phone size={22} />
+            </span>
+          ) : (
+            <LogOut size={18} />
+          )}
           <span className="dock-mobile-label">{t('Выйти')}</span>
         </button>
       </footer>
