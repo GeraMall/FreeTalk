@@ -15,6 +15,140 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
+function sessionResponse(accessToken = 'access', refreshToken = 'refresh') {
+  return new Response(
+    JSON.stringify({
+      user: { id: accessToken },
+      session: {
+        accessToken,
+        refreshToken,
+        accessExpiresAt: new Date(Date.now() - 1).toISOString(),
+        refreshExpiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+      },
+    }),
+  );
+}
+
+it('does not restore a delayed refresh after the user logs out', async () => {
+  let finishRefresh!: (response: Response) => void;
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(sessionResponse())
+    .mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          finishRefresh = resolve;
+        }),
+    )
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  vi.stubGlobal('fetch', fetchMock);
+  const client = new AccountClient();
+  await client.login('test', 'Password123');
+  const refresh = client.realtimeAccessToken();
+  const settled = refresh.catch(() => undefined);
+  await vi.waitFor(() => expect(finishRefresh).toBeTypeOf('function'));
+  await client.logout();
+  finishRefresh(sessionResponse('late-access', 'late-refresh'));
+  await settled;
+  expect(client.signalingToken).toBeUndefined();
+  expect(client.authenticated).toBe(false);
+  expect(localStorage.getItem('trlka.browser.refresh-token')).toBeNull();
+});
+
+it('keeps a new login when an older session refresh finishes later', async () => {
+  let finishRefresh!: (response: Response) => void;
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(sessionResponse('old'))
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            finishRefresh = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(sessionResponse('new', 'new-refresh')),
+  );
+  const client = new AccountClient();
+  await client.login('old', 'Password123');
+  const settled = client.realtimeAccessToken().catch(() => undefined);
+  await vi.waitFor(() => expect(finishRefresh).toBeTypeOf('function'));
+  await client.login('new', 'Password123');
+  finishRefresh(sessionResponse('old-late', 'old-late-refresh'));
+  await settled;
+  expect(client.signalingToken).toBe('new');
+  expect(client.user?.id).toBe('new');
+  expect(localStorage.getItem('trlka.browser.refresh-token')).toBe('new-refresh');
+});
+
+it('finishes local logout even when the server is unavailable', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(sessionResponse())
+      .mockRejectedValueOnce(new TypeError('Failed to fetch')),
+  );
+  const client = new AccountClient();
+  await client.login('test', 'Password123');
+  await expect(client.logout()).resolves.toBeUndefined();
+  expect(client.authenticated).toBe(false);
+  expect(localStorage.getItem('trlka.browser.refresh-token')).toBeNull();
+});
+
+it('does not apply a delayed profile response after logout', async () => {
+  let finishProfile!: (response: Response) => void;
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(sessionResponse())
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            finishProfile = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 204 })),
+  );
+  const client = new AccountClient();
+  await client.login('test', 'Password123');
+  const update = client.updateProfile({ displayName: 'Updated' });
+  const rejected = expect(update).rejects.toMatchObject({ code: 'SESSION_CHANGED' });
+  await vi.waitFor(() => expect(finishProfile).toBeTypeOf('function'));
+  await client.logout();
+  finishProfile(new Response(JSON.stringify({ user: { id: 'old-user' } })));
+  await rejected;
+  expect(client.user).toBeUndefined();
+});
+
+it('does not erase a newer login when an old restore is rejected', async () => {
+  localStorage.setItem('trlka.browser.refresh-token', 'old-refresh');
+  let finishRestore!: (response: Response) => void;
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            finishRestore = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(sessionResponse('new', 'new-refresh')),
+  );
+  const client = new AccountClient();
+  const restored = client.restore().catch(() => undefined);
+  await vi.waitFor(() => expect(finishRestore).toBeTypeOf('function'));
+  await client.login('new', 'Password123');
+  finishRestore(new Response(JSON.stringify({ code: 'UNAUTHORIZED' }), { status: 401 }));
+  await restored;
+  expect(client.user?.id).toBe('new');
+  expect(client.signalingToken).toBe('new');
+  expect(localStorage.getItem('trlka.browser.refresh-token')).toBe('new-refresh');
+});
+
 it('persists a browser refresh token across client restarts', async () => {
   const user = {
     id: '00000000-0000-4000-8000-000000000001',
