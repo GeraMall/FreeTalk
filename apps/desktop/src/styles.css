@@ -12,7 +12,7 @@
   display: none;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   .mobile-settings-modal .settings-sidebar {
     display: flex;
     height: 100dvh;
@@ -200,7 +200,7 @@
   line-height: 1.5;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   html,
   body,
   #root {
@@ -1026,7 +1026,7 @@ body {
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   .profile-redesign {
     gap: 14px;
     padding: 14px;
@@ -1658,7 +1658,7 @@ body {
   height: 15px;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   .message-pinned-banner {
     top: 6px;
     width: calc(100% - 18px);
@@ -8457,7 +8457,7 @@ input[type='range']:hover::-webkit-slider-thumb {
     display: none;
   }
 }
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   body {
     overflow: auto;
   }
@@ -15105,7 +15105,7 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   .auth-grid {
     grid-template-columns: 1fr;
   }
@@ -15206,7 +15206,7 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
     transform: translateX(calc(50% + 38px));
   }
 }
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   .voice-dock,
   .room-shell-embedded .voice-dock,
   .room-account-shell.screen-focus-active .room-shell-embedded .voice-dock {
@@ -16335,7 +16335,7 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   .account-shell-with-chat-sidebar {
     grid-template-columns: 76px minmax(0, 1fr);
   }
@@ -16395,7 +16395,7 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
   transform: translateX(calc(50% + var(--account-sidebar-center-offset, 140px)));
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   .room-account-shell.account-shell-with-chat-sidebar:not(.screen-focus-active)
     .room-shell-embedded
     .voice-dock {
@@ -16411,7 +16411,7 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
   display: none;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   html,
   body,
   #root {
@@ -18998,7 +18998,7 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   .message-scroll-container {
     --message-inline-padding: 10px;
   }
@@ -19611,7 +19611,7 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
   align-items: center;
   justify-content: space-between;
 }
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   .recording-settings-page .recording-directory-row {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -20237,7 +20237,7 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
   display: none;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   html,
   body,
   #root {
@@ -21049,7 +21049,7 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
   min-height: 40px;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   .settings-modal {
     width: min(100%, calc(100vw - 16px));
     height: min(100%, calc(100vh - 16px));
@@ -21068,7 +21068,7 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
   display: none;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   .room-shell,
   .room-shell-embedded,
   .conversation-room.conversation-chat-hidden:not(.call-fullscreen) {
@@ -21229,7 +21229,7 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
 /* Final mobile application chrome. Keep this block last: iOS standalone mode can
    report a layout viewport taller than the visible screen, so the navigation is
    pinned to the safe-area edge instead of relying on a third grid row. */
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   .mobile-account-shell.account-shell-with-chat-sidebar {
     grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
   }
@@ -21368,7 +21368,7 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
 /* iOS can keep the former Safari toolbar height as 100dvh after an installed
    web app starts. In standalone mode, use the large screen viewport as the
    application canvas and anchor the unchanged navigation to that canvas. */
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   .standalone-web-app,
   .standalone-web-app body,
   .standalone-web-app #root {
@@ -21391,7 +21391,7 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   .mobile-messenger .conversation-card:hover:not(.active) {
     border-color: transparent;
     background: transparent;
@@ -21400,7 +21400,7 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
 }
 
 /* Focused mobile direct calls: two stacked people and four independent controls. */
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   .mobile-direct-call-workspace .room-shell .conversation-chat-hide {
     display: none !important;
   }
@@ -21548,7 +21548,7 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
 }
 
 /* Safari-safe final geometry for a mobile one-to-one call. */
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   .mobile-direct-call-workspace.call-expanded .room-shell .participants-heading {
     display: none;
   }
@@ -21699,7 +21699,7 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
 }
 
 /* Keep the mobile viewport fixes after every legacy breakpoint. */
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   html,
   body,
   #root {
@@ -21769,7 +21769,7 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
 
 /* Unified phone call canvas for direct and group conversations. Keep this
    block last: older mobile rules intentionally remain as desktop fallbacks. */
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   .mobile-conversation-call-workspace .room-shell .conversation-chat-hide,
   .mobile-conversation-call-workspace .room-shell .participants-heading {
     display: none !important;
@@ -22948,7 +22948,7 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
   display: none;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   .mobile-conversation-call-workspace.call-expanded .mobile-conversation-chat-button {
     position: fixed;
     top: calc(12px + env(safe-area-inset-top));

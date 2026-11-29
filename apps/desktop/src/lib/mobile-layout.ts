@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
 
-const MOBILE_QUERY = '(max-width: 760px)';
+const MOBILE_QUERY = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
 
 export function mobileLayoutMatches() {
   if (typeof window === 'undefined') return false;
-  const android = /Android/i.test(window.navigator.userAgent);
-  return android || window.matchMedia?.(MOBILE_QUERY).matches === true;
+  return window.matchMedia?.(MOBILE_QUERY).matches === true;
 }
 
 export function useMobileLayout() {
