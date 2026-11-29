@@ -69,7 +69,7 @@ struct CallScreen: View {
                         .padding(10).background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 18))
                     Spacer(minLength: 0)
                     callControls(call, onVideo: true).padding(8)
-                        .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 20))
+                        .background(LinearGradient(colors: [.clear, .black.opacity(0.48)], startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 20))
                 }.padding(.horizontal, 12).padding(.vertical, 6).foregroundStyle(.white).tint(.white)
                     .environment(\.colorScheme, .dark)
             }
@@ -263,7 +263,7 @@ struct CallScreen: View {
 
     private func callControls(_ call: CallController, onVideo: Bool = false) -> some View {
         let accent = onVideo ? Color(red: 0.65, green: 0.73, blue: 0.95) : Brand.accent
-        let online = onVideo ? Color(red: 0.33, green: 0.90, blue: 0.65) : Brand.online
+        let neutral: Color = onVideo ? .white : .primary
         return VStack(spacing: 16) {
             #if os(iOS)
             if call.sharingScreen {
@@ -273,18 +273,18 @@ struct CallScreen: View {
             }
             #endif
             HStack(spacing: 8) {
-                CallButton(title: "Микрофон", icon: call.muted ? "mic.slash.fill" : "mic.fill", color: call.muted ? .pink : online, highlighted: !call.muted) { call.setMuted(!call.muted) }
+                CallButton(title: "Микрофон", icon: call.muted ? "mic.slash" : "mic", color: call.muted ? .pink.opacity(0.85) : neutral, onVideo: onVideo, muted: call.muted) { call.setMuted(!call.muted) }
                     .accessibilityIdentifier("call.microphone")
-                CallButton(title: "Камера", icon: call.cameraOn ? "video.fill" : "video.slash.fill", color: call.cameraOn ? accent : .pink) { Task { await call.toggleCamera() } }
+                CallButton(title: "Камера", icon: call.cameraOn ? "video" : "video.slash", color: call.cameraOn ? accent : .pink.opacity(0.85), onVideo: onVideo, muted: !call.cameraOn) { Task { await call.toggleCamera() } }
                     .accessibilityIdentifier("call.camera")
                     .accessibilityValue(call.cameraOn ? "Включена" : "Выключена").disabled(call.cameraBusy)
                 #if os(iOS)
-                CallButton(title: "Игры", icon: "gamecontroller", color: accent, highlighted: call.tablet?["open"] as? Bool == true) { call.openTablet() }
+                CallButton(title: "Игры", icon: "gamecontroller", color: neutral, highlighted: call.tablet?["open"] as? Bool == true, onVideo: onVideo) { call.openTablet() }
                     .disabled(call.tablet == nil || call.phase == .reconnecting).accessibilityIdentifier("call.tablet")
                 #endif
-                CallButton(title: "Ещё", icon: "ellipsis", color: onVideo ? .white : .primary) { more = true }
+                CallButton(title: "Ещё", icon: "ellipsis", color: neutral, onVideo: onVideo) { more = true }
                     .accessibilityIdentifier("call.more")
-                CallButton(title: "Выйти", icon: "rectangle.portrait.and.arrow.right", color: .white, destructive: true) { call.end() }
+                CallButton(title: "Завершить", icon: "phone.down.fill", color: .white, destructive: true, onVideo: onVideo) { call.end() }
                     .accessibilityIdentifier("call.end")
             }.frame(maxWidth: 370).padding(.top, 4)
         }
@@ -390,21 +390,29 @@ struct ParticipantCard: View {
 }
 
 struct CallButton: View {
+    @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 10
     let title: String
     let icon: String
     let color: Color
     var destructive = false
     var highlighted = false
+    var onVideo = false
+    var muted = false
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 7) {
-                Image(systemName: icon).font(.system(size: 19, weight: .medium))
-                Text(title).font(.system(size: 10, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
+            VStack(spacing: 6) {
+                Image(systemName: icon).font(.system(size: 22, weight: .regular))
+                    .foregroundStyle(color)
+                    .frame(width: 52, height: 52)
+                    .background(destructive ? Color(red: 0.91, green: 0.23, blue: 0.34)
+                                : muted ? Color.pink.opacity(onVideo ? 0.14 : 0.09)
+                                : onVideo ? Color.white.opacity(highlighted ? 0.22 : 0.14) : Brand.surface.opacity(0.95), in: Circle())
+                    .overlay(Circle().stroke(destructive ? .clear : onVideo ? .white.opacity(0.12) : Brand.stroke.opacity(0.65), lineWidth: 0.7))
+                Text(title).font(.system(size: labelSize, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
+                    .foregroundStyle(onVideo ? Color.white.opacity(0.9) : Color.primary.opacity(0.8))
             }
-            .foregroundStyle(color).frame(maxWidth: .infinity).frame(height: 54)
-            .background(destructive ? Color(red: 0.91, green: 0.19, blue: 0.36) : color.opacity(highlighted ? 0.16 : 0.1), in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(color.opacity(highlighted ? 0.38 : 0.15), lineWidth: 1))
+            .frame(maxWidth: .infinity, minHeight: 76).contentShape(Rectangle())
         }.buttonStyle(CompactControlStyle()).accessibilityLabel(title)
     }
 }

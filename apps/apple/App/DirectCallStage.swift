@@ -59,7 +59,12 @@ struct DirectCallVideo: View {
                                         bounds: geometry.size, cameraOnly: true, portrait: true, onSwap: onSwap)
                 }
             }
-            .padding(.horizontal, 8).padding(.top, 84).padding(.bottom, 94)
+            .padding(.horizontal, 8).padding(.top, 84)
+            #if os(iOS)
+            .padding(.bottom, account.calls.sharingScreen ? 158 : 106)
+            #else
+            .padding(.bottom, 106)
+            #endif
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: primaryID)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: secondaryID)
