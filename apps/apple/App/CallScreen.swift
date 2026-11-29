@@ -7,7 +7,7 @@ struct CallScreen: View {
     @State private var more = false
     @State private var invite = false
     @State private var showChat = false
-    @State private var videoMode = false
+    @State private var preferredCamera: String?
     @State private var focus: CallMediaFocus?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
@@ -16,7 +16,9 @@ struct CallScreen: View {
     @AppStorage("trlka.mirrorSelfCamera") private var mirrorSelf = true
     var body: some View {
         let call = account.calls
-        let hasVideo = call.participants.contains { call.video(participantID: $0.id) != nil || call.video(participantID: $0.id, source: "screen") != nil }
+        let cameras = Set(call.participants.filter { call.video(participantID: $0.id) != nil }.map(\.id))
+        let screens = Set(call.participants.filter { call.video(participantID: $0.id, source: "screen") != nil }.map(\.id))
+        let hasVideo = !cameras.isEmpty || !screens.isEmpty
         #if os(iOS)
         let wideLayout = horizontalSizeClass == .regular
         #else
@@ -26,15 +28,29 @@ struct CallScreen: View {
         let presenter = call.participants.first { $0.id == presentationID }
         let sharedTrackID = presentationID.flatMap { call.video(participantID: $0, source: "screen")?.trackId }
         let presentation = presentationID != nil
-        let showTileGrid = presentation || videoMode || (wideLayout && (!call.participants.isEmpty || !call.waiting.isEmpty))
+        let stage = CallPresentation(direct: call.attachedChat?.type == "direct", compact: !wideLayout,
+                                     participants: call.participants.map(\.id), selfID: call.selfID,
+                                     waitingCount: call.waiting.count, cameras: cameras, screens: screens,
+                                     preferredCamera: preferredCamera)
+        let directVideo: Bool = { if case .directVideo = stage { return true }; return false }()
+        let fullscreen = presentation || directVideo
+        let showTileGrid = presentation || stage == .tiles
         ZStack {
-            (presentation ? Color.black : Brand.background).ignoresSafeArea()
+            (fullscreen ? Color.black : Brand.background).ignoresSafeArea()
+            if case .directVideo(let primary, let secondary) = stage {
+                DirectCallVideo(account: account, primaryID: primary, secondaryID: secondary, mirrorSelf: mirrorSelf) {
+                    preferredCamera = secondary
+                }
+                .transition(.opacity)
+            } else {
             VStack(spacing: 16) {
                 if focus == nil || !showTileGrid { callHeader(call) }
                 ZStack {
                     if showTileGrid {
-                        VideoCallCanvas(account: account, mirrorSelf: mirrorSelf, focus: $focus)
+                        VideoCallCanvas(account: account, mirrorSelf: mirrorSelf, hasVideo: hasVideo, focus: $focus)
                             .transition(.opacity)
+                    } else if stage == .voicePortrait {
+                        DirectCallPortrait(account: account).transition(.opacity)
                     } else {
                         audioList(call).transition(.opacity)
                     }
@@ -46,14 +62,25 @@ struct CallScreen: View {
             .frame(maxWidth: presentation ? .infinity : 900)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .ignoresSafeArea(presentation ? .container : [])
+            }
+            if directVideo {
+                VStack {
+                    callHeader(call, compact: true)
+                        .padding(10).background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 18))
+                    Spacer(minLength: 0)
+                    callControls(call).padding(8)
+                        .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 20))
+                }.padding(.horizontal, 12).padding(.vertical, 6).foregroundStyle(.white)
+            }
             #if os(iOS)
             if presentation { presentationControls(call, presenter: presenter) }
             #endif
         }
         #if os(iOS)
-        .statusBarHidden(presentation)
+        .statusBarHidden(fullscreen)
         #endif
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: showTileGrid)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: stage)
         .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.88), value: focus)
         .onChange(of: showTileGrid) { _, show in
             if !show { focus = nil }
@@ -61,14 +88,15 @@ struct CallScreen: View {
         .onChange(of: sharedTrackID) { _, track in
             if track == nil && focus?.screenParticipantID != nil { focus = nil }
         }
-        .task(id: hasVideo) {
-            if hasVideo { videoMode = true }
-            else {
-                try? await Task.sleep(for: .milliseconds(reduceMotion ? 0 : 260))
-                guard !Task.isCancelled else { return }
-                if !wideLayout { focus = nil }
-                videoMode = false
-            }
+        .onChange(of: cameras) { _, active in
+            if let preferredCamera, !active.contains(preferredCamera) { self.preferredCamera = nil }
+            if let focus, focus.screenParticipantID == nil, !active.contains(focus.participantID) { self.focus = nil }
+        }
+        .onChange(of: hasVideo) { _, active in
+            if !active { focus = nil; preferredCamera = nil }
+        }
+        .onChange(of: call.participants.count) { _, count in
+            if count > 2 { preferredCamera = nil }
         }
         .sheet(isPresented: $more) { callOptions(call) }
         .sheet(isPresented: $showChat) {
@@ -141,6 +169,17 @@ struct CallScreen: View {
                     Button("Остановить тестовый показ") { call.stopPreviewScreen(); more = false }
                         .accessibilityIdentifier("call.stop-preview-screen")
                 }
+                if PreviewFixtures.mode?.hasPrefix("call-direct") == true {
+                    Button("Переключить тестовую камеру собеседника") {
+                        call.togglePreviewRemoteCamera(PreviewFixtures.friendID); more = false
+                    }.accessibilityIdentifier("call.toggle-preview-camera")
+                    Button("Пригласить или убрать тестового участника") {
+                        if call.participants.contains(where: { $0.id == PreviewFixtures.guestID }) {
+                            call.participants.removeAll { $0.id == PreviewFixtures.guestID }
+                        } else { call.participants.append(PreviewFixtures.guest) }
+                        more = false
+                    }.accessibilityIdentifier("call.toggle-preview-guest")
+                }
                 #endif
                 Toggle("Зеркалить свою камеру", isOn: $mirrorSelf)
                 Text("Другие участники видят камеру без зеркального отражения.").font(.caption).foregroundStyle(Brand.muted)
@@ -151,7 +190,7 @@ struct CallScreen: View {
         }.accessibilityIdentifier("call.options").presentationDetents([.large])
     }
 
-    private func callHeader(_ call: CallController) -> some View {
+    private func callHeader(_ call: CallController, compact: Bool = false) -> some View {
         VStack(spacing: 16) {
             HStack(spacing: 14) {
                 Button { call.presented = false } label: {
@@ -167,13 +206,16 @@ struct CallScreen: View {
                 }
                 Spacer(minLength: 4)
                 Text(call.startedAt, style: .timer).font(.caption.monospacedDigit()).foregroundStyle(Brand.muted)
+                if compact { chatButton(call) }
             }
+            if !compact {
             HStack {
                 Text("Участники · \(call.participants.count) из 8").font(.subheadline.weight(.semibold))
                 Spacer()
                 chatButton(call)
                 Button { invite = true } label: { Label("Добавить", systemImage: "person.badge.plus").font(.caption.weight(.semibold)) }
                     .buttonStyle(.bordered).disabled(call.participants.count >= 8 || call.roomID.isEmpty)
+            }
             }
         }
     }
@@ -188,7 +230,7 @@ struct CallScreen: View {
 
     private func audioList(_ call: CallController) -> some View {
         ScrollView {
-            LazyVStack(spacing: 10) {
+            LazyVStack(spacing: 0) {
                 ForEach(call.participants) { participant in
                     AudioParticipantRow(participant: participant, account: account)
                 }
@@ -202,7 +244,7 @@ struct CallScreen: View {
                 }
                 if call.participants.isEmpty && call.waiting.isEmpty { ProgressView("Подключаемся…").padding(32) }
             }.padding(.vertical, 2)
-        }.scrollIndicators(.hidden).accessibilityIdentifier("call.audio-list")
+        }.scrollIndicators(.hidden).trlkaPanel(22).accessibilityIdentifier("call.audio-list")
     }
 
     private func callControls(_ call: CallController) -> some View {
@@ -242,11 +284,13 @@ struct ParticipantCard: View {
     var compact = false
     var expanded = false
     var presentation = false
+    var cameraOnly = false
+    var edgeToEdge = false
     @State private var pulse = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         let call = account.calls
-        let screen = call.video(participantID: participant.id, source: "screen")
+        let screen = cameraOnly ? nil : call.video(participantID: participant.id, source: "screen")
         let video = presentation ? screen : screen ?? call.video(participantID: participant.id)
         ZStack {
             if presentation {
@@ -264,7 +308,7 @@ struct ParticipantCard: View {
                 let mirrored = screen == nil && participant.id == call.selfID && mirrorSelf
                 Group {
                     #if os(iOS)
-                    FadingVideoSurface(track: video, mirrored: mirrored, fillsTile: screen == nil && !expanded)
+                    FadingVideoSurface(track: video, mirrored: mirrored, fillsTile: screen == nil && (!expanded || edgeToEdge))
                         .id(video.trackId)
                     #else
                     RTCVideoSurface(track: video, mirrored: mirrored)
@@ -274,22 +318,22 @@ struct ParticipantCard: View {
                 }
                 .frame(width: tileSize?.width ?? side, height: tileSize?.height ?? side).clipped().allowsHitTesting(false)
                 .transition(.opacity)
-                if !presentation {
+                if !presentation && !edgeToEdge {
                     VStack { Spacer(); HStack { identity.font(.system(size: compact ? 10 : 12, weight: .semibold)); Spacer(minLength: 4); if !compact { activity } }.padding(compact ? 6 : 10).background(LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom)) }
                         .transition(.opacity)
                 }
             }
         }
         .frame(width: tileSize?.width ?? side, height: tileSize?.height ?? side)
-        .clipShape(RoundedRectangle(cornerRadius: presentation ? 0 : 20))
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(Brand.accent.opacity(presentation ? 0 : call.participants.count == 1 ? (pulse ? 0.55 : 0.12) : 0.2), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: presentation || edgeToEdge ? 0 : 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(Brand.accent.opacity(presentation || edgeToEdge ? 0 : call.participants.count == 1 ? (pulse ? 0.55 : 0.12) : 0.2), lineWidth: 1))
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.26), value: video?.trackId)
         .accessibilityElement(children: .ignore)
         .contentShape(.accessibility, RoundedRectangle(cornerRadius: presentation ? 0 : 20))
         .accessibilityLabel(spokenIdentity)
         .accessibilityValue(video == nil ? "Без видео" : screen != nil ? "Демонстрация экрана" : "Камера")
         .accessibilityIdentifier("call.participant.\(participant.id)")
-        .onAppear { if !reduceMotion { withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { pulse = true } } }
+        .onAppear { if !reduceMotion && !edgeToEdge { withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { pulse = true } } }
     }
     private var spokenIdentity: String {
         var parts = [participant.name]

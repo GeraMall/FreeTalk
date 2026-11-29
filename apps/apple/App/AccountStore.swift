@@ -132,7 +132,7 @@ final class AccountStore {
     private func startRealtime() async {
         #if DEBUG
         if PreviewFixtures.mode != nil {
-            if ["call", "call-video", "call-screen", "minimized"].contains(PreviewFixtures.mode ?? "") {
+            if ["call", "call-video", "call-screen", "call-direct", "call-direct-video", "minimized"].contains(PreviewFixtures.mode ?? "") {
                 calls.roomID = "ABCDEFGHJKLM"; calls.selfID = PreviewFixtures.userID; calls.title = "Комната с друзьями"
                 calls.participants = PreviewFixtures.participants; calls.phase = .connected; calls.presented = PreviewFixtures.mode != "minimized"
                 calls.tablet = ["revision": 1, "open": true, "region": "RU", "canPlayPoker": false]
@@ -141,6 +141,13 @@ final class AccountStore {
                 calls.roomChat.join(snapshot: ["roomChatVersion": 2, "roomChatMessages": [sample]], socketURL: nil, selfID: calls.selfID)
                 if PreviewFixtures.mode == "call-video" || PreviewFixtures.mode == "call-screen" { calls.installPreviewCamera() }
                 if PreviewFixtures.mode == "call-screen" { calls.installPreviewScreen(for: PreviewFixtures.friendID) }
+                if PreviewFixtures.mode?.hasPrefix("call-direct") == true {
+                    calls.attachPreviewChat(PreviewFixtures.chat)
+                    if PreviewFixtures.mode == "call-direct-video" {
+                        calls.installPreviewCamera()
+                        calls.togglePreviewRemoteCamera(PreviewFixtures.friendID)
+                    }
+                }
             }
             return
         }

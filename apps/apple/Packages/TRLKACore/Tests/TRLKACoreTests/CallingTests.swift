@@ -9,6 +9,7 @@ final class CallingTests: XCTestCase {
             XCTAssertEqual(try RoomCode.parse(code.lowercased()), code)
             XCTAssertEqual(try RoomCode.parse("https://trlka.com/join/\(code)"), code)
             XCTAssertEqual(try RoomCode.parse("https://trlka.com/app/?room=\(code)"), code)
+            XCTAssertEqual(try RoomCode.parse("https://trlka.com/app/?join=\(code)"), code)
         }
         for value in ["", "AAAAAAAAAAA", "000000000000", "IIIIIIIIIIII", "../../secret", "https://example.com/"] {
             XCTAssertThrowsError(try RoomCode.parse(value))

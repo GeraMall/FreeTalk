@@ -13,7 +13,7 @@ public struct CallTileLayout: Sendable {
     public let canvasHeight: Double
     public let needsScroll: Bool
 
-    public init(width: Double, height: Double, count: Int) {
+    public init(width: Double, height: Double, count: Int, hasVideo: Bool = true) {
         let width = max(1, width.isFinite ? width : 1)
         let height = max(1, height.isFinite ? height : 1)
         guard count > 0 else {
@@ -27,7 +27,8 @@ public struct CallTileLayout: Sendable {
         let possibleColumns = min(wide ? 4 : 2, max(1, Int(width / 122)))
         let targetAspectRatio = wide ? 1.6 : 1.0
         let minimumRows = Int(ceil(Double(count) / Double(possibleColumns)))
-        canvasHeight = max(height, Double(minimumRows) * 112 + Double(minimumRows - 1) * gap)
+        let desiredHeight = hasVideo ? height : min(height, Double(minimumRows) * 148 + Double(minimumRows - 1) * gap)
+        canvasHeight = max(desiredHeight, Double(minimumRows) * 112 + Double(minimumRows - 1) * gap)
         needsScroll = canvasHeight > height + 1
         var best: [CallTileFrame] = []
         var bestScore = Double.infinity

@@ -7,7 +7,7 @@ public enum RoomCode {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         let value: String
         if let url = URLComponents(string: trimmed), url.host != nil {
-            value = url.queryItems?.first(where: { $0.name == "room" })?.value ??
+            value = url.queryItems?.first(where: { $0.name == "join" || $0.name == "room" })?.value ??
                 url.path.split(separator: "/").last.map(String.init) ?? ""
         } else { value = trimmed }
         let code = value.uppercased()

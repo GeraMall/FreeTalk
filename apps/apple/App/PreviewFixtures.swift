@@ -16,6 +16,10 @@ enum PreviewFixtures {
     static var member: [String: Any] { ["id": friendID, "username": "max", "displayName": "Макс", "avatarUrl": NSNull()] }
     static var chatJSON: [String: Any] { ["id": chatID, "type": "direct", "title": NSNull(), "lastMessage": "Давай созвонимся вечером", "lastMessageAt": "2026-11-01T12:00:00Z", "members": [user, member]] }
     static var chat: Chat { try! JSONDecoder().decode(Chat.self, from: JSONSerialization.data(withJSONObject: chatJSON)) }
+    static var guest: RoomParticipant {
+        try! JSONDecoder().decode(RoomParticipant.self, from: JSONSerialization.data(withJSONObject:
+            ["id": guestID, "name": "Саша", "muted": true, "isOwner": false]))
+    }
     static var participants: [RoomParticipant] {
         var values: [[String: Any]] = [
             ["id": userID, "accountId": userID, "name": "Alex", "muted": false, "isOwner": true],

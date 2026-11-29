@@ -59,6 +59,16 @@ final class CallController {
     private var previewFrames: Task<Void, Never>?
     private var previewScreenFrames: Task<Void, Never>?
     private var previewScreen: (participantID: String, track: RTCVideoTrack)?
+    private var previewCameras: [String: (track: RTCVideoTrack, frames: Task<Void, Never>)] = [:]
+    func attachPreviewChat(_ chat: Chat) { attachedChat = chat; chatID = chat.id; title = "Макс" }
+    func togglePreviewRemoteCamera(_ id: String) {
+        if let previous = previewCameras.removeValue(forKey: id) { previous.frames.cancel() }
+        else {
+            let (track, frames) = previewVideo(trackID: "preview-remote-\(UUID().uuidString)", width: 240, height: 320)
+            previewCameras[id] = (track, frames)
+        }
+        revision += 1
+    }
     func installPreviewCamera() {
         let (track, frames) = previewVideo(trackID: "preview-camera", width: 320, height: 240)
         localVideo = track
@@ -203,6 +213,7 @@ final class CallController {
                 var hello: [String: Any] = ["type": shouldCreate ? "create-room" : "join-room", "roomId": room,
                         "clientId": participantID, "sessionId": sessionID, "authToken": token,
                         "name": user.displayName, "cardStyle": "avatar-glass"]
+                if let avatar = user.avatarUrl { hello["avatar"] = avatar }
                 #if os(iOS)
                 hello.merge(["activityVersion": 2, "tabletVersion": 3, "pokerSeats": 8, "pokerFlow": 2,
                              "propertyRules": 2, "propertyRoll": 2]) { _, new in new }
@@ -234,13 +245,18 @@ final class CallController {
             selfID = id; shouldCreate = false
             roomChat.join(snapshot: message, socketURL: socket.connectedURL, selfID: id)
             acceptTablet(message["activity"] as? [String: Any])
-            if !rejoining && chatID == nil {
+            if !rejoining && attachedChat == nil {
                 let expected = generation, room = roomID
                 Task {
-                    guard let context = try? await client.callContext(roomID: room),
-                          generation == expected, roomID == room, let id = context.chatId else { return }
-                    chatID = id
-                    if let name = context.title, !name.isEmpty { title = name }
+                    if chatID == nil {
+                        guard let context = try? await client.callContext(roomID: room),
+                              generation == expected, roomID == room, let id = context.chatId else { return }
+                        chatID = id
+                        if let name = context.title, !name.isEmpty { title = name }
+                    }
+                    guard let id = chatID, let chats = try? await client.chats(),
+                          generation == expected, roomID == room, chatID == id else { return }
+                    attachedChat = chats.first { $0.id == id }
                 }
             }
             if rejoining { peers.values.forEach { $0.close() }; peers.removeAll() }
@@ -422,12 +438,16 @@ final class CallController {
         _ = revision
         #if DEBUG
         if source == "screen", let previewScreen, previewScreen.participantID == participantID { return previewScreen.track }
+        if source == "camera", let preview = previewCameras[participantID] { return preview.track }
         #endif
         if participantID == selfID { return source == "camera" ? localVideo : nil }
         return peers[participantID]?.video(source: source)
     }
     func connectionState(_ id: String) -> String {
         guard id != selfID else { return muted ? "Микрофон выключен" : "Вы в звонке" }
+        #if DEBUG
+        if PreviewFixtures.mode?.hasPrefix("call") == true { return "На связи" }
+        #endif
         guard let peer = peers[id] else { return "Подключение…" }
         switch peer.state { case .connected, .completed: return "На связи"; case .failed, .disconnected: return "Переподключение…"; default: return "Подключение…" }
     }
@@ -461,6 +481,9 @@ final class CallController {
             await cameraRelease?.value
             return
         }
+        #if DEBUG
+        if PreviewFixtures.mode?.hasPrefix("call") == true { installPreviewCamera(); return }
+        #endif
         cameraGeneration += 1
         let expected = cameraGeneration
         await cameraRelease?.value
@@ -580,6 +603,7 @@ final class CallController {
         generation += 1
         #if DEBUG
         stopPreviewScreen()
+        previewCameras.values.forEach { $0.frames.cancel() }; previewCameras.removeAll()
         #endif
         #if os(iOS)
         if let screenCapture {

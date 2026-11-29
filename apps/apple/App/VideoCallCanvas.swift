@@ -42,13 +42,16 @@ struct AudioParticipantRow: View {
                     }
                 }.frame(width: 24, height: 24)
             }
-        }.padding(14).trlkaPanel(18).accessibilityIdentifier("call.participant.\(participant.id)")
+        }.padding(.horizontal, 16).padding(.vertical, 12)
+            .overlay(alignment: .bottom) { Rectangle().fill(Brand.muted.opacity(0.12)).frame(height: 0.5).padding(.leading, 74) }
+            .accessibilityIdentifier("call.participant.\(participant.id)")
     }
 }
 
 struct VideoCallCanvas: View {
     let account: AccountStore
     let mirrorSelf: Bool
+    var hasVideo = true
     @Binding var focus: CallMediaFocus?
     @State private var secondaryID: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -62,7 +65,7 @@ struct VideoCallCanvas: View {
             let width = max(1, geometry.size.width)
             let height = max(1, geometry.size.height)
             let bounds = CGSize(width: width, height: height)
-            let layout = CallTileLayout(width: width, height: height, count: call.participants.count + call.waiting.count)
+            let layout = CallTileLayout(width: width, height: height, count: call.participants.count + call.waiting.count, hasVideo: hasVideo)
             ScrollViewReader { scroll in
                 ZStack(alignment: .topLeading) {
                     ScrollView {
@@ -153,45 +156,49 @@ struct VideoCallCanvas: View {
     }
 }
 
-private struct FloatingCallPreview: View {
+struct FloatingCallPreview: View {
     let participant: RoomParticipant
     let account: AccountStore
     let mirrorSelf: Bool
     let bounds: CGSize
+    var cameraOnly = false
+    var portrait = false
     let onSwap: () -> Void
-    @State private var offset = CGSize.zero
+    @State private var placement = CallPreviewPlacement()
     @State private var scale: CGFloat = 1
     @GestureState private var drag = CGSize.zero
     @GestureState private var pinch: CGFloat = 1
 
     var body: some View {
-        let maximum = max(1, min(240, bounds.width - 24, (bounds.height - 24) / 0.75))
-        let base = max(1, min(maximum, bounds.width > 650 ? 164 : 140, bounds.width * 0.38))
+        let ratio = portrait ? 1.33 : 0.75
+        let maximum = max(1, min(240, bounds.width - 24, (bounds.height - 24) / ratio))
+        let base = max(1, min(maximum, bounds.width > 650 ? 164 : portrait ? 112 : 140, bounds.width * 0.38))
         let width = min(maximum, max(min(96, maximum), base * scale * pinch))
-        let height = width * 0.75
-        let origin = CGPoint(x: bounds.width - width / 2 - 12, y: height / 2 + 12)
-        let center = CGPoint(x: clamp(origin.x + offset.width + drag.width, width / 2 + 8, bounds.width - width / 2 - 8),
-                             y: clamp(origin.y + offset.height + drag.height, height / 2 + 8, bounds.height - height / 2 - 8))
-        ParticipantCard(participant: participant, account: account, mirrorSelf: mirrorSelf, side: height, tileSize: CGSize(width: width, height: height), compact: true)
+        let height = width * ratio
+        let availableWidth = max(0, bounds.width - width - 16)
+        let availableHeight = max(0, bounds.height - height - 16)
+        let displayed = placement.moving(x: drag.width, y: drag.height, availableWidth: availableWidth, availableHeight: availableHeight)
+        let center = CGPoint(x: width / 2 + 8 + availableWidth * displayed.horizontal,
+                             y: height / 2 + 8 + availableHeight * displayed.vertical)
+        ParticipantCard(participant: participant, account: account, mirrorSelf: mirrorSelf, side: height, tileSize: CGSize(width: width, height: height), compact: true, cameraOnly: cameraOnly)
             .overlay(RoundedRectangle(cornerRadius: 20).stroke(Brand.accent.opacity(0.65), lineWidth: 1))
             .shadow(color: .black.opacity(0.4), radius: 10, y: 4)
             .gesture(DragGesture(minimumDistance: 6)
                 .updating($drag) { value, state, _ in state = value.translation }
                 .onEnded { value in
-                    offset = CGSize(width: clamp(origin.x + offset.width + value.translation.width, width / 2 + 8, bounds.width - width / 2 - 8) - origin.x,
-                                    height: clamp(origin.y + offset.height + value.translation.height, height / 2 + 8, bounds.height - height / 2 - 8) - origin.y)
+                    placement = placement.moving(x: value.translation.width, y: value.translation.height,
+                                                 availableWidth: availableWidth, availableHeight: availableHeight)
                 })
             .simultaneousGesture(MagnificationGesture()
                 .updating($pinch) { value, state, _ in state = value }
                 .onEnded { value in scale = min(maximum / base, max(min(96, maximum) / base, scale * value)) })
             .onTapGesture(perform: onSwap)
-            .onChange(of: bounds) { _, _ in offset = .zero }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Мини-превью. Нажмите, чтобы поменять местами")
             .accessibilityIdentifier("call.self-preview")
+            .accessibilityValue(participant.id)
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { onSwap() }
             .position(center)
     }
-    private func clamp(_ value: CGFloat, _ minimum: CGFloat, _ maximum: CGFloat) -> CGFloat { min(maximum, max(minimum, value)) }
 }

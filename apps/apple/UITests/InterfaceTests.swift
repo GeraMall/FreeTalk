@@ -1,6 +1,78 @@
 import XCTest
 
 final class InterfaceTests: XCTestCase {
+    @MainActor
+    func testDirectVoiceUsesAvatarAndSwitchesToListWhenAnotherPersonJoins() async {
+        let app = launch("call-direct")
+        let portrait = app.descendants(matching: .any).matching(identifier: "call.voice-portrait").firstMatch
+        XCTAssertTrue(portrait.waitForExistence(timeout: 10))
+        attachCallScreen("direct-voice-avatar", app: app)
+        previewAction("call.toggle-preview-guest", in: app)
+        let list = app.descendants(matching: .any).matching(identifier: "call.audio-list").firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        XCTAssertFalse(portrait.exists)
+        attachCallScreen("direct-voice-group-list", app: app)
+        previewAction("call.toggle-preview-guest", in: app)
+        XCTAssertTrue(portrait.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["call.end"].isHittable)
+    }
+
+    @MainActor
+    func testDirectVideoOpensRemoteWithDraggablePreviewAndResetsAfterCameraOff() async {
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = launch("call-direct-video")
+        let stage = app.descendants(matching: .any).matching(identifier: "call.direct-video").firstMatch
+        let preview = app.descendants(matching: .any).matching(identifier: "call.self-preview").firstMatch
+        let peer = app.descendants(matching: .any).matching(identifier: "call.participant.22222222-2222-4222-8222-222222222222").firstMatch
+        XCTAssertTrue(stage.waitForExistence(timeout: 10))
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        XCTAssertEqual(preview.value as? String, "11111111-1111-4111-8111-111111111111")
+        XCTAssertGreaterThanOrEqual(peer.frame.width, app.frame.width - 5)
+        XCTAssertGreaterThan(preview.frame.midY, app.frame.midY)
+        XCTAssertLessThan(preview.frame.maxY, app.buttons["call.end"].frame.minY)
+        attachCallScreen("direct-video-portrait", app: app)
+        let origin = preview.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        origin.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.4)))
+        XCTAssertLessThan(preview.frame.midX, app.frame.midX)
+        preview.tap()
+        let swapped = await waitForCallLayout { preview.value as? String == "22222222-2222-4222-8222-222222222222" }
+        XCTAssertTrue(swapped)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let rotated = await waitForCallLayout { app.frame.width > app.frame.height && app.buttons["call.end"].isHittable && preview.isHittable }
+        XCTAssertTrue(rotated)
+        XCTAssertTrue(app.frame.contains(preview.frame))
+        attachCallScreen("direct-video-landscape", app: app)
+        XCUIDevice.shared.orientation = .portrait
+        let upright = await waitForCallLayout { app.frame.height > app.frame.width && app.buttons["call.camera"].isHittable }
+        XCTAssertTrue(upright)
+        app.buttons["call.camera"].tap()
+        let ownStopped = await waitForCallLayout { !preview.exists && stage.exists }
+        XCTAssertTrue(ownStopped, "Stopping the focused self camera must return to the remote video")
+        previewAction("call.toggle-preview-camera", in: app)
+        let portrait = app.descendants(matching: .any).matching(identifier: "call.voice-portrait").firstMatch
+        XCTAssertTrue(portrait.waitForExistence(timeout: 5))
+        XCTAssertFalse(stage.exists)
+        previewAction("call.toggle-preview-camera", in: app)
+        XCTAssertTrue(stage.waitForExistence(timeout: 5))
+        XCTAssertFalse(preview.exists)
+        app.buttons["call.camera"].tap()
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        XCTAssertEqual(preview.value as? String, "11111111-1111-4111-8111-111111111111")
+        app.buttons["call.chat"].tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "chat.composer").firstMatch.waitForExistence(timeout: 5))
+    }
+
+    private func previewAction(_ identifier: String, in app: XCUIApplication) {
+        app.buttons["call.more"].tap()
+        let option = app.buttons[identifier]
+        let sheet = app.scrollViews["call.options"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        if !option.isHittable { sheet.swipeUp() }
+        XCTAssertTrue(option.isHittable)
+        option.tap()
+    }
+
     func testRoomChatShowsSignalingHistoryAndReturnsToCall() {
         let app = launch("call")
         let open = app.buttons["call.chat"]

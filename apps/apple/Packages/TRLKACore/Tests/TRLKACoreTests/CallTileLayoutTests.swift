@@ -59,4 +59,14 @@ final class CallTileLayoutTests: XCTestCase {
         XCTAssertTrue(layout.frames.isEmpty)
         XCTAssertFalse(layout.needsScroll)
     }
+
+    func testVoiceTilesShrinkAfterLastCameraStopsOnTablet() {
+        for count in 1...8 {
+            let video = CallTileLayout(width: 900, height: 610, count: count)
+            let voice = CallTileLayout(width: 900, height: 610, count: count, hasVideo: false)
+            XCTAssertLessThan(voice.canvasHeight, video.canvasHeight)
+            XCTAssertTrue(voice.frames.allSatisfy { $0.height <= 148 })
+            XCTAssertEqual(voice.frames.count, count)
+        }
+    }
 }
