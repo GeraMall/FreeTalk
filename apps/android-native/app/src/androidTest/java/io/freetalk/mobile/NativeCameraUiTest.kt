@@ -139,12 +139,16 @@ class NativeCameraUiTest {
                 compose.runOnIdle { assertTrue(media.camera) }
                 captureCallPreview("direct-camera-rotated")
             }
+            compose.runOnIdle { tracks.value = previous }
+            compose.onNodeWithTag("call-pip").assertIsDisplayed().performClick()
+            compose.onNodeWithTag("call-participant-${DesignPreviewActivity.PREVIEW_PEER_ID}").assertIsDisplayed()
+            compose.onNodeWithTag("call-pip").assertIsDisplayed()
             compose.runOnIdle { tracks.value = emptyMap() }
             compose.onNodeWithTag("call-voice-avatar").assertIsDisplayed()
             compose.onNodeWithTag("call-pip").assertDoesNotExist()
             captureCallPreview("camera-off")
             compose.runOnIdle { tracks.value = previous }
-            compose.onNodeWithTag("call-participant-11111111-1111-4111-8111-111111111111").assertIsDisplayed()
+            compose.onNodeWithTag("call-pip").assertIsDisplayed()
         } finally {
             compose.runOnIdle { tracks.value = previous; activity.screen = "video" }
         }

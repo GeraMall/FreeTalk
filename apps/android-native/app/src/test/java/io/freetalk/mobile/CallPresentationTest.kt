@@ -19,9 +19,11 @@ class CallPresentationTest {
         assertFalse(swapped.automatic)
     }
 
-    @Test fun stoppingOneCameraFallsBackToTheRemainingLiveSource() {
+    @Test fun localCameraStaysInPreviewWhenPartnerCameraStops() {
         assertEquals(CallFocus(remote.id), resolve(setOf("remote:camera"), CallFocus(self.id)).focus)
-        assertEquals(CallFocus(self.id), resolve(setOf("self:camera"), CallFocus(remote.id)).focus)
+        assertEquals(CallFocus(remote.id), resolve(setOf("self:camera"), CallFocus(remote.id)).focus)
+        assertEquals(CallFocus(self.id), resolve(setOf("self:camera"), CallFocus(self.id)).focus)
+        assertEquals(CallFocus(self.id), resolve(setOf("self:camera"), people = listOf(self)).focus)
     }
 
     @Test fun lastCameraOffClearsVideoAndFocusInsteadOfLeavingAnExpandedAvatar() {
@@ -54,6 +56,6 @@ class CallPresentationTest {
         val tracks = setOf("self:camera", "remote:screen")
         assertNull(resolve(tracks).focus)
         assertEquals(CallFocus(remote.id, true), resolve(tracks, CallFocus(remote.id, true)).focus)
-        assertEquals(CallFocus(self.id), resolve(setOf("self:camera"), CallFocus(remote.id, true)).focus)
+        assertEquals(CallFocus(remote.id), resolve(setOf("self:camera"), CallFocus(remote.id, true)).focus)
     }
 }

@@ -86,6 +86,9 @@ class DesignPreviewActivity : ComponentActivity() {
                 val people = listOf(RoomPeer(self.id, self.displayName, null, false, true), RoomPeer(friend.id, "Макс", null, false, false)) +
                     if (screen == "group-call") listOf(RoomPeer("third", "Алексей", null, true, false)) else emptyList()
                 val presentation = CallPresentation.resolve(people, self.id, previewCallMedia?.videos?.keys.orEmpty(), focused?.let { CallFocus(it, screen == "screen-share") }, direct)
+                LaunchedEffect(direct, focused, previewCallMedia?.videos?.keys) {
+                    if (direct && focused?.let { CallFocus(it).isAvailable(people, self.id, previewCallMedia?.videos?.keys.orEmpty()) } == false) focused = null
+                }
                 val fullscreen = screen == "screen-share" && focused == friend.id
                 val openChat: () -> Unit = { minimized = true; screen = "conversation" }
                 val insets = if (fullscreen) Modifier else Modifier.safeDrawingPadding().padding(horizontal = 16.dp)

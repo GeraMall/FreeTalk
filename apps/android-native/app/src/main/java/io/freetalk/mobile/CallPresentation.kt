@@ -16,8 +16,12 @@ internal data class CallPresentation(val videoMode: Boolean, val focus: CallFocu
             if (explicit != null) return CallPresentation(true, explicit, false)
             // An additional participant restores the shared layout. Screen shares remain opt-in fullscreen.
             if (direct && peers.size <= 2 && videos.none { it.endsWith(":screen") }) {
-                val camera = active.firstOrNull { it.id != selfId } ?: active.firstOrNull()
-                if (camera != null) return CallPresentation(true, CallFocus(camera.id), true)
+                if (active.isNotEmpty()) {
+                    // Keep the conversation partner on stage when only our camera is on.
+                    // Their avatar is also the return target after expanding self video.
+                    val main = peers.firstOrNull { it.id != selfId } ?: active.first()
+                    return CallPresentation(true, CallFocus(main.id), true)
+                }
             }
             return CallPresentation(active.isNotEmpty(), null, false)
         }

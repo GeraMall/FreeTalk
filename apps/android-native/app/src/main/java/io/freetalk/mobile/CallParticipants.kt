@@ -34,6 +34,7 @@ internal fun CallParticipants(peers: List<RoomPeer>, selfId: String, media: Nati
     val mini = if (selected == null || screenFullscreen) null else
         others.firstOrNull { it.id == selfId && media?.camera == true }
             ?: others.firstOrNull { peer -> media?.videos?.keys?.any { it.startsWith("${peer.videoPrefix(selfId)}:") } == true }
+            ?: others.firstOrNull().takeIf { directCall && cameraStage }
     var dx by remember(selfId) { mutableFloatStateOf(0f) }
     var dy by remember(selfId) { mutableFloatStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
@@ -124,7 +125,7 @@ private fun ParticipantTile(peer: RoomPeer, selfId: String, media: NativeCallMed
     val track = screen ?: media?.videos?.get("$prefix:camera")
     val label = peer.name + if (self) " · вы" else ""
     val shape = RoundedCornerShape(18.dp)
-    val decoration = if (hero) Modifier else if (edgeToEdge) Modifier.clipToBounds().background(Color.Black)
+    val decoration = if (hero) Modifier else if (edgeToEdge) Modifier.clipToBounds().background(if (track == null) MobileDesign.canvas else Color.Black)
         else Modifier.clip(shape).background(MobileDesign.incoming).border(1.dp, MobileDesign.stroke, shape)
     Box(modifier.then(decoration).testTag(if (compact) "call-pip" else if (hero) "call-voice-avatar" else "call-participant-${peer.id}"), contentAlignment = Alignment.Center) {
         if (hero) {
@@ -141,8 +142,8 @@ private fun ParticipantTile(peer: RoomPeer, selfId: String, media: NativeCallMed
         } else if (videoMode && track == null) {
             Column(Modifier.padding(horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                MobileAvatar(peer.name, peer.avatar, if (width < 140 || compact) 32.dp else 56.dp)
-                MobileText(label, fontSize = if (compact) 10.sp else 13.sp, fontWeight = FontWeight.SemiBold,
+                MobileAvatar(peer.name, peer.avatar, if (width < 140 || compact) 32.dp else if (edgeToEdge) (height * .38f).coerceIn(56f, 132f).dp else 56.dp)
+                MobileText(label, fontSize = if (compact) 10.sp else if (edgeToEdge) 23.sp else 13.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         } else if (!videoMode) {
