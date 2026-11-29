@@ -1,0 +1,55 @@
+name: Apple VoIP API integration
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/apple-voip-push]
+    paths:
+      - apps/api/**
+      - scripts/tests/apple-voip-pg.mjs
+      - .github/workflows/api-apple-voip.yml
+
+permissions:
+  contents: read
+
+jobs:
+  api-postgres:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: trlka_voip_lab
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd 'pg_isready -U postgres -d trlka_voip_lab'
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/trlka_voip_lab
+      TOKEN_PEPPER: isolated-voip-test-token-pepper-not-a-production-secret
+      IP_HASH_SALT: isolated-voip-test-ip-salt
+      INTERNAL_SIGNALING_SECRET: isolated-voip-test-signaling-secret-not-production
+      TURNSTILE_SECRET_KEY: isolated-voip-test-captcha
+      EMAIL_DELIVERY_MODE: log
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 11.19.0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @freetalk/api... build
+      - run: pnpm --filter @freetalk/api typecheck
+      - run: pnpm --filter @freetalk/api test
+      - run: node apps/api/dist/migrate.js
+      - run: node scripts/tests/apple-voip-pg.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: apple-voip-api-lab
+          path: outputs/apple-voip-lab/
+          if-no-files-found: error

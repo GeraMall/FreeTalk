@@ -1,0 +1,210 @@
+// Real PostgreSQL + HTTP API contract test. Never connects to a production DB.
+import assert from 'node:assert/strict';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { once } from 'node:events';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const database = new URL(process.env.DATABASE_URL ?? '');
+assert(['127.0.0.1', 'localhost'].includes(database.hostname), 'Lab requires a local database');
+assert.equal(database.pathname, '/trlka_voip_lab', 'Lab requires a dedicated disposable database');
+assert.equal(process.env.NODE_ENV, 'test');
+const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
+const { Pool } = require('pg');
+const pool = new Pool({ connectionString: database.toString() });
+const hash = (token) =>
+  createHash('sha256').update(process.env.TOKEN_PEPPER).update('\0').update(token).digest();
+const output = new URL('../../outputs/apple-voip-lab/', import.meta.url);
+mkdirSync(output, { recursive: true });
+const checks = [];
+const sessions = [];
+const users = [];
+let child;
+let log = '';
+const base = 'http://127.0.0.1:18791';
+
+async function http(method, path, session, body, expected = 200) {
+  const response = await fetch(base + path, {
+    method,
+    headers: {
+      ...(session ? { authorization: `Bearer ${session.token}` } : {}),
+      ...(body ? { 'content-type': 'application/json' } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    signal: AbortSignal.timeout(8_000),
+  });
+  const payload = await response.json();
+  assert.equal(response.status, expected, `${method} ${path}: ${JSON.stringify(payload)}`);
+  return payload;
+}
+
+async function session(userID) {
+  const token = randomBytes(32).toString('base64url');
+  const {
+    rows: [created],
+  } = await pool.query(
+    `INSERT INTO sessions(user_id,access_token_hash,refresh_token_hash,access_expires_at,refresh_expires_at)
+     VALUES($1,$2,$3,now()+interval '1 hour',now()+interval '1 day') RETURNING id`,
+    [userID, hash(token), hash(randomBytes(48).toString('hex'))],
+  );
+  const value = { id: created.id, token, userID };
+  sessions.push(value);
+  return value;
+}
+
+try {
+  assert.equal((await pool.query('SELECT current_database() name')).rows[0].name, 'trlka_voip_lab');
+  assert.equal(
+    (await pool.query('SELECT count(*)::int n FROM users')).rows[0].n,
+    0,
+    'Lab must start empty',
+  );
+  for (const name of ['caller', 'recipient', 'outsider']) {
+    const {
+      rows: [user],
+    } = await pool.query(
+      `INSERT INTO users(email,username,display_name,password_hash,email_verified_at,birth_date)
+       VALUES($1,$2,$3,'unusable-test-password',now(),'1990-01-01') RETURNING id`,
+      [`${name}@example.test`, `voip_${name}`, name],
+    );
+    users.push(user.id);
+  }
+  const [caller, recipient, outsider] = await Promise.all(users.map(session));
+  const sibling = await session(recipient.userID);
+  child = spawn(process.execPath, ['apps/api/dist/server.js'], {
+    cwd: root,
+    env: { ...process.env, API_HOST: '127.0.0.1', API_PORT: '18791', API_PUBLIC_URL: base },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const capture = (bytes) => {
+    log = (log + bytes.toString()).slice(-128_000);
+  };
+  child.stdout.on('data', capture);
+  child.stderr.on('data', capture);
+  let ready = false;
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (child.exitCode !== null) throw new Error(`API exited ${child.exitCode}`);
+    try {
+      if ((await fetch(base + '/health')).ok) {
+        ready = true;
+        break;
+      }
+    } catch {
+      /* starting */
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert(ready, 'API did not become ready');
+  const endpoint = '/v1/me/apple-voip-device';
+  const tokenA = 'aa'.repeat(32),
+    tokenB = 'bb'.repeat(32),
+    tokenC = 'cc'.repeat(32);
+  await http('PUT', endpoint, undefined, { token: tokenA, environment: 'sandbox' }, 401);
+  await http('PUT', endpoint, recipient, { token: 'invalid', environment: 'sandbox' }, 400);
+  await http('PUT', endpoint, recipient, { token: tokenA, environment: 'other' }, 400);
+  checks.push('Unauthenticated or invalid device registration rejected');
+
+  const registration = await http('PUT', endpoint, recipient, {
+    token: tokenA,
+    environment: 'sandbox',
+  });
+  assert.deepEqual(registration, { ok: true, enabled: false });
+  const device = async (id) =>
+    (await pool.query('SELECT * FROM apple_voip_devices WHERE session_id=$1', [id])).rows[0];
+  const original = await device(recipient.id);
+  assert.equal(original.token, tokenA);
+  await http('PUT', endpoint, recipient, { token: tokenA, environment: 'sandbox' });
+  assert.equal((await device(recipient.id)).generation, original.generation);
+  await http('PUT', endpoint, recipient, { token: tokenB, environment: 'sandbox' });
+  assert.notEqual((await device(recipient.id)).generation, original.generation);
+  await http('PUT', endpoint, outsider, { token: tokenB, environment: 'sandbox' });
+  assert.equal(await device(recipient.id), undefined);
+  assert.equal((await device(outsider.id)).token, tokenB);
+  await http('PUT', endpoint, sibling, { token: tokenC, environment: 'production' });
+  await http('DELETE', endpoint, recipient);
+  assert(
+    (await device(outsider.id)) && (await device(sibling.id)),
+    'DELETE crossed session boundaries',
+  );
+  await http('DELETE', endpoint, outsider);
+  assert.equal(await device(outsider.id), undefined);
+  checks.push(
+    'Real SQL registration, stable refresh, rotation, token rebinding and session-scoped deletion',
+  );
+
+  const {
+    rows: [chat],
+  } = await pool.query(`INSERT INTO chats(type,created_by) VALUES('direct',$1) RETURNING id`, [
+    caller.userID,
+  ]);
+  await pool.query(`INSERT INTO chat_members(chat_id,user_id) VALUES($1,$2),($1,$3)`, [
+    chat.id,
+    caller.userID,
+    recipient.userID,
+  ]);
+  const room = 'ABCDEFGHJKLM';
+  const {
+    rows: [call],
+  } = await pool.query(
+    `INSERT INTO call_sessions(room_id,chat_id,created_by) VALUES($1,$2,$3) RETURNING id`,
+    [room, chat.id, caller.userID],
+  );
+  await pool.query('INSERT INTO call_room_scopes(room_id,is_private,chat_id) VALUES($1,true,$2)', [
+    room,
+    chat.id,
+  ]);
+  const inviteID = randomUUID();
+  await pool.query(
+    `INSERT INTO call_invitations(id,call_id,room_id,inviter_id,invitee_id,chat_id,expires_at)
+     VALUES($1,$2,$3,$4,$5,$6,now()+interval '1 minute')`,
+    [inviteID, call.id, room, caller.userID, recipient.userID, chat.id],
+  );
+  const path = `/v1/call-invitations/${inviteID}`;
+  await http('GET', path, outsider, undefined, 404);
+  await http('GET', path, caller, undefined, 404);
+  const pending = (await http('GET', path, recipient)).invitation;
+  assert.equal(pending.status, 'pending');
+  assert.equal(pending.callUUID, inviteID);
+  assert.equal(pending.recipientId, recipient.userID);
+  assert.equal(pending.roomId, room);
+  await http('POST', path + '/respond', outsider, { action: 'accept' }, 409);
+  await http('POST', path + '/respond', recipient, { action: 'accept' });
+  assert.equal((await http('GET', path, recipient)).invitation.status, 'accepted');
+  await http('POST', path + '/respond', sibling, { action: 'accept' }, 409);
+  checks.push('Invite status is recipient-only; successful answer is authoritative and single-use');
+
+  await pool.query(
+    "UPDATE call_invitations SET status='pending',expires_at=now()-interval '1 second' WHERE id=$1",
+    [inviteID],
+  );
+  assert.equal((await http('GET', path, recipient)).invitation.status, 'missed');
+  await http('POST', path + '/respond', recipient, { action: 'accept' }, 409);
+  await pool.query(
+    "UPDATE call_invitations SET status='pending',expires_at=now()+interval '1 minute' WHERE id=$1",
+    [inviteID],
+  );
+  await pool.query('UPDATE call_sessions SET ended_at=now() WHERE id=$1', [call.id]);
+  assert.equal((await http('GET', path, recipient)).invitation.status, 'missed');
+  await http('POST', path + '/respond', recipient, { action: 'accept' }, 409);
+  checks.push('Expired or ended calls cannot be answered from a delayed notification');
+
+  await pool.query('UPDATE sessions SET revoked_at=now() WHERE id=$1', [recipient.id]);
+  await http('PUT', endpoint, recipient, { token: tokenA, environment: 'sandbox' }, 401);
+  await http('GET', path, recipient, undefined, 401);
+  checks.push('Revoked account sessions cannot register devices or inspect calls');
+  writeFileSync(
+    new URL('report.json', output),
+    JSON.stringify({ ok: true, database: 'isolated PostgreSQL16', checks }, null, 2),
+  );
+  console.log(JSON.stringify({ ok: true, checks }));
+} finally {
+  writeFileSync(new URL('api.log', output), log);
+  if (child && child.exitCode === null) {
+    child.kill('SIGTERM');
+    await once(child, 'exit');
+  }
+  await pool.end();
+}
