@@ -91,8 +91,6 @@ export class ApiError extends Error {
 }
 
 const BROWSER_REFRESH_TOKEN_KEY = 'trlka.browser.refresh-token';
-let refreshInFlight: Promise<void> | undefined;
-let restoreInFlight: Promise<AccountUser | null> | undefined;
 
 function isTauri() {
   return '__TAURI_INTERNALS__' in window;
@@ -167,6 +165,10 @@ export interface FileDownloadProgress {
   bytesPerSecond: number;
 }
 export class AccountClient {
+  private sessionGeneration = 0;
+  private refreshInFlight?: Promise<void>;
+  private restoreInFlight?: Promise<AccountUser | null>;
+  private sessionWrites: Promise<void> = Promise.resolve();
   private readonly fileDownloads = new Map<
     string,
     {
@@ -189,41 +191,51 @@ export class AccountClient {
   }
 
   async realtimeAccessToken() {
+    const generation = this.sessionGeneration;
     if (!this.accessToken) throw new ApiError('UNAUTHORIZED', 'Требуется вход', 401);
     if (Date.now() >= this.accessExpiresAt - 30_000) {
       const refreshToken = await readRefreshToken();
+      this.assertSession(generation);
       if (!refreshToken) throw new ApiError('UNAUTHORIZED', 'Требуется повторный вход', 401);
-      refreshInFlight ??= this.refresh(refreshToken).finally(() => {
-        refreshInFlight = undefined;
-      });
-      await refreshInFlight;
+      await this.refreshOnce(refreshToken, generation);
     }
+    this.assertSession(generation);
     return this.accessToken!;
   }
 
   async restore() {
-    restoreInFlight ??= this.restoreStoredSession().finally(() => {
-      restoreInFlight = undefined;
-    });
-    return restoreInFlight;
+    if (!this.restoreInFlight) {
+      const attempt = this.restoreStoredSession().finally(() => {
+        if (this.restoreInFlight === attempt) this.restoreInFlight = undefined;
+      });
+      this.restoreInFlight = attempt;
+    }
+    return this.restoreInFlight;
   }
 
   private async restoreStoredSession() {
+    const generation = this.sessionGeneration;
     const refreshToken = await readRefreshToken();
+    this.assertSession(generation);
     if (!refreshToken) return null;
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 15_000);
     try {
-      await this.refresh(refreshToken, controller.signal);
+      await this.refresh(refreshToken, controller.signal, generation);
       const result = await this.request<{ user: AccountUser }>('/v1/me', {
         signal: controller.signal,
       });
+      this.assertSession(generation);
       this.user = result.user;
       return this.user;
     } catch (error) {
       // An outage is not a logout. Only an explicit rejection of the session
       // invalidates its persisted refresh token (including a newly rotated one).
-      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+      if (
+        generation === this.sessionGeneration &&
+        error instanceof ApiError &&
+        (error.status === 401 || error.status === 403)
+      ) {
         await this.clear();
         return null;
       }
@@ -272,6 +284,7 @@ export class AccountClient {
   }
 
   async verifyEmail(email: string, code: string) {
+    const generation = this.beginSession();
     const result = await this.publicRequest<{
       verified: true;
       user: AccountUser;
@@ -280,17 +293,18 @@ export class AccountClient {
       method: 'POST',
       body: JSON.stringify({ email, code }),
     });
-    await this.acceptSession(result.session);
+    await this.acceptSession(result.session, generation);
     this.user = result.user;
     return result.user;
   }
 
   async login(login: string, password: string, captchaToken?: string) {
+    const generation = this.beginSession();
     const result = await this.publicRequest<{ user: AccountUser; session: SessionPayload }>(
       '/v1/auth/login',
       { method: 'POST', body: JSON.stringify({ login, password, captchaToken }) },
     );
-    await this.acceptSession(result.session);
+    await this.acceptSession(result.session, generation);
     this.user = result.user;
     return result.user;
   }
@@ -303,13 +317,14 @@ export class AccountClient {
   }
 
   async redeemQrLogin(pollToken: string, signal: AbortSignal) {
+    const generation = this.sessionGeneration;
     const result = await this.publicRequest<
       | { status: 'pending' | 'expired' }
       | { status: 'approved'; user: AccountUser; session: SessionPayload }
     >('/v1/auth/qr/redeem', { method: 'POST', signal, body: JSON.stringify({ pollToken }) });
     if (result.status !== 'approved') return result;
     signal.throwIfAborted();
-    await this.acceptSession(result.session);
+    await this.acceptSession(result.session, generation);
     this.user = result.user;
     return { status: 'approved', user: result.user } as const;
   }
@@ -353,30 +368,43 @@ export class AccountClient {
   }
 
   async finishPasskeyLogin(state: string, response: AuthenticationResponseJSON) {
+    const generation = this.beginSession();
     const result = await this.publicRequest<
       { approved: true } | { user: AccountUser; session: SessionPayload }
     >('/v1/auth/passkey/finish', { method: 'POST', body: JSON.stringify({ state, response }) });
     if ('approved' in result) return;
-    await this.acceptSession(result.session);
+    await this.acceptSession(result.session, generation);
     this.user = result.user;
     return result.user;
   }
 
   async mobileBetaLogin(login: string, password: string, key?: string) {
+    const generation = this.beginSession();
     const result = await this.publicRequest<{ user: AccountUser; session: SessionPayload }>(
       '/v1/mobile-beta/login',
       { method: 'POST', body: JSON.stringify({ login, password, key: key || undefined }) },
     );
-    await this.acceptSession(result.session);
+    await this.acceptSession(result.session, generation);
     this.user = result.user;
     return result.user;
   }
 
   async logout() {
+    const token = this.accessToken;
+    await this.clear();
+    if (!token) return;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 10_000);
     try {
-      if (this.accessToken) await this.request('/v1/auth/logout', { method: 'POST' });
+      await serverEndpoints.fetch('/v1/auth/logout', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}` },
+        signal: controller.signal,
+      });
+    } catch {
+      // Local logout must succeed during an outage as well.
     } finally {
-      await this.clear();
+      window.clearTimeout(timeout);
     }
   }
 
@@ -659,7 +687,10 @@ export class AccountClient {
   }
 
   async request<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
-    return decode<T>(await this.authenticatedFetch(path, init, retry));
+    const generation = this.sessionGeneration;
+    const result = await decode<T>(await this.authenticatedFetch(path, init, retry));
+    this.assertSession(generation);
+    return result;
   }
 
   private async authenticatedFetch(
@@ -667,6 +698,7 @@ export class AccountClient {
     init: RequestInit = {},
     retry = true,
   ): Promise<Response> {
+    const generation = this.sessionGeneration;
     if (!this.accessToken) throw new ApiError('UNAUTHORIZED', 'Требуется вход', 401);
     const response = await serverEndpoints.fetch(path, {
       ...init,
@@ -677,13 +709,13 @@ export class AccountClient {
         authorization: `Bearer ${this.accessToken}`,
       },
     });
+    this.assertSession(generation);
     if (response.status === 401 && retry) {
       const refreshToken = await readRefreshToken();
+      this.assertSession(generation);
       if (refreshToken) {
-        refreshInFlight ??= this.refresh(refreshToken).finally(() => {
-          refreshInFlight = undefined;
-        });
-        await refreshInFlight;
+        await this.refreshOnce(refreshToken, generation);
+        this.assertSession(generation);
         return this.authenticatedFetch(path, init, false);
       }
     }
@@ -699,26 +731,67 @@ export class AccountClient {
     );
   }
 
-  private async refresh(refreshToken: string, signal?: AbortSignal) {
+  private refreshOnce(refreshToken: string, generation: number) {
+    if (!this.refreshInFlight) {
+      const attempt = this.refresh(refreshToken, undefined, generation).finally(() => {
+        if (this.refreshInFlight === attempt) this.refreshInFlight = undefined;
+      });
+      this.refreshInFlight = attempt;
+    }
+    return this.refreshInFlight;
+  }
+
+  private async refresh(
+    refreshToken: string,
+    signal?: AbortSignal,
+    generation = this.sessionGeneration,
+  ) {
     const result = await this.publicRequest<{ session: SessionPayload }>('/v1/auth/refresh', {
       method: 'POST',
       body: JSON.stringify({ refreshToken }),
       signal,
     });
-    await this.acceptSession(result.session);
+    await this.acceptSession(result.session, generation);
   }
 
-  private async acceptSession(session: SessionPayload) {
+  private assertSession(generation: number) {
+    if (generation !== this.sessionGeneration) {
+      throw new ApiError('SESSION_CHANGED', 'Сеанс изменился. Повторите действие.', 409);
+    }
+  }
+
+  private beginSession() {
+    this.refreshInFlight = undefined;
+    this.restoreInFlight = undefined;
+    this.chatHistoryRequests.clear();
+    this.fileDownloads.clear();
+    return ++this.sessionGeneration;
+  }
+
+  private persistSession(token: string | undefined, generation: number) {
+    const write = this.sessionWrites
+      .catch(() => undefined)
+      .then(async () => {
+        if (generation === this.sessionGeneration) await storeRefreshToken(token);
+      });
+    this.sessionWrites = write;
+    return write;
+  }
+
+  private async acceptSession(session: SessionPayload, generation: number) {
+    this.assertSession(generation);
     this.accessToken = session.accessToken;
     this.accessExpiresAt = new Date(session.accessExpiresAt).getTime();
-    await storeRefreshToken(session.refreshToken);
+    await this.persistSession(session.refreshToken, generation);
+    this.assertSession(generation);
   }
 
   private async clear() {
+    const generation = this.beginSession();
     this.accessToken = undefined;
     this.accessExpiresAt = 0;
     this.user = undefined;
-    await storeRefreshToken(undefined);
+    await this.persistSession(undefined, generation);
   }
 }
 
