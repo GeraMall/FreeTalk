@@ -5,6 +5,14 @@ on:
     tags: ['v*-beta.*']
   workflow_dispatch:
     inputs:
+      mobile_call_preview:
+        description: Reserved for isolated previews (must remain false for releases)
+        type: boolean
+        default: false
+      include_windows:
+        description: Build Windows installers
+        type: boolean
+        default: true
       include_macos:
         description: Build and publish macOS installers too
         type: boolean
@@ -14,6 +22,7 @@ permissions:
   contents: read
 
 env:
+  VITE_CALL_LAYOUT_PREVIEW: 'false'
   VITE_SIGNALING_URL: ${{ vars.FREETALK_BETA_SIGNALING_URL }}
   VITE_API_URL: ${{ vars.FREETALK_BETA_API_URL }}
   VITE_INVITE_BASE_URL: https://trlka.com
@@ -21,6 +30,7 @@ env:
 
 jobs:
   windows:
+    if: ${{ !inputs.mobile_call_preview && (github.event_name != 'workflow_dispatch' || inputs.include_windows) }}
     runs-on: windows-latest
     env:
       CXXFLAGS_x86_64_pc_windows_msvc: /DNTDDI_WIN11_GE=0x0A000010 /D_HAS_EXCEPTIONS=1 /permissive
@@ -52,6 +62,7 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.FREETALK_UPDATER_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.FREETALK_UPDATER_PRIVATE_KEY_PASSWORD }}
+      - run: node scripts/release/verify-production-frontend.mjs
       - shell: pwsh
         run: |
           New-Item -ItemType Directory -Force beta-assets | Out-Null
@@ -65,7 +76,7 @@ jobs:
         with: { name: beta-windows-x64, path: beta-assets/*, if-no-files-found: error }
 
   macos:
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.include_macos == true) || github.ref_name == 'v0.4.0-beta.194' || github.ref_name == 'v0.4.0-beta.197' || github.ref_name == 'v0.4.0-beta.200' || github.ref_name == 'v0.4.0-beta.201' || github.ref_name == 'v0.4.0-beta.203' || github.ref_name == 'v0.4.0-beta.204' || github.ref_name == 'v0.4.0-beta.205' || github.ref_name == 'v0.4.0-beta.221' || github.ref_name == 'v0.4.0-beta.223' }}
+    if: ${{ !inputs.mobile_call_preview && ((github.event_name == 'workflow_dispatch' && inputs.include_macos == true) || github.ref_name == 'v0.4.0-beta.194' || github.ref_name == 'v0.4.0-beta.197' || github.ref_name == 'v0.4.0-beta.200' || github.ref_name == 'v0.4.0-beta.201' || github.ref_name == 'v0.4.0-beta.203' || github.ref_name == 'v0.4.0-beta.204' || github.ref_name == 'v0.4.0-beta.205' || github.ref_name == 'v0.4.0-beta.221' || github.ref_name == 'v0.4.0-beta.223') }}
     runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
@@ -85,6 +96,7 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.FREETALK_UPDATER_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.FREETALK_UPDATER_PRIVATE_KEY_PASSWORD }}
+      - run: node scripts/release/verify-production-frontend.mjs
       - name: Verify macOS runtime paths
         run: |
           app_path=$(find "apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/macos" -maxdepth 1 -name '*.app' -print -quit)
@@ -120,6 +132,7 @@ jobs:
     if: >-
       ${{
         always() &&
+        !inputs.mobile_call_preview &&
         startsWith(github.ref, 'refs/tags/') &&
         needs.windows.result == 'success' &&
         (needs.macos.result == 'success' || needs.macos.result == 'skipped')
