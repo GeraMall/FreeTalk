@@ -10,10 +10,15 @@ class RoomLinksTest {
         val code = "ABCDEFGHJKLM"
         assertEquals(code, roomCodeFromLink("https://trlka.com/room/$code"))
         assertEquals(code, roomCodeFromLink("https://trlka.com/?room=$code"))
+        assertEquals(code, roomCodeFromLink("https://trlka.com/join/$code"))
+        assertEquals(code, roomCodeFromLink("https://trlka.com/app/?join=$code"))
+        assertEquals(code, roomCodeFromLink("https://www.trlka.com/app/?join=${code.lowercase()}"))
         assertEquals(code, roomCodeFromLink("freetalk://join/$code"))
         assertEquals(code, roomCodeFromLink(code.lowercase()))
         assertNull(roomCodeFromLink("https://evil.invalid/room/$code"))
         assertNull(roomCodeFromLink("https://trlka.com@evil.invalid/room/$code"))
+        assertNull(roomCodeFromLink("https://evil.invalid/app/?join=$code"))
+        assertNull(roomCodeFromLink("https://trlka.com:444/app/?join=$code"))
         assertNull(roomCodeFromLink("not a room"))
     }
     @Test fun streamedAttachmentsStopBeforeWritingBeyondTheLimit() {

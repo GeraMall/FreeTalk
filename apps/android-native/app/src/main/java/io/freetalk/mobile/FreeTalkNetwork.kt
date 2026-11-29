@@ -727,6 +727,10 @@ class RoomSignaling(private val onEvent: (RoomEvent) -> Unit) {
             onEvent(RoomEvent.Created(roomId))
             return
         }
+        if (connectedRoomId != null && socket != null) {
+            onEvent(RoomEvent.Error("Сначала завершите текущий звонок."))
+            return
+        }
         close()
         room.reset()
         pendingSignals.clear()
@@ -762,7 +766,11 @@ class RoomSignaling(private val onEvent: (RoomEvent) -> Unit) {
                     }
                     when (message.optString("type")) {
                         "joined-room" -> { connectedRoomId = roomId; onEvent(RoomEvent.Created(roomId)) }
-                        "error" -> onEvent(RoomEvent.Error(message.optString("message", "Ошибка комнаты")))
+                        "error" -> {
+                            // A rejected handshake must not keep a heartbeat and a socket alive.
+                            if (connectedRoomId == null) { close(); pendingSignals.clear() }
+                            onEvent(RoomEvent.Error(message.optString("message", "Ошибка комнаты")))
+                        }
                     }
                 }
             }

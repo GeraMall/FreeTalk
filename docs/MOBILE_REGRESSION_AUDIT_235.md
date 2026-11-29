@@ -1,0 +1,87 @@
+# Mobile calls regression audit, preview 235
+
+Date: 2026-11-29. Native baseline: `e2df312` (private Android/iOS 234).
+Web baseline: `1b2dc68` (published web 234 with canonical invitation links).
+This is an isolated preview; no API, signaling, updater feed or production site
+was changed by this audit.
+
+## Confirmed issues and changes
+
+- **Android call authentication:** room creation, pasted links and invitation
+  acceptance passed the cached access token directly into signaling. A token
+  that expired while the account remained open could reject a new call.
+  All entry points now call the existing authenticated `realtimeToken()` method
+  immediately before the handshake; its HTTP path renews expired sessions.
+- **Android overlapping starts:** repeated taps could create multiple chat-call
+  registrations or replace a live room socket. A single pending attempt now
+  lasts through server acceptance/rejection, has a 25-second deadline, and is
+  released on errors, cancellation and disposal. Another room cannot replace
+  an ongoing call. A rejected handshake closes its socket and heartbeat.
+- **Android chat shortcut:** a call invitation can arrive before the cached chat
+  list contains its conversation. The shortcut used to minimize the call
+  without opening that chat. It now fetches the chat list when the conversation
+  is missing, while retaining the running media instance.
+- **Canonical pasted links:** `/app/?join=CODE` was not accepted by either native
+  parser even though the public invitation flow uses it. Android now accepts
+  both `room` and `join` query parameters on its allowlisted hosts; the Apple
+  owner added the corresponding parsing fix and test.
+- **Presentation state:** Android focus could refer to a participant's obsolete
+  media source after camera shutdown. The platform owners are replacing this
+  with source-aware resolution and testing camera-off, peer departure and
+  participant count changes.
+- **Incoming iOS direct calls:** resolving only a chat ID was insufficient to
+  choose the direct-call layout. The Apple owner now loads the attached chat
+  after joining, including incoming invitations and pasted room links.
+
+## Verification matrix
+
+| Area | Evidence required in this preview |
+| --- | --- |
+| Call admission | Existing API ACL regression tests; native chat registration precedes room creation and invitation acceptance precedes join. No client-supplied access bypass is introduced. |
+| Android start lifecycle | `CallStartGateTest`: duplicate starts, existing call protection, stale timeout isolation, cancellation/failure release; whole JVM suite and exact compiled APK. |
+| Native auth/settings/chat | Existing auth, session endpoint, chat parity, settings policy, cache and room tests; run the current suite, not historical 231/234 counts. |
+| Audio lifecycle | Android native start/close/restart instrumentation; sustained capture; real peer or browser RTP test where available. |
+| Camera lifecycle | Native frame acquisition, stop/start, camera swap, permissions and off-state fallback. UI preview alone is not camera-media validation. |
+| Direct voice | Remote circular avatar; compact list when more people join; correct waiting/connection/mute states; dark/light contrast. |
+| Direct video | Remote main video, local PiP, drag bounds, tap swap, single camera, camera stop, participant departure, portrait/landscape. |
+| Group/tablet layout | Shared tile dimensions while video is active; voice sizes restored after last camera stops; scroll/accessibility when participants do not fit. |
+| Chat during call | Open related chat and type; return to call without disposing media; handle stale conversation list and keyboard insets. |
+| Android package | Same application ID and signing certificate as 234; install/upgrade; R8 WebRTC JNI verification; clean crash buffer. |
+| Apple package | Core unit tests, iPhone/iPad UI tests and media test on macOS CI; verify package build and resources. Unsigned IPA is not installable or store-ready. |
+| Mobile web | Existing App call/chat lifecycle tests plus new presentation tests and actual narrow/wide browser layouts. |
+
+## Source audit conclusions and remaining boundaries
+
+Native clients already register private chat calls before creating their room
+and accept invitations via the authenticated API before joining. The deployed
+server is responsible for membership/invitation authorization; no new client
+token format is required. This source review does not replace a live account
+permission test and does not establish that every carrier route works.
+
+Android keeps `NativeRoomScreen` composed while a call is minimized, and iOS
+keeps `CallController` in `AccountStore`. Therefore opening a chat should not
+tear down media; regression tests must continue to exercise this invariant.
+Both native clients stop camera capture when the application enters the
+background. Foreground return should show the accurate off state rather than
+a stale video tile.
+
+Android's known room-link hosts remain restricted. iOS paste parsing supports
+the canonical URL, but native universal-link launch requires app-associated
+domains and signing configuration. Existing iOS background incoming-call
+delivery still needs APNs/CallKit; this visual/call-lifecycle change does not
+implement that service. A physical Android/iPhone/tablet call across real
+networks remains a separate validation requirement.
+
+## Local validation setup
+
+- Android SDK: `D:/FreeTalk/.toolchains/android-sdk`.
+- Java 17: `D:/FreeTalk/.toolchains/jdk/jdk-17.0.20.1+1`.
+- Existing AVD: `D:/Android/avd/trlka_android_224.avd` (Android 36 x86-64).
+- Prior signed preview: `D:/DevCache/trlka-call-layout-mobile/outputs/mobile/beta234/Trlka_0.4.0-beta.234_android.apk`.
+- Native Android release uses the previous native preview signing key; the old
+  `scripts/android/build-beta.ps1` targets Tauri Android and must not be used to
+  replace `io.freetalk.mobile`.
+
+Current test results and artifact hashes are to be recorded by the platform
+owners after their exact final source/package runs. Previous reports are
+historical evidence only, not results for 235.

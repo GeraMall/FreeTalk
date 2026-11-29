@@ -77,6 +77,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -285,6 +288,7 @@ private fun NativeShell(api: FreeTalkApi, cache: MediaCache, user: SignedInUser,
     var incomingCall by remember { mutableStateOf<IncomingCall?>(null) }
     var incomingCallBusy by remember { mutableStateOf(false) }
     var pendingCallInvitees by remember { mutableStateOf<List<String>>(emptyList()) }
+    val callStart = remember(user.id) { CallStartGate() }
     var loadRunning by remember { mutableStateOf(false) }
     var chatActionRunning by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -309,6 +313,7 @@ private fun NativeShell(api: FreeTalkApi, cache: MediaCache, user: SignedInUser,
                 when (event) {
                     RoomEvent.Connected -> roomStatus = "Сигналинг подключён"
                     is RoomEvent.Created -> {
+                        callStart.finish()
                         roomId = event.roomId
                         callExpanded = true
                         roomStatus = "Комната создана"
@@ -325,8 +330,15 @@ private fun NativeShell(api: FreeTalkApi, cache: MediaCache, user: SignedInUser,
                             error = lastFailure?.message ?: "Не удалось позвонить участникам чата"
                         }
                     }
-                    is RoomEvent.Error -> roomStatus = event.message
+                    is RoomEvent.Error -> {
+                        callStart.finish()
+                        pendingCallInvitees = emptyList()
+                        roomStatus = event.message
+                        error = event.message
+                    }
                     RoomEvent.Disconnected -> {
+                        callStart.finish()
+                        pendingCallInvitees = emptyList()
                         roomId = null
                         roomStatus = ""
                         error = "Связь с комнатой потеряна. Создайте новую комнату или войдите снова."
@@ -336,7 +348,49 @@ private fun NativeShell(api: FreeTalkApi, cache: MediaCache, user: SignedInUser,
         }
     }
     androidx.compose.runtime.DisposableEffect(signaling) {
-        onDispose { signaling.dispose() }
+        onDispose { callStart.finish(); signaling.dispose() }
+    }
+    fun connectCall(targetRoom: String? = null, openCurrent: Boolean = false,
+        prepare: suspend () -> Pair<String, Boolean> = { checkNotNull(targetRoom) to false }) {
+        val active = roomId
+        if (active != null) {
+            if (active == targetRoom || openCurrent) callExpanded = true
+            else error = "Сначала завершите текущий звонок."
+            return
+        }
+        val attempt = callStart.begin(active) ?: return
+        roomStatus = "Подключаемся…"
+        error = ""
+        scope.launch {
+            try {
+                withTimeout(25_000) {
+                    val (code, create) = prepare()
+                    // The API refreshes an expired access token before the WebSocket handshake.
+                    val token = api.realtimeToken()
+                    if (!callStart.current(attempt)) return@withTimeout
+                    if (create) signaling.create(code, profile, token)
+                    else signaling.join(code, profile, token)
+                    attempt.await()
+                }
+            } catch (_: TimeoutCancellationException) {
+                if (callStart.finish(attempt)) {
+                    pendingCallInvitees = emptyList()
+                    signaling.close()
+                    roomStatus = "Не удалось подключиться"
+                    error = "Подключение заняло слишком много времени. Повторите попытку."
+                }
+            } catch (cancelled: CancellationException) {
+                if (callStart.finish(attempt)) { pendingCallInvitees = emptyList(); signaling.close() }
+                throw cancelled
+            } catch (failure: Exception) {
+                if (callStart.finish(attempt)) {
+                    pendingCallInvitees = emptyList()
+                    signaling.close()
+                    roomStatus = "Не удалось подключиться"
+                    error = failure.message ?: "Не удалось подключиться к звонку"
+                }
+            }
+        }
     }
     LaunchedEffect(user.id) { load() }
     var invitedRoom by remember(user.id) { mutableStateOf<String?>(null) }
@@ -362,7 +416,7 @@ private fun NativeShell(api: FreeTalkApi, cache: MediaCache, user: SignedInUser,
             text = { MobileText(if (roomId == null) code else "Сначала завершите текущий звонок.") },
             confirmButton = { if (roomId == null) WebTextButton(onClick = {
                 invitedRoom = null
-                api.accessToken?.let { signaling.join(code, profile, it) }
+                connectCall(code)
             }) { MobileText("Присоединиться") } },
             dismissButton = { WebTextButton(onClick = { invitedRoom = null }) { MobileText("Закрыть") } })
     }
@@ -479,23 +533,18 @@ private fun NativeShell(api: FreeTalkApi, cache: MediaCache, user: SignedInUser,
             onBack = { activeChat = null },
             onChanged = load,
             onStartCall = {
-                scope.launch {
-                    roomStatus = "Открываем звонок…"
-                    runCatching { api.activeCall(chat.id) }.onSuccess { active ->
-                        if (active != null) api.accessToken?.let { signaling.join(active.roomId, user, it) }
-                        else {
-                            val code = generateRoomCode()
-                            runCatching { api.startChatCall(chat.id, code) }
-                                .onSuccess {
-                                    pendingCallInvitees = chat.members.map { it.id }.filter { it != user.id }
-                                    api.accessToken?.let { signaling.create(code, user, it) }
-                                }
-                                .onFailure { error = it.message ?: "Не удалось начать звонок" }
-                        }
-                    }.onFailure { error = it.message ?: "Не удалось проверить звонок" }
+                connectCall(openCurrent = true) {
+                    val active = api.activeCall(chat.id)
+                    if (active != null) active.roomId to false
+                    else {
+                        val code = generateRoomCode()
+                        api.startChatCall(chat.id, code)
+                        pendingCallInvitees = chat.members.map { it.id }.filter { it != user.id }
+                        code to true
+                    }
                 }
             },
-            onJoinCall = { code -> roomStatus = "Подключаемся…"; api.accessToken?.let { signaling.join(code, user, it) } },
+            onJoinCall = { code -> connectCall(code) },
             reading = readingChatId == chat.id,
         ) }
     }
@@ -508,19 +557,17 @@ private fun NativeShell(api: FreeTalkApi, cache: MediaCache, user: SignedInUser,
                 page == 0 -> HomePage(
                     user = profile, data = data, roomId = roomId, status = roomStatus,
                     onCreateRoom = {
-                        val code = generateRoomCode(); roomStatus = "Создаём комнату…"
-                        api.accessToken?.let { signaling.create(code, user, it) }
+                        connectCall(openCurrent = true) { generateRoomCode() to true }
                     },
                     onJoinRoom = { rawCode ->
                         val code = normalizeRoomCode(rawCode)
-                        roomStatus = "Подключаемся…"
-                        api.accessToken?.let { signaling.join(code, user, it) }
+                        connectCall(code)
                     },
                 )
                 page == 1 -> ChatsPage(profile, data?.chats.orEmpty(), activeChat = { activeChat = it }, onRefresh = load, onService = { serviceOpen = true }, friends = data?.friends.orEmpty(),
                     onNewChat = { friend -> scope.launch { runCatching { api.directChat(friend) }.onSuccess { activeChat = it; load() }.onFailure { error = it.message ?: "Не удалось открыть чат" } } },
                     onCreateGroup = { title, friends -> activeChat = api.createGroup(title, friends, profile); load() },
-                    onJoinLink = { link -> api.accessToken?.let { signaling.join(normalizeRoomCode(link), profile, it) } },
+                    onJoinLink = { link -> connectCall(normalizeRoomCode(link)) },
                     serviceUnread = serviceUnread,
                     onSaved = { if (!chatActionRunning) {
                         chatActionRunning = true
@@ -551,22 +598,38 @@ private fun NativeShell(api: FreeTalkApi, cache: MediaCache, user: SignedInUser,
         }
       }
       if (roomId != null) NativeRoomScreen(profile, roomId!!, roomStatus, signaling, api, data?.chats.orEmpty(), data?.friends.orEmpty(),
-        onLeave = { signaling.close(); roomId = null; roomStatus = ""; load() },
+        onLeave = { callStart.finish(); pendingCallInvitees = emptyList(); signaling.close(); roomId = null; roomStatus = ""; load() },
         expanded = callExpanded, onMinimize = { callExpanded = false }, onQuality = { callQuality = it },
         onConversationChat = { chatId ->
-            data?.chats?.firstOrNull { it.id == chatId }?.let {
-                settingsOpen = false; serviceOpen = false; page = 1; activeChat = it
+            fun show(chat: ChatSummary) {
+                settingsOpen = false; serviceOpen = false; page = 1; activeChat = chat
+                callExpanded = false
             }
-            callExpanded = false
+            val cached = data?.chats?.firstOrNull { it.id == chatId }
+            if (cached != null) show(cached)
+            else scope.launch {
+                try {
+                    // Invitations may arrive before the chat-list snapshot has caught up.
+                    val chats = api.loadChats()
+                    val target = chats.firstOrNull { it.id == chatId }
+                        ?: throw IllegalStateException("Переписка больше недоступна")
+                    data = data?.copy(chats = chats)
+                    show(target)
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (failure: Exception) { error = failure.message ?: "Не удалось открыть чат" }
+            }
         })
     }
-    incomingCall?.let { call -> IncomingCallDialog(call, incomingCallBusy, onAccept = {
-        incomingCallBusy = true
-        scope.launch {
-            runCatching { api.respondToCall(call.invitationId, "accept") }
-                .onSuccess { acceptedRoom -> incomingCall = null; api.accessToken?.let { signaling.join(acceptedRoom, user, it) } }
-                .onFailure { error = it.message ?: "Звонок уже недоступен"; incomingCall = null }
-            incomingCallBusy = false
+    incomingCall?.let { call -> IncomingCallDialog(call, incomingCallBusy, anotherCallActive = roomId != null && roomId != call.roomId, onAccept = {
+        if (roomId == call.roomId) { incomingCall = null; callExpanded = true }
+        else connectCall(call.roomId) {
+            incomingCallBusy = true
+            try {
+                api.respondToCall(call.invitationId, "accept") to false
+            } finally {
+                incomingCall = null
+                incomingCallBusy = false
+            }
         }
     }, onDecline = {
         incomingCallBusy = true
@@ -586,7 +649,7 @@ internal fun StoreLockedPage() {
 }
 
 @Composable
-private fun IncomingCallDialog(call: IncomingCall, busy: Boolean, onAccept: () -> Unit, onDecline: () -> Unit) {
+private fun IncomingCallDialog(call: IncomingCall, busy: Boolean, anotherCallActive: Boolean = false, onAccept: () -> Unit, onDecline: () -> Unit) {
     AlertDialog(
         onDismissRequest = {},
         containerColor = Color(0xFF101E2E),
@@ -600,10 +663,11 @@ private fun IncomingCallDialog(call: IncomingCall, busy: Boolean, onAccept: () -
                 Column(Modifier.padding(start = 14.dp)) {
                     MobileText(call.inviterName, localize = false, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     MobileText("приглашает вас в разговор", color = muted, fontSize = 13.sp)
+                    if (anotherCallActive) MobileText("Сначала завершите текущий звонок.", color = muted, fontSize = 12.sp)
                 }
             }
         },
-        confirmButton = { WebButton(onClick = onAccept, enabled = !busy) { MobileText("Принять") } },
+        confirmButton = { WebButton(onClick = onAccept, enabled = !busy && !anotherCallActive) { MobileText("Принять") } },
         dismissButton = { WebOutlinedButton(onClick = onDecline, enabled = !busy) { MobileText("Отклонить") } },
     )
 }

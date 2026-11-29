@@ -13,7 +13,7 @@ internal fun roomCodeFromLink(value: String): String? = runCatching {
         (url.scheme == "freetalk" && url.host in listOf("room", "join"))
     if (!allowed) return null
     val query = url.rawQuery.orEmpty().split('&').map { it.split('=', limit = 2) }
-        .firstOrNull { it.firstOrNull() == "room" }?.getOrNull(1)?.let { URLDecoder.decode(it, "UTF-8") }
+        .firstOrNull { it.firstOrNull() in listOf("room", "join") }?.getOrNull(1)?.let { URLDecoder.decode(it, "UTF-8") }
     val code = (query ?: url.path.orEmpty().trimEnd('/').substringAfterLast('/')).uppercase()
     code.takeIf { pattern.matches(it) }
 }.getOrNull()
