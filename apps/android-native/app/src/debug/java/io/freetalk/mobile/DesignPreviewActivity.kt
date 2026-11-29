@@ -81,7 +81,11 @@ class DesignPreviewActivity : ComponentActivity() {
             "settings", "settings-profile", "settings-audio", "settings-interface", "settings-video", "settings-devices", "settings-recording", "settings-chats", "settings-about" ->
                 AccountSettingsScreen(api, cache, self, emptyList(), { screen = "home" }, { previewProfile = it }, { screen = "login" },
                     preview = true, initialTab = screen.removePrefix("settings-").takeIf { screen != "settings" })
-            "call", "video", "screen-share" -> {
+            "call", "video", "screen-share", "direct-call", "direct-video", "group-call" -> {
+                val direct = screen.startsWith("direct-")
+                val people = listOf(RoomPeer(self.id, self.displayName, null, false, true), RoomPeer(friend.id, "Макс", null, false, false)) +
+                    if (screen == "group-call") listOf(RoomPeer("third", "Алексей", null, true, false)) else emptyList()
+                val presentation = CallPresentation.resolve(people, self.id, previewCallMedia?.videos?.keys.orEmpty(), focused?.let { CallFocus(it, screen == "screen-share") }, direct)
                 val fullscreen = screen == "screen-share" && focused == friend.id
                 val openChat: () -> Unit = { minimized = true; screen = "conversation" }
                 val insets = if (fullscreen) Modifier else Modifier.safeDrawingPadding().padding(horizontal = 16.dp)
@@ -92,9 +96,10 @@ class DesignPreviewActivity : ComponentActivity() {
                         Text("Участники · 2 из 8", fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
                             modifier = Modifier.padding(vertical = 16.dp))
                     }
-                    CallParticipants(listOf(RoomPeer(self.id, self.displayName, null, false, true), RoomPeer(friend.id, "Макс", null, false, false)),
-                        self.id, previewCallMedia, previewCallMedia?.videos?.isNotEmpty() ?: (screen != "call"),
-                        focused, { focused = it }, Modifier.weight(1f), screenFullscreen = fullscreen, onFullscreenChat = openChat)
+                    CallParticipants(people,
+                        self.id, previewCallMedia, if (direct) presentation.videoMode else previewCallMedia?.videos?.isNotEmpty() ?: (screen in listOf("video", "screen-share")),
+                        if (direct) presentation.focus?.peerId else focused, { focused = it }, Modifier.weight(1f), screenFullscreen = fullscreen, onFullscreenChat = openChat,
+                        directCall = direct, automaticFocus = presentation.automatic, cameraStage = direct && presentation.focus != null)
                     if (!fullscreen) CallToolbar(mic, false, false, true, { mic = !mic }, {}, { screen = "video" }, {}, {}, {}, {}, {},
                         { minimized = false; screen = "home" })
                 }

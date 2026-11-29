@@ -10,6 +10,30 @@ class MobileDesignTest {
     @get:Rule val compose = createAndroidComposeRule<DesignPreviewActivity>()
     private fun show(name: String) { compose.activity.runOnUiThread { compose.activity.screen = name }; compose.waitForIdle() }
 
+    @Test fun directVoiceUsesACircleAndAdditionalParticipantsUseCompactRows() {
+        show("direct-call")
+        compose.onNodeWithTag("call-voice-avatar").assertIsDisplayed()
+        compose.onNodeWithText("Макс").assertIsDisplayed()
+        captureCallPreview("direct-voice")
+        show("group-call")
+        compose.onNodeWithTag("call-voice-avatar").assertDoesNotExist()
+        val first = compose.onNodeWithTag("call-participant-11111111-1111-4111-8111-111111111111").fetchSemanticsNode().boundsInRoot
+        val second = compose.onNodeWithTag("call-participant-${DesignPreviewActivity.PREVIEW_PEER_ID}").fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertEquals(first.width, second.width, .1f)
+        org.junit.Assert.assertEquals(first.height, second.height, .1f)
+        org.junit.Assert.assertTrue(second.top >= first.bottom)
+        org.junit.Assert.assertTrue(first.width > first.height * 2)
+        captureCallPreview("group-voice")
+    }
+
+    private fun captureCallPreview(name: String) {
+        val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val directory = java.io.File(instrumentation.targetContext.getExternalFilesDir(null), "calls235").apply { mkdirs() }
+        val bitmap = instrumentation.uiAutomation.takeScreenshot()
+        java.io.File(directory, "$name.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
+    }
+
     @Test fun botHeaderBackAndProfileRemainAvailableAfterKeyboard() {
         show("chats")
         compose.onNodeWithText("Уведомления и помощь").performClick()

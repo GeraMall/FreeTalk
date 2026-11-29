@@ -55,7 +55,7 @@ private class RoomVideoView(context: Context, eglContext: EglBase.Context, priva
         renderer.addRenderListener {
             if (!frameRendered) {
                 frameRendered = true
-                post { if (!closed) texture.animate().alpha(1f).setDuration(160L).start() }
+                post { if (!closed) texture.animate().alpha(1f).setDuration(if (android.animation.ValueAnimator.areAnimatorsEnabled()) 160L else 0L).start() }
             }
         }
         texture.surfaceTextureListener = object : TextureView.SurfaceTextureListener {

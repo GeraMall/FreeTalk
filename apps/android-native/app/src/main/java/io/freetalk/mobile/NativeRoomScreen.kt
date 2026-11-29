@@ -40,13 +40,6 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.UUID
 
-internal data class CallFocus(val peerId: String, val screen: Boolean = false) {
-    fun isAvailable(peers: List<RoomPeer>, selfId: String, videos: Set<String>): Boolean {
-        val peer = peers.firstOrNull { it.id == peerId } ?: return false
-        return videos.isNotEmpty() && (!screen || "${peer.videoPrefix(selfId)}:screen" in videos)
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NativeRoomScreen(user: SignedInUser, roomId: String, status: String, signaling: RoomSignaling, api: FreeTalkApi,
@@ -64,9 +57,17 @@ fun NativeRoomScreen(user: SignedInUser, roomId: String, status: String, signali
     val enteredAt = remember(roomId) { System.currentTimeMillis() }
     var pendingInvite by remember { mutableStateOf(false) }
     var focus by remember(roomId) { mutableStateOf<CallFocus?>(null) }
+    var conversationChatId by remember(roomId) { mutableStateOf<String?>(null) }
+    val conversation = chats.firstOrNull { it.id == conversationChatId }
+    val directCall = conversation?.type == "direct"
+    val waitingPeer = conversation?.takeIf { directCall }?.members?.firstOrNull { it.id != user.id }
+        ?.takeIf { member -> state.peers.none { it.id == member.id } }
+        ?.let { RoomPeer(it.id, it.displayName, it.avatarUrl, false, false) }
     val videos = media?.videos?.keys.orEmpty()
-    val hasVideo = videos.isNotEmpty()
-    val focused = focus?.takeIf { it.isAvailable(state.peers, state.selfId, videos) }
+    val presentation = CallPresentation.resolve(state.peers, state.selfId, videos, focus, directCall)
+    val hasVideo = presentation.videoMode
+    val focused = presentation.focus
+    val cameraStage = directCall && state.peers.size <= 2 && focused?.screen == false
     val screenFullscreen = focused?.screen == true
     val selectFocus: (String?) -> Unit = { id ->
         val peer = state.peers.firstOrNull { it.id == id }
@@ -79,9 +80,9 @@ fun NativeRoomScreen(user: SignedInUser, roomId: String, status: String, signali
     LaunchedEffect(media?.videos?.keys?.toSet()) {
         if (media?.videos?.keys?.any { it.endsWith(":screen") } == true) tabletVisible = false
     }
-    LaunchedEffect(focus, focused) { if (focused == null) focus = null }
+    LaunchedEffect(focus, videos, state.peers) { if (focus?.isAvailable(state.peers, state.selfId, videos) == false) focus = null }
     LaunchedEffect(media?.connections?.toMap()) { onQuality(when { media?.connections?.values?.any { it.contains("Ошибка") } == true -> "poor"; media?.connections?.values?.any { it.contains("потер", ignoreCase = true) } == true -> "weak"; media?.connections?.values?.any { it == "Подключён" } == true -> "good"; else -> "connecting" }) }
-    BackHandler(enabled = expanded) { if (focused != null) focus = null else { sheet = null; onMinimize() } }
+    BackHandler(enabled = expanded) { if (focus != null) focus = null else { sheet = null; onMinimize() } }
     val secondary = MobileDesign.muted
     val link = "https://trlka.com/join/$roomId"
     val latestLeave by rememberUpdatedState(onLeave)
@@ -140,7 +141,6 @@ fun NativeRoomScreen(user: SignedInUser, roomId: String, status: String, signali
     LaunchedEffect(state.closed) { if (state.closed) onLeave() }
     LaunchedEffect(roomId, expanded) { if (expanded) while (true) { now = System.currentTimeMillis(); delay(1000) } }
     val elapsed = ((now - state.startedAt.coerceAtLeast(1)) / 1000).coerceAtLeast(0)
-    var conversationChatId by remember(roomId) { mutableStateOf<String?>(null) }
     LaunchedEffect(roomId) {
         // A room link and an incoming invitation can also belong to an existing chat.
         conversationChatId = runCatching { api.callContext(roomId)?.chatId }.getOrNull()
@@ -162,7 +162,7 @@ fun NativeRoomScreen(user: SignedInUser, roomId: String, status: String, signali
     Scaffold(containerColor = if (screenFullscreen) Color.Black else MobileDesign.canvas,
         contentWindowInsets = if (screenFullscreen) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
         topBar = {
-        if (focused == null) CallHeader("Комната с друзьями",
+        if (focused == null || cameraStage) CallHeader(conversation?.displayTitle(user.id) ?: "Комната с друзьями",
             if (media?.connections?.values?.any { it == "Подключён" } == true) "Связь установлена" else if (state.peers.size < 2) "Ожидаем участников" else "Проверяем связь…",
             if (state.startedAt > 0) "%02d:%02d".format(elapsed / 60, elapsed % 60) else "…",
             onMinimize = { sheet = null; onMinimize() }, onChat = openChat, compact = compact)
@@ -204,9 +204,9 @@ fun NativeRoomScreen(user: SignedInUser, roomId: String, status: String, signali
         }
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)
-            .padding(horizontal = if (screenFullscreen) 0.dp else if (compact) 10.dp else 16.dp),
+            .padding(horizontal = if (screenFullscreen || cameraStage) 0.dp else if (compact) 10.dp else 16.dp),
             verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 14.dp)) {
-            if (focused == null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (focused == null && (!directCall || state.peers.size > 2)) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 MobileText("Участники · ${state.peers.size} из 8", Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 WebTextButton(onClick = { sheet = "invite" }, enabled = state.peers.size < 8) { WebIcon(WebIcons.PersonAdd, null, Modifier.size(16.dp)); MobileText("Добавить", Modifier.padding(start = 6.dp), fontSize = 12.sp) }
             }
@@ -217,7 +217,8 @@ fun NativeRoomScreen(user: SignedInUser, roomId: String, status: String, signali
                 WebOutlinedButton(onClick = { media?.retryConnection() }) { MobileText("Повторить подключение") }
             }
             CallParticipants(state.peers, state.selfId, media, hasVideo, focused?.peerId, selectFocus, Modifier.weight(1f),
-                screenFullscreen = screenFullscreen, onFullscreenChat = openChat)
+                screenFullscreen = screenFullscreen, onFullscreenChat = openChat, directCall = directCall,
+                automaticFocus = presentation.automatic, cameraStage = cameraStage, waitingPeer = waitingPeer)
         }
     }
     if (tabletVisible) androidx.compose.ui.window.Dialog(

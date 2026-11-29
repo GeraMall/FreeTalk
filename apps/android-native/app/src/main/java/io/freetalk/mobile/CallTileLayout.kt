@@ -7,23 +7,13 @@ internal data class CallTileLayout(val frames: List<CallTileFrame>, val canvasHe
     companion object {
         fun audio(width: Float, height: Float, count: Int): CallTileLayout {
             if (count == 0) return CallTileLayout(emptyList(), height)
-            val gap = 10f
-            val columns = when {
-                width >= 900f && count >= 3 -> 3
-                width >= 560f || count > 2 -> min(2, count)
-                else -> 1
-            }
-            val gridWidth = min(width, if (columns == 3) 1080f else if (columns == 2) 820f else 460f)
-            val tileWidth = ((gridWidth - gap * (columns - 1)) / columns).coerceAtLeast(1f)
-            val tileHeight = (height * .24f).coerceIn(98f, 166f)
-            val rows = ceil(count.toFloat() / columns).toInt()
-            val gridHeight = rows * tileHeight + (rows - 1) * gap
+            val gap = 8f
+            val tileWidth = min(width, 560f).coerceAtLeast(1f)
+            val tileHeight = 76f
+            val gridHeight = count * tileHeight + (count - 1) * gap
             val top = ((height - gridHeight) / 2f).coerceAtLeast(0f)
             return CallTileLayout(List(count) { index ->
-                val inRow = min(columns, count - index / columns * columns)
-                val rowWidth = tileWidth * inRow + gap * (inRow - 1)
-                CallTileFrame((width - rowWidth) / 2f + (index % columns) * (tileWidth + gap),
-                    top + (index / columns) * (tileHeight + gap), tileWidth, tileHeight)
+                CallTileFrame((width - tileWidth) / 2f, top + index * (tileHeight + gap), tileWidth, tileHeight)
             }, max(height, gridHeight))
         }
 
@@ -35,7 +25,7 @@ internal data class CallTileLayout(val frames: List<CallTileFrame>, val canvasHe
             val tileWidth = ((width * .28f).coerceIn(90f, 188f) * scale.coerceIn(.8f, 2f)).coerceIn(1f, maxWidth)
             val tileHeight = tileWidth / aspect
             val x = (width - inset - tileWidth + dx).coerceIn(inset, (width - inset - tileWidth).coerceAtLeast(inset))
-            val y = (inset + dy).coerceIn(inset, (height - inset - tileHeight).coerceAtLeast(inset))
+            val y = (height - inset - tileHeight + dy).coerceIn(inset, (height - inset - tileHeight).coerceAtLeast(inset))
             return CallTileFrame(x, y, tileWidth, tileHeight)
         }
 

@@ -53,12 +53,29 @@ class CallTileLayoutTest {
         assertEquals(305f, frames[1].y, .1f)
     }
 
-    @Test fun audioTilesUseTabletWidthAndCenterTheFinalRow() {
+    @Test fun audioParticipantsStayCompactInACenteredListOnTablet() {
         val frames = CallTileLayout.audio(1024f, 620f, 4).frames
-        assertEquals(frames[0].y, frames[2].y)
+        assertEquals(560f, frames[0].width)
+        assertEquals(76f, frames[0].height)
         assertEquals(512f, frames[3].x + frames[3].width / 2, .1f)
         assertTrue(frames[3].y > frames[2].y)
         assertTrue(frames[3].y + frames[3].height < 620f)
+    }
+
+    @Test fun previewStartsAtTheBottomAndCanReachAllFourCorners() {
+        val bottomRight = CallTileLayout.preview(390f, 600f, 1f, 0f, 0f)
+        assertEquals(380f, bottomRight.x + bottomRight.width, .1f)
+        assertEquals(590f, bottomRight.y + bottomRight.height, .1f)
+        val topLeft = CallTileLayout.preview(390f, 600f, 1f, -10000f, -10000f)
+        assertEquals(10f, topLeft.x, .1f)
+        assertEquals(10f, topLeft.y, .1f)
+    }
+
+    @Test fun cameraOffReturnsToCompactAudioRows() {
+        val video = CallTileLayout.calculate(390f, 600f, 2)
+        val audio = CallTileLayout.audio(390f, 600f, 2)
+        assertTrue(video.frames.first().height > audio.frames.first().height * 2)
+        assertEquals(76f, audio.frames.first().height)
     }
 
     @Test fun zoomedPreviewStaysInBoundsAfterRotatingToLandscape() {

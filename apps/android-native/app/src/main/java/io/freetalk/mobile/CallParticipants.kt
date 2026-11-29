@@ -4,9 +4,10 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -15,6 +16,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -25,40 +27,45 @@ import androidx.compose.ui.zIndex
 @Composable
 internal fun CallParticipants(peers: List<RoomPeer>, selfId: String, media: NativeCallMedia?, videoMode: Boolean,
     focused: String?, onFocus: (String?) -> Unit, modifier: Modifier = Modifier,
-    screenFullscreen: Boolean = false, onFullscreenChat: (() -> Unit)? = null) {
+    screenFullscreen: Boolean = false, onFullscreenChat: (() -> Unit)? = null,
+    directCall: Boolean = false, automaticFocus: Boolean = false, cameraStage: Boolean = false, waitingPeer: RoomPeer? = null) {
     val selected = peers.firstOrNull { videoMode && it.id == focused }
     val others = peers.filter { it.id != selected?.id }
     val mini = if (selected == null || screenFullscreen) null else
         others.firstOrNull { it.id == selfId && media?.camera == true }
             ?: others.firstOrNull { peer -> media?.videos?.keys?.any { it.startsWith("${peer.videoPrefix(selfId)}:") } == true }
-    var zoom by remember(selected?.id, mini?.id) { mutableFloatStateOf(1f) }
-    var dx by remember(selected?.id, mini?.id) { mutableFloatStateOf(0f) }
-    var dy by remember(selected?.id, mini?.id) { mutableFloatStateOf(0f) }
-    val container = if (screenFullscreen) Modifier.clipToBounds().background(Color.Black)
+    var dx by remember(selfId) { mutableFloatStateOf(0f) }
+    var dy by remember(selfId) { mutableFloatStateOf(0f) }
+    var dragging by remember { mutableStateOf(false) }
+    val hero = if (directCall && peers.size <= 2 && !videoMode) waitingPeer ?: peers.firstOrNull { it.id != selfId } ?: peers.firstOrNull() else null
+    val displayedPeers = if (hero == waitingPeer && waitingPeer != null && peers.none { it.id == waitingPeer.id }) peers + waitingPeer else peers
+    val container = if (screenFullscreen || cameraStage) Modifier.clipToBounds().background(Color.Black)
         else Modifier.clip(RoundedCornerShape(18.dp))
     BoxWithConstraints(modifier.fillMaxSize().then(container)) {
         val width = maxWidth.value.coerceAtLeast(1f)
         val height = maxHeight.value.coerceAtLeast(1f)
-        val grid = remember(width, height, peers.size, videoMode) {
-            if (videoMode) CallTileLayout.calculate(width, height, peers.size) else CallTileLayout.audio(width, height, peers.size)
+        val grid = remember(width, height, displayedPeers.size, videoMode) {
+            if (videoMode) CallTileLayout.calculate(width, height, displayedPeers.size) else CallTileLayout.audio(width, height, displayedPeers.size)
         }
         val scroll = rememberScrollState()
-        val canvas = if (selected == null) grid.canvasHeight else height
+        val canvas = if (selected == null && hero == null) grid.canvasHeight else height
         val canvasHeight by animateDpAsState(canvas.dp, tween(220), label = "call grid height")
         LaunchedEffect(selected?.id) { if (selected != null && scroll.value != 0) scroll.scrollTo(0) }
-        Box(Modifier.fillMaxSize().verticalScroll(scroll, enabled = selected == null && grid.canvasHeight > height + 1f)) {
+        Box(Modifier.fillMaxSize().verticalScroll(scroll, enabled = selected == null && hero == null && grid.canvasHeight > height + 1f)) {
             Box(Modifier.fillMaxWidth().height(canvasHeight)) {
-                peers.forEachIndexed { index, peer -> key(peer.id) {
+                displayedPeers.forEachIndexed { index, peer -> key(peer.id) {
                     val primary = selected?.id == peer.id
                     val preview = mini?.id == peer.id
-                    val shown = selected == null || primary || preview
+                    val isHero = hero?.id == peer.id
+                    val shown = if (hero != null) isHero else selected == null || primary || preview
                     val frame = when {
+                        isHero -> CallTileFrame(0f, 0f, width, height)
                         primary -> CallTileFrame(0f, 0f, width, height)
-                        preview -> CallTileLayout.preview(width, height, zoom, dx, dy)
+                        preview -> CallTileLayout.preview(width, height, 1f, dx, dy)
                         else -> grid.frames[index]
                     }
-                    val x by animateDpAsState(frame.x.dp, tween(220), label = "tile x")
-                    val y by animateDpAsState(frame.y.dp, tween(220), label = "tile y")
+                    val x by animateDpAsState(frame.x.dp, tween(if (dragging && preview) 0 else 220), label = "tile x")
+                    val y by animateDpAsState(frame.y.dp, tween(if (dragging && preview) 0 else 220), label = "tile y")
                     val w by animateDpAsState(frame.width.dp, tween(220), label = "tile width")
                     val h by animateDpAsState(frame.height.dp, tween(220), label = "tile height")
                     val opacity by animateFloatAsState(if (shown) 1f else 0f, tween(180), label = "tile opacity")
@@ -67,23 +74,26 @@ internal fun CallParticipants(peers: List<RoomPeer>, selfId: String, media: Nati
                     val interaction = when {
                         !shown -> Modifier.clearAndSetSemantics {}
                         preview -> Modifier.pointerInput(width, height, peer.id) {
-                            detectTransformGestures { _, pan, scale, _ ->
-                                zoom = (zoom * scale).coerceIn(.8f, 2f)
-                                val next = CallTileLayout.preview(width, height, zoom, dx + pan.x / density, dy + pan.y / density)
-                                val origin = CallTileLayout.preview(width, height, zoom, 0f, 0f)
+                            detectDragGestures(onDragStart = { dragging = true }, onDragEnd = { dragging = false }, onDragCancel = { dragging = false }) { change, pan ->
+                                change.consume()
+                                val current = CallTileLayout.preview(width, height, 1f, dx, dy)
+                                val origin = CallTileLayout.preview(width, height, 1f, 0f, 0f)
+                                val next = CallTileLayout.preview(width, height, 1f,
+                                    current.x - origin.x + pan.x / density, current.y - origin.y + pan.y / density)
                                 dx = next.x - origin.x
                                 dy = next.y - origin.y
                             }
                         }.clickable(onClickLabel = "Поменять видео местами") { onFocus(peer.id) }
-                        videoMode && selected == null -> Modifier.clickable(onClickLabel = "Раскрыть ${peer.name}") { onFocus(peer.id) }
+                        videoMode && selected == null && (media == null || media.videos.keys.any { it.startsWith("${peer.videoPrefix(selfId)}:") }) -> Modifier.clickable(onClickLabel = "Раскрыть ${peer.name}") { onFocus(peer.id) }
                         else -> Modifier
                     }
                     ParticipantTile(peer, selfId, media, position.then(interaction), videoMode, preview, shown, w.value,
-                        edgeToEdge = screenFullscreen && primary)
+                        edgeToEdge = (screenFullscreen || cameraStage) && primary, hero = isHero, height = h.value,
+                        waiting = peer.id == waitingPeer?.id)
                 } }
             }
         }
-        if (selected != null) {
+        if (selected != null && !cameraStage && !automaticFocus) {
             val insets = if (screenFullscreen) Modifier.windowInsetsPadding(
                 WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)) else Modifier
             val control = Modifier.size(48.dp)
@@ -107,27 +117,38 @@ internal fun RoomPeer.videoPrefix(selfId: String) = if (id == selfId) "self" els
 
 @Composable
 private fun ParticipantTile(peer: RoomPeer, selfId: String, media: NativeCallMedia?, modifier: Modifier,
-    videoMode: Boolean, compact: Boolean, visible: Boolean, width: Float, edgeToEdge: Boolean) {
+    videoMode: Boolean, compact: Boolean, visible: Boolean, width: Float, edgeToEdge: Boolean, hero: Boolean, height: Float, waiting: Boolean) {
     val self = peer.id == selfId
     val prefix = peer.videoPrefix(selfId)
     val screen = media?.videos?.get("$prefix:screen")
     val track = screen ?: media?.videos?.get("$prefix:camera")
     val label = peer.name + if (self) " · вы" else ""
     val shape = RoundedCornerShape(18.dp)
-    val decoration = if (edgeToEdge) Modifier.clipToBounds().background(Color.Black)
+    val decoration = if (hero) Modifier else if (edgeToEdge) Modifier.clipToBounds().background(Color.Black)
         else Modifier.clip(shape).background(MobileDesign.incoming).border(1.dp, MobileDesign.stroke, shape)
-    Box(modifier.then(decoration), contentAlignment = Alignment.Center) {
-        if (videoMode) {
+    Box(modifier.then(decoration).testTag(if (compact) "call-pip" else if (hero) "call-voice-avatar" else "call-participant-${peer.id}"), contentAlignment = Alignment.Center) {
+        if (hero) {
+            val speaking = media?.speaking?.contains(peer.id) == true
+            val avatarSize = (height * .38f).coerceIn(56f, 132f).dp
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(if (height < 240) 8.dp else 18.dp)) {
+                Box(Modifier.border(2.dp, if (speaking) MobileDesign.green else MobileDesign.stroke.copy(alpha = .5f), CircleShape)
+                    .padding(5.dp)) { MobileAvatar(peer.name, peer.avatar, avatarSize) }
+                MobileText(label, fontSize = if (height < 240) 18.sp else 25.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 20.dp))
+                MobileText(if (waiting) "Вызываем…" else if (peer.muted) "Микрофон выключен" else if (speaking) "Говорит" else if (self) "Ожидаем собеседника" else media?.connections?.get(peer.id) ?: "Подключение…",
+                    color = MobileDesign.muted, fontSize = 13.sp)
+            }
+        } else if (videoMode && track == null) {
             Column(Modifier.padding(horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 MobileAvatar(peer.name, peer.avatar, if (width < 140 || compact) 32.dp else 56.dp)
                 MobileText(label, fontSize = if (compact) 10.sp else 13.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-        } else {
+        } else if (!videoMode) {
             Row(Modifier.fillMaxSize().padding(12.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                MobileAvatar(peer.name, peer.avatar, if (width < 180) 36.dp else 54.dp)
+                MobileAvatar(peer.name, peer.avatar, 44.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     MobileText(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     MobileText(if (self) "Вы в звонке" else media?.connections?.get(peer.id) ?: "Подключение…",

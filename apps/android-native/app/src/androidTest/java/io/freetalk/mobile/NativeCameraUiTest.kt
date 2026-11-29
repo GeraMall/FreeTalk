@@ -14,7 +14,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.geometry.Offset
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -76,7 +80,7 @@ class NativeCameraUiTest {
                 compose.waitUntil(5_000) { compose.runOnIdle { findTexture(activity.window.decorView)?.alpha == 1f } }
                 val renderer = compose.runOnIdle { findTexture(activity.window.decorView) }
                 if (cycle == 0) {
-                    compose.onNodeWithText("Макс").performClick()
+                    compose.onNodeWithText("Alex · вы").performClick()
                     assertSame("Focus transition replaced a live renderer", renderer,
                         compose.runOnIdle { findTexture(activity.window.decorView) })
                     inOtherOrientation(activity) {
@@ -87,6 +91,7 @@ class NativeCameraUiTest {
                     compose.onNodeWithContentDescription("Вернуться к участникам").performClick()
                     assertSame("Returning to the grid replaced a live renderer", renderer,
                         compose.runOnIdle { findTexture(activity.window.decorView) })
+                    verifyDirectCamera(activity, media, local)
                 } else verifyScreenFocus(activity, media, local)
                 compose.runOnIdle { media.stopCapture("camera") }
                 compose.waitUntil(5_000) { compose.runOnIdle { findTexture(activity.window.decorView) == null } }
@@ -101,6 +106,56 @@ class NativeCameraUiTest {
                 activity.stopService(Intent(activity, CallService::class.java))
             }
         }
+    }
+
+    private fun verifyDirectCamera(activity: DesignPreviewActivity, media: NativeCallMedia, track: VideoTrack) {
+        @Suppress("UNCHECKED_CAST")
+        val tracks = NativeCallMedia::class.java.getDeclaredField("videos\$delegate").apply { isAccessible = true }
+            .get(media) as MutableState<Map<String, VideoTrack>>
+        val previous = compose.runOnIdle { tracks.value }
+        try {
+            compose.runOnIdle {
+                tracks.value = previous + ("${DesignPreviewActivity.PREVIEW_PEER_ID}:camera" to track)
+                activity.screen = "direct-video"
+            }
+            compose.onNodeWithTag("call-pip").assertIsDisplayed()
+            val pip = compose.onNodeWithTag("call-pip")
+            val before = pip.fetchSemanticsNode().boundsInRoot
+            val main = compose.onNodeWithTag("call-participant-${DesignPreviewActivity.PREVIEW_PEER_ID}").fetchSemanticsNode().boundsInRoot
+            assertTrue("Remote video must fill the call area", main.width > before.width * 2 && main.height > before.height * 2)
+            assertTrue("Self preview must start at the bottom", before.bottom > main.bottom - 40)
+            captureCallPreview("direct-camera")
+            pip.performTouchInput { swipe(center, center + Offset(-60f, -80f), 350) }
+            compose.waitForIdle()
+            val after = pip.fetchSemanticsNode().boundsInRoot
+            assertTrue("Self preview must move with the drag", after.top < before.top - 20)
+            pip.performClick()
+            compose.waitForIdle()
+            val ownMain = compose.onNodeWithTag("call-participant-11111111-1111-4111-8111-111111111111").fetchSemanticsNode().boundsInRoot
+            assertTrue("Tapping self preview expands it", ownMain.width > before.width * 2)
+            captureCallPreview("direct-camera-swapped")
+            inOtherOrientation(activity) {
+                compose.onNodeWithTag("call-pip").assertIsDisplayed()
+                compose.runOnIdle { assertTrue(media.camera) }
+                captureCallPreview("direct-camera-rotated")
+            }
+            compose.runOnIdle { tracks.value = emptyMap() }
+            compose.onNodeWithTag("call-voice-avatar").assertIsDisplayed()
+            compose.onNodeWithTag("call-pip").assertDoesNotExist()
+            captureCallPreview("camera-off")
+            compose.runOnIdle { tracks.value = previous }
+            compose.onNodeWithTag("call-participant-11111111-1111-4111-8111-111111111111").assertIsDisplayed()
+        } finally {
+            compose.runOnIdle { tracks.value = previous; activity.screen = "video" }
+        }
+    }
+
+    private fun captureCallPreview(name: String) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val directory = java.io.File(instrumentation.targetContext.getExternalFilesDir(null), "calls235").apply { mkdirs() }
+        val bitmap = instrumentation.uiAutomation.takeScreenshot()
+        java.io.File(directory, "$name.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
     }
 
     private fun verifyScreenFocus(activity: DesignPreviewActivity, media: NativeCallMedia, track: VideoTrack) {
