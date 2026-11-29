@@ -63,6 +63,7 @@ struct DirectCallVideo: View {
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: primaryID)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: secondaryID)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("call.direct-video")
     }
 }

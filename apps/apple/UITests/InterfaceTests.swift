@@ -1,6 +1,11 @@
 import XCTest
 
 final class InterfaceTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        continueAfterFailure = false
+    }
+
     @MainActor
     func testDirectVoiceUsesAvatarAndSwitchesToListWhenAnotherPersonJoins() async {
         let app = launch("call-direct")
