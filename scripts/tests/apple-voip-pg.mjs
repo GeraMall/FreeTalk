@@ -177,7 +177,8 @@ try {
   const path = `/v1/call-invitations/${inviteID}`;
   // Execute the actual delivery/claim SQL with a local transport boundary. No APNs
   // credential or external network is used, and a second event cannot ring twice.
-  const { deliverAppleIncomingCall } = await import('../../apps/api/dist/apple-voip.js');
+  const { deliverAppleIncomingCall, pruneAppleVoipState } =
+    await import('../../apps/api/dist/apple-voip.js');
   deliveryDB = (await import('../../apps/api/dist/db.js')).db;
   let delivered = 0;
   const transport = {
@@ -244,6 +245,27 @@ try {
     'Revoking a session did not remove its push registration',
   );
   checks.push('Revoked account sessions cannot register devices or inspect calls');
+  const expiredDevice = await session(recipient.userID);
+  await http('PUT', endpoint, expiredDevice, { token: 'dd'.repeat(32), environment: 'sandbox' });
+  const staleDevice = await device(expiredDevice.id);
+  await pool.query("UPDATE call_invitations SET expires_at=now()-interval '1 second' WHERE id=$1", [
+    inviteID,
+  ]);
+  await pool.query(
+    `INSERT INTO apple_voip_deliveries(invitation_id,device_id,generation,created_at)
+     VALUES($1,$2,$3,now()-interval '2 days')`,
+    [inviteID, staleDevice.id, staleDevice.generation],
+  );
+  await pool.query("UPDATE sessions SET refresh_expires_at=now()-interval '1 second' WHERE id=$1", [
+    expiredDevice.id,
+  ]);
+  await pruneAppleVoipState();
+  assert.equal(await device(expiredDevice.id), undefined);
+  assert.equal(
+    (await pool.query('SELECT count(*)::int n FROM apple_voip_deliveries')).rows[0].n,
+    0,
+  );
+  checks.push('Expired registrations and old expired delivery claims are pruned by real SQL');
   writeFileSync(
     new URL('report.json', output),
     JSON.stringify({ ok: true, database: 'isolated PostgreSQL16', checks }, null, 2),
