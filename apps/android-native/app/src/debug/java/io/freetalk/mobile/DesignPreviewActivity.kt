@@ -91,20 +91,21 @@ class DesignPreviewActivity : ComponentActivity() {
                 }
                 val fullscreen = screen == "screen-share" && focused == friend.id
                 val openChat: () -> Unit = { minimized = true; screen = "conversation" }
-                val insets = if (fullscreen) Modifier else Modifier.safeDrawingPadding().padding(horizontal = if (direct && presentation.focus != null) 0.dp else 16.dp)
+                val insets = if (fullscreen) Modifier else Modifier.safeDrawingPadding()
                 Column(Modifier.fillMaxSize().then(insets)) {
                     if (!fullscreen) {
                         CallHeader(if (direct) "Макс" else "Комната с друзьями", "Проверяем связь…", "01:05",
                             onMinimize = { minimized = true; screen = "home" }, onChat = openChat)
                         if (!direct) Text("Участники · ${people.size} из 8", fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                            modifier = Modifier.padding(vertical = 16.dp))
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp))
                     }
                     CallParticipants(people,
                         self.id, previewCallMedia, if (direct) presentation.videoMode else previewCallMedia?.videos?.isNotEmpty() ?: (screen in listOf("video", "screen-share")),
-                        if (direct) presentation.focus?.peerId else focused, { focused = it }, Modifier.weight(1f), screenFullscreen = fullscreen, onFullscreenChat = openChat,
+                        if (direct) presentation.focus?.peerId else focused, { focused = it }, Modifier.weight(1f)
+                            .padding(horizontal = if (fullscreen || direct && presentation.focus != null) 0.dp else 16.dp), screenFullscreen = fullscreen, onFullscreenChat = openChat,
                         directCall = direct, automaticFocus = presentation.automatic, cameraStage = direct && presentation.focus != null)
                     if (!fullscreen) CallToolbar(mic, false, false, true, { mic = !mic }, {}, { screen = if (direct) "direct-video" else "video" }, {}, {}, {}, {}, {},
-                        { minimized = false; screen = "home" })
+                        { minimized = false; screen = "home" }, onActivity = { screen = "tablet" })
                 }
             }
             else -> {

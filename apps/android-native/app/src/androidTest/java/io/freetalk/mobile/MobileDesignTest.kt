@@ -5,10 +5,44 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.graphics.toPixelMap
 import org.junit.Rule
 import org.junit.Test
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 
 class MobileDesignTest {
     @get:Rule val compose = createAndroidComposeRule<DesignPreviewActivity>()
     private fun show(name: String) { compose.activity.runOnUiThread { compose.activity.screen = name }; compose.waitForIdle() }
+
+    @Test fun composerMediaMenuKeepsGifStickersAndTypingAvailableWithKeyboard() {
+        val text = mutableStateOf("")
+        var gifs = 0
+        var stickers = 0
+        compose.runOnIdle {
+            compose.activity.setContent {
+                MaterialTheme(colorScheme = colors, typography = freeTalkTypography) {
+                    Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.BottomCenter) {
+                        MobileComposer(text.value, { text.value = it }, false, onAttach = {},
+                            onGif = { gifs++ }, onSticker = { stickers++ }, onSend = {})
+                    }
+                }
+            }
+        }
+        compose.onNode(hasSetTextAction()).performClick().performTextInput("Пишу во время звонка")
+        compose.onNodeWithContentDescription("GIF и стикеры").assertIsDisplayed().performClick()
+        compose.onNodeWithText("GIF").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("GIF и стикеры").performClick()
+        compose.onNodeWithText("Стикеры").assertIsDisplayed().performClick()
+        org.junit.Assert.assertEquals(1, gifs)
+        org.junit.Assert.assertEquals(1, stickers)
+        org.junit.Assert.assertEquals("Пишу во время звонка", text.value)
+        compose.onNodeWithContentDescription("Отправить").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Эмодзи").assertIsDisplayed()
+        captureCallPreview("composer-keyboard")
+        androidx.test.espresso.Espresso.closeSoftKeyboard()
+    }
 
     @Test fun directVoiceUsesACircleAndAdditionalParticipantsUseCompactRows() {
         show("direct-call")
@@ -25,6 +59,7 @@ class MobileDesignTest {
         org.junit.Assert.assertTrue(first.width > first.height * 2)
         compose.onNodeWithContentDescription("Микрофон").assertIsDisplayed()
         compose.onNodeWithContentDescription("Камера").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Игры").assertIsDisplayed()
         compose.onNodeWithText("Выйти").assertIsDisplayed()
         captureCallPreview("group-voice")
     }

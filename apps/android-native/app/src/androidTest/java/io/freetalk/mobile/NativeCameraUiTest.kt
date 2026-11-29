@@ -125,6 +125,13 @@ class NativeCameraUiTest {
             assertTrue("Remote video must fill the call area", main.width > before.width * 2 && main.height > before.height * 2)
             assertTrue("Self preview must start at the bottom", before.bottom > main.bottom - 40)
             captureCallPreview("direct-camera")
+            val previousTheme = MobilePreferences.theme
+            try {
+                compose.runOnIdle { MobilePreferences.theme = "light" }
+                compose.onNodeWithContentDescription("Микрофон").assertIsDisplayed()
+                compose.onNodeWithText("Чат").assertIsDisplayed()
+                captureCallPreview("direct-camera-light")
+            } finally { compose.runOnIdle { MobilePreferences.theme = previousTheme } }
             pip.performTouchInput { swipe(center, center + Offset(-60f, -80f), 350) }
             compose.waitForIdle()
             val after = pip.fetchSemanticsNode().boundsInRoot

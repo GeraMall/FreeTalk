@@ -105,6 +105,7 @@ internal fun MobileComposer(text: String, onText: (String) -> Unit, sending: Boo
     placeholder: String = "Сообщение", onAttach: (() -> Unit)? = null, onGif: (() -> Unit)? = null,
     onSticker: (() -> Unit)? = null, onSend: () -> Unit) {
     var emojiOpen by remember { mutableStateOf(false) }
+    var mediaOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().background(MobileDesign.canvas)) {
         if (emojiOpen) {
             Column(Modifier.fillMaxWidth().padding(10.dp).border(1.dp, MobileDesign.stroke, RoundedCornerShape(12.dp)).padding(8.dp)) {
@@ -118,8 +119,8 @@ internal fun MobileComposer(text: String, onText: (String) -> Unit, sending: Boo
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             if (onAttach != null) WebIconButton(onClick = onAttach, enabled = enabled && !sending,
-                modifier = Modifier.size(38.dp, 44.dp).border(1.dp, MobileDesign.stroke, RoundedCornerShape(12.dp))) {
-                WebIcon(WebIcons.ImagePlus, "Добавить файл или фотографию", Modifier.size(18.dp))
+                modifier = Modifier.size(44.dp).clip(CircleShape).background(MobileDesign.text.copy(alpha = .06f))) {
+                WebIcon(WebIcons.ImagePlus, "Добавить файл или фотографию", Modifier.size(20.dp))
             }
             Row(Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp))
                 .background(MobileDesign.input).border(1.dp, MobileDesign.stroke, RoundedCornerShape(12.dp)), verticalAlignment = Alignment.CenterVertically) {
@@ -127,15 +128,24 @@ internal fun MobileComposer(text: String, onText: (String) -> Unit, sending: Boo
                     textStyle = LocalTextStyle.current.copy(color = MobileDesign.text, fontSize = 16.sp, lineHeight = 22.sp),
                     maxLines = 4, cursorBrush = SolidColorBrush(), enabled = !sending,
                     decorationBox = { inner -> Box { if (text.isEmpty()) MobileText(placeholder, color = MobileDesign.muted, fontSize = 16.sp, lineHeight = 22.sp); inner() } })
-                if (onGif != null) WebTextButton(onClick = onGif, enabled = enabled && !sending,
-                    modifier = Modifier.width(26.dp), contentPadding = PaddingValues(0.dp)) { MobileText("GIF", color = MobileDesign.muted, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
-                if (onSticker != null) WebIconButton(onClick = onSticker, enabled = enabled && !sending, modifier = Modifier.size(26.dp, 32.dp)) { WebIcon(WebIcons.Sticker, "Стикеры", Modifier.size(17.dp)) }
-                WebIconButton(onClick = { emojiOpen = !emojiOpen }, enabled = enabled && !sending, modifier = Modifier.size(26.dp, 32.dp).padding(end = 2.dp)) { WebIcon(WebIcons.Smile, "Эмодзи", Modifier.size(17.dp)) }
+                if (onGif != null || onSticker != null) Box {
+                    WebIconButton(onClick = { mediaOpen = true; emojiOpen = false }, enabled = enabled && !sending,
+                        modifier = Modifier.size(44.dp)) { WebIcon(WebIcons.Sticker, "GIF и стикеры", Modifier.size(20.dp)) }
+                    DropdownMenu(expanded = mediaOpen, onDismissRequest = { mediaOpen = false }) {
+                        if (onGif != null) DropdownMenuItem(text = { MobileText("GIF") },
+                            onClick = { mediaOpen = false; onGif() })
+                        if (onSticker != null) DropdownMenuItem(text = { MobileText("Стикеры") },
+                            leadingIcon = { WebIcon(WebIcons.Sticker, null, Modifier.size(20.dp)) },
+                            onClick = { mediaOpen = false; onSticker() })
+                    }
+                }
+                WebIconButton(onClick = { emojiOpen = !emojiOpen; mediaOpen = false }, enabled = enabled && !sending,
+                    modifier = Modifier.size(44.dp)) { WebIcon(WebIcons.Smile, "Эмодзи", Modifier.size(20.dp)) }
             }
             WebIconButton(onClick = onSend, enabled = enabled && !sending && text.isNotBlank(),
-                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(MobileDesign.gradient)) {
+                modifier = Modifier.size(44.dp).clip(CircleShape).background(MobileDesign.accent)) {
                 if (sending) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MobileDesign.input)
-                else WebIcon(WebIcons.Send, "Отправить", Modifier.size(19.dp), tint = Color(0xFF01050D))
+                else WebIcon(WebIcons.Send, "Отправить", Modifier.size(20.dp), tint = if (MobilePreferences.theme == "light") Color.White else Color(0xFF01050D))
             }
         }
     }

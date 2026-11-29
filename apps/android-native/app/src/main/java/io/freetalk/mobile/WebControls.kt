@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -49,8 +50,8 @@ internal fun DarkAuthControls(content: @Composable () -> Unit) {
 private fun webPalette(): WebPalette = LocalWebPalette.current ?: WebPalette(MobileDesign.text, MobileDesign.muted,
     MobileDesign.header, MobileDesign.input, MobileDesign.stroke, MobileDesign.accent)
 
-// Web dimensions are CSS px; Compose dp keeps the same geometry at device density.
-private val buttonShape = RoundedCornerShape(10.dp)
+// Keep the shared palette while using native touch geometry and quiet surfaces.
+private val buttonShape = RoundedCornerShape(14.dp)
 
 @Composable
 internal fun WebButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
@@ -58,11 +59,11 @@ internal fun WebButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabl
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
     content: @Composable RowScope.() -> Unit) {
     val palette = webPalette()
-    val ink = if (enabled) colors?.contentColor ?: Color(0xFF01050D) else colors?.disabledContentColor ?: palette.muted
-    val fill = if (enabled) colors?.containerColor ?: Color.Transparent else colors?.disabledContainerColor ?: palette.stroke
-    Surface(onClick, modifier.defaultMinSize(minWidth = 64.dp, minHeight = 40.dp)
-        .semantics { role = Role.Button }
-        .then(if (colors == null && enabled) Modifier.background(MobileDesign.gradient, shape) else Modifier),
+    val primaryInk = if (palette.accent.luminance() < .35f) Color.White else Color(0xFF01050D)
+    val ink = if (enabled) colors?.contentColor ?: primaryInk else colors?.disabledContentColor ?: palette.muted
+    val fill = if (enabled) colors?.containerColor ?: palette.accent else colors?.disabledContainerColor ?: palette.stroke
+    Surface(onClick, modifier.defaultMinSize(minWidth = 64.dp, minHeight = 48.dp)
+        .semantics { role = Role.Button },
         enabled = enabled, shape = shape, color = fill, contentColor = ink,
         border = border ?: BorderStroke(1.dp, palette.accent.copy(alpha = .35f))) {
         ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)) {
@@ -90,7 +91,7 @@ internal fun WebTextButton(onClick: () -> Unit, modifier: Modifier = Modifier, e
     contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
     content: @Composable RowScope.() -> Unit) {
     val palette = webPalette()
-    Surface(onClick, modifier.defaultMinSize(minHeight = 32.dp).semantics { role = Role.Button },
+    Surface(onClick, modifier.defaultMinSize(minHeight = 48.dp).semantics { role = Role.Button },
         enabled = enabled, shape = shape, color = Color.Transparent,
         contentColor = if (enabled) colors?.contentColor ?: palette.accent else palette.muted.copy(alpha = .5f)) {
         ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold)) {
@@ -103,8 +104,8 @@ internal fun WebTextButton(onClick: () -> Unit, modifier: Modifier = Modifier, e
 internal fun WebIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
     colors: IconButtonColors? = null, content: @Composable () -> Unit) {
     val palette = webPalette()
-    Surface(onClick, modifier.size(40.dp).semantics { role = Role.Button }, enabled = enabled,
-        shape = RoundedCornerShape(9.dp), color = colors?.containerColor ?: Color.Transparent,
+    Surface(onClick, modifier.size(48.dp).semantics { role = Role.Button }, enabled = enabled,
+        shape = CircleShape, color = colors?.containerColor ?: Color.Transparent,
         contentColor = if (enabled) colors?.contentColor ?: palette.muted else palette.muted.copy(alpha = .4f)) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center, content = { content() })
     }

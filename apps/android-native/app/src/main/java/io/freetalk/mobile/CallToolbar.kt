@@ -29,9 +29,14 @@ internal fun CallHeader(title: String, status: String, time: String, onMinimize:
             MobileText(status, color = MobileDesign.muted, fontSize = 10.sp, maxLines = 1)
         }
         if (time.isNotBlank()) MobileText(time, color = MobileDesign.muted, fontSize = 10.sp)
-        WebOutlinedButton(onClick = onChat, modifier = Modifier.padding(start = 8.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp)) {
-            WebIcon(WebIcons.ChatBubbleOutline, null, Modifier.size(17.dp))
-            MobileText("Чат", Modifier.padding(start = 6.dp), fontSize = 13.sp)
+        Box(Modifier.padding(start = 8.dp).height(48.dp).clip(RoundedCornerShape(24.dp))
+            .clickable(role = Role.Button, onClickLabel = "Чат", onClick = onChat), contentAlignment = Alignment.Center) {
+            Row(Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(MobileDesign.text.copy(alpha = .07f))
+                .padding(horizontal = 11.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                WebIcon(WebIcons.ChatBubbleOutline, null, Modifier.size(20.dp), tint = MobileDesign.text)
+                MobileText("Чат", fontSize = 12.sp, color = MobileDesign.text)
+            }
         }
     }
 }
