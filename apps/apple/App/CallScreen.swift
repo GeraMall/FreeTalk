@@ -130,7 +130,7 @@ struct CallScreen: View {
                     if let presenter { Text(presenter.name).font(.caption).foregroundStyle(.white.opacity(0.75)).lineLimit(1) }
                 }
                 Spacer(minLength: 4)
-                chatButton(call)
+                chatButton(call, onVideo: true)
             }
             .padding(.trailing, 6)
             .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 14))
@@ -200,25 +200,24 @@ struct CallScreen: View {
 
     private func callHeader(_ call: CallController, compact: Bool = false) -> some View {
         VStack(spacing: 16) {
-            HStack(spacing: 14) {
+            HStack(spacing: compact ? 8 : 14) {
                 Button { call.presented = false } label: {
                     Image(systemName: "chevron.left").font(.system(size: 20, weight: .medium)).frame(width: 44, height: 44)
-                        .background(compact ? Color.white.opacity(0.12) : Brand.surface.opacity(0.7), in: RoundedRectangle(cornerRadius: 14))
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(compact ? .white.opacity(0.2) : Brand.stroke, lineWidth: 1))
                 }
-                .buttonStyle(CompactControlStyle()).accessibilityLabel("Свернуть звонок").accessibilityIdentifier("call.minimize")
+                .buttonStyle(HeaderActionStyle(onVideo: compact)).accessibilityLabel("Свернуть звонок").accessibilityIdentifier("call.minimize")
                 VStack(alignment: .leading, spacing: 5) {
                     Text(call.title).font(.headline).lineLimit(1)
                     HStack(spacing: 5) {
                         Circle().fill(call.qualityColor).frame(width: 6, height: 6)
-                        Text(call.qualityText).font(.caption).foregroundStyle(compact ? .white.opacity(0.75) : Brand.muted)
+                        Text(call.qualityText).font(.caption).foregroundStyle(compact ? .white.opacity(0.75) : Brand.muted).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 4)
                 Text(call.startedAt, style: .timer).font(.caption.monospacedDigit()).foregroundStyle(compact ? .white.opacity(0.75) : Brand.muted)
-                if compact { chatButton(call) }
+                if compact { chatButton(call, onVideo: true) }
                 if compact {
-                    Button { invite = true } label: { Image(systemName: "person.badge.plus").frame(width: 32, height: 36) }
+                    Button { invite = true } label: { Image(systemName: "person.badge.plus") }
+                        .buttonStyle(HeaderActionStyle(onVideo: true))
                         .accessibilityLabel("Пригласить в звонок").disabled(call.participants.count >= 8 || call.roomID.isEmpty)
                 }
             }
@@ -234,11 +233,15 @@ struct CallScreen: View {
         }
     }
 
-    private func chatButton(_ call: CallController) -> some View {
+    private func chatButton(_ call: CallController, onVideo: Bool = false) -> some View {
         Button { showChat = true } label: {
-            Image(systemName: "bubble.left.and.bubble.right").frame(minWidth: 36, minHeight: 32)
+            Label("Чат", systemImage: "bubble.left")
+                .font(.system(size: 13, weight: .semibold)).fixedSize()
+                .padding(.horizontal, 12).frame(minHeight: 44)
+                .background(onVideo ? Color.white.opacity(0.12) : Brand.incoming, in: Capsule())
+                .contentShape(Capsule())
         }
-        .buttonStyle(.bordered).accessibilityLabel("Открыть чат звонка")
+        .buttonStyle(CompactControlStyle()).accessibilityLabel("Открыть чат звонка")
         .accessibilityIdentifier("call.chat").disabled(call.roomID.isEmpty)
     }
 

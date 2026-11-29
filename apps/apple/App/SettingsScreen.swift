@@ -78,7 +78,8 @@ struct ProfileView: View {
                 #endif
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
-                        Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 32, height: 32) }
+                        Button { dismiss() } label: { Image(systemName: "xmark") }
+                            .buttonStyle(HeaderActionStyle())
                             .accessibilityLabel("Закрыть настройки")
                             .accessibilityIdentifier("settings.done")
                     }

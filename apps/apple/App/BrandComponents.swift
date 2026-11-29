@@ -17,14 +17,33 @@ struct Panel: ViewModifier {
 extension View { func trlkaPanel(_ radius: CGFloat = 18) -> some View { modifier(Panel(radius: radius)) } }
 
 struct PrimaryButton: ButtonStyle {
+    var background: Color? = nil
+    var foreground: Color? = nil
+    @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size: 16, weight: .semibold))
-            .foregroundStyle(.black).frame(maxWidth: .infinity).padding(.vertical, 15)
-            .background(Brand.gradient, in: RoundedRectangle(cornerRadius: 13))
-            .opacity(configuration.isPressed ? 0.8 : 1)
-            .scaleEffect(configuration.isPressed ? 0.985 : 1)
+            .foregroundStyle(foreground ?? Brand.palette.color(0x081220, 0xffffff, 0x081220))
+            .frame(maxWidth: .infinity).padding(.vertical, 14).frame(minHeight: 48)
+            .background(background ?? Brand.accent, in: RoundedRectangle(cornerRadius: 16))
+            .opacity(!isEnabled ? 0.45 : configuration.isPressed ? 0.82 : 1)
+            .scaleEffect(configuration.isPressed && isEnabled && !reduceMotion ? 0.985 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
+    }
+}
+
+/// Shared navigation actions retain a full touch target without a heavy outlined tile.
+struct HeaderActionStyle: ButtonStyle {
+    var onVideo = false
+    var selected = false
+    @Environment(\.isEnabled) private var isEnabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.system(size: 20, weight: .regular))
+            .frame(minWidth: 44, minHeight: 44)
+            .foregroundStyle(onVideo ? Color.white : selected ? Brand.accent : .primary)
+            .background(onVideo ? Color.white.opacity(0.12) : selected ? Brand.accent.opacity(0.14) : Brand.incoming, in: Circle())
+            .contentShape(Circle())
+            .opacity(!isEnabled ? 0.4 : configuration.isPressed ? 0.7 : 1)
     }
 }
 
@@ -73,7 +92,7 @@ struct ProfileAvatar: View {
 
 struct SectionCaption: View {
     let text: String
-    var body: some View { Text(text).font(.system(size: 11, weight: .bold)).tracking(1.2).foregroundStyle(Brand.accent) }
+    var body: some View { Text(text).font(.footnote.weight(.semibold)).foregroundStyle(Brand.muted) }
 }
 
 struct ProfileCover: View {

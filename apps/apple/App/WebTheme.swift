@@ -35,9 +35,15 @@ struct WebSearchField: View {
                 #if os(iOS)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 #endif
-            if !text.isEmpty { Button { text = "" } label: { Image(systemName: "xmark").font(.system(size: 12)) }.buttonStyle(.plain).accessibilityLabel("Очистить поиск") }
-        }.padding(12).background(Brand.input, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Brand.webStroke))
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 18))
+                        .foregroundStyle(Brand.muted).frame(width: 44, height: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("Очистить поиск")
+            }
+        }.padding(.leading, 12).padding(.trailing, text.isEmpty ? 12 : 2).frame(minHeight: 48)
+            .background(Brand.input, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Brand.webStroke.opacity(0.7), lineWidth: 0.5))
     }
 }
 struct WebMessageBubble: View {

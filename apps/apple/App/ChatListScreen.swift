@@ -27,21 +27,21 @@ struct ChatListScreen: View {
                 Text(inArchive ? "Архив" : "Чаты").font(.system(size: 28, weight: .bold))
                 Spacer()
                 Button { inArchive.toggle() } label: {
-                    Image(systemName: inArchive ? "archivebox.fill" : "archivebox").frame(width: 40, height: 44).webPanel(14)
-                }.buttonStyle(.plain).accessibilityLabel(inArchive ? "Вернуться к чатам" : "Архив")
+                    Image(systemName: inArchive ? "archivebox.fill" : "archivebox")
+                }.buttonStyle(HeaderActionStyle(selected: inArchive)).accessibilityLabel(inArchive ? "Вернуться к чатам" : "Архив")
                 Button {
                     if let existing = chats.first(where: { $0.isSaved == true }) { created = existing }
                     else { perform { created = try await account.client.savedChat() } }
                 } label: {
-                    Image(systemName: "bookmark").frame(width: 40, height: 44).webPanel(14)
-                }.buttonStyle(.plain).accessibilityLabel("Избранное").disabled(busy)
-                Button { creating = true } label: { Image(systemName: "plus").font(.system(size: 22)).frame(width: 44, height: 44).webPanel(14) }
-                    .buttonStyle(.plain).accessibilityLabel("Создать чат")
+                    Image(systemName: "bookmark")
+                }.buttonStyle(HeaderActionStyle()).accessibilityLabel("Избранное").disabled(busy)
+                Button { creating = true } label: { Image(systemName: "plus") }
+                    .buttonStyle(HeaderActionStyle()).accessibilityLabel("Создать чат")
             }.padding(.horizontal, 16)
             HStack(spacing: 10) {
                 WebSearchField(placeholder: "Поиск по чатам", text: $search)
-                Button { joining = true } label: { Image(systemName: "link").frame(width: 46, height: 47).webPanel(14) }
-                    .buttonStyle(.plain).accessibilityLabel("Войти в комнату по приглашению")
+                Button { joining = true } label: { Image(systemName: "link") }
+                    .buttonStyle(HeaderActionStyle()).accessibilityLabel("Войти в комнату по приглашению")
             }.padding(.horizontal, 16)
             if let error { Text(error).font(.caption).foregroundStyle(.red).padding(.horizontal, 16) }
             ScrollView {

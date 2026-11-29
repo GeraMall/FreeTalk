@@ -101,10 +101,12 @@ struct AppShell: View {
                     Text(invitation.inviter.displayName).font(.title3.bold())
                     Text("Входящий звонок").foregroundStyle(Brand.muted)
                     HStack(spacing: 16) {
-                        Button("Отклонить", role: .destructive) { Task { await account.answerIncoming(accept: false) } }
-                            .buttonStyle(.bordered)
-                        Button("Ответить") { Task { await account.answerIncoming(accept: true) } }
-                            .buttonStyle(.borderedProminent).disabled(account.calls.active)
+                        Button(role: .destructive) { Task { await account.answerIncoming(accept: false) } } label: {
+                            Label("Отклонить", systemImage: "phone.down.fill")
+                        }.buttonStyle(PrimaryButton(background: .pink.opacity(0.14), foreground: .pink))
+                        Button { Task { await account.answerIncoming(accept: true) } } label: {
+                            Label("Ответить", systemImage: "phone.fill")
+                        }.buttonStyle(PrimaryButton()).disabled(account.calls.active)
                     }
                 }.padding(24).frame(maxWidth: 400).trlkaPanel(24).shadow(radius: 24).padding()
             }
