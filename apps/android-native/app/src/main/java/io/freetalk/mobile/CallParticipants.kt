@@ -34,7 +34,7 @@ internal fun CallParticipants(peers: List<RoomPeer>, selfId: String, media: Nati
     val mini = if (selected == null || screenFullscreen) null else
         others.firstOrNull { it.id == selfId && media?.camera == true }
             ?: others.firstOrNull { peer -> media?.videos?.keys?.any { it.startsWith("${peer.videoPrefix(selfId)}:") } == true }
-            ?: others.firstOrNull().takeIf { directCall && cameraStage }
+            ?: others.firstOrNull { it.id != selfId }.takeIf { directCall && cameraStage && selected.id == selfId }
     var dx by remember(selfId) { mutableFloatStateOf(0f) }
     var dy by remember(selfId) { mutableFloatStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
