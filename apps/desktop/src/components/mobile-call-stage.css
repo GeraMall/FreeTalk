@@ -12,6 +12,33 @@
 .room-shell.mobile-call-layout.conversation-room .room-security {
   display: none;
 }
+/* Video can be dark or bright in either app theme. Give its controls their own
+   contrast instead of inheriting dark light-theme text on translucent video. */
+.room-shell.mobile-call-layout:has(.mobile-video-stage) .connection-pill {
+  color: #edf2fa;
+  background: rgba(6, 16, 28, 0.82);
+  border-color: rgba(170, 190, 220, 0.35);
+}
+.room-shell.mobile-call-layout:has(.mobile-video-stage) .call-timer {
+  color: #dce5f4;
+  text-shadow: 0 1px 4px #000;
+}
+.room-shell.mobile-call-layout:has(.mobile-video-stage) .voice-dock .dock-control {
+  color: #dce5f4;
+  background: #0c1828;
+  border-color: #34455d;
+}
+.room-shell.mobile-call-layout:has(.mobile-video-stage) .voice-dock .dock-control.active {
+  color: #78e7ba;
+  background: #15352e;
+}
+.room-shell.mobile-call-layout:has(.mobile-video-stage) .voice-dock .mic-control.muted {
+  color: #ff9caf;
+  background: #3d1628;
+}
+.room-shell.mobile-call-layout:has(.mobile-video-stage) .voice-dock .dock-mobile-label {
+  color: #dce5f4;
+}
 .mobile-voice-stage {
   width: 100%;
   min-height: 0;
