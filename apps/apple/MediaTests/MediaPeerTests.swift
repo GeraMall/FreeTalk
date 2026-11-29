@@ -46,8 +46,8 @@ final class MediaPeerTests: XCTestCase {
         await fulfillment(of: [connected], timeout: 25)
 
         // Both channels use the same real negotiation and encoders as the phone.
-        // Starting twice catches stale MID/track mappings after a sender is removed.
-        for (index, kind) in ["camera", "screen", "screen", "camera"].enumerated() {
+        // Consecutive restarts catch stale MID/track mappings after a sender is removed.
+        for (index, kind) in ["camera", "camera", "camera", "screen", "screen", "screen"].enumerated() {
             let received = expectation(description: "Video frame received, \(kind) run \(index)")
             let probe = FrameProbe(received)
             let source = factory.videoSource()
