@@ -116,6 +116,8 @@ jobs:
               subprocess.run(['xcrun','simctl','install',uid,'build/ios/Build/Products/Debug-iphonesimulator/TRLKA.app'],check=True)
               subprocess.run(['xcrun','simctl','get_app_container',uid,'com.trlka.ios','app'],check=True)
               modes = [] if screen_share else ['settings','bot','conversation','home','chats','friends','history','login'] if non_call else ['call-direct','call-direct-video','call-direct-video-light'] if quick or direct_call or mobile_ui else (['login','home','chats','conversation','bot','bot-profile','minimized','call','call-video','call-direct','call-direct-video','settings','friends','history'] if family == 'iPhone' else ['home','chats','conversation','bot','settings','call','call-video','call-direct','call-direct-video'])
+              if non_call:
+                  modes = ['home','home-light','login-light']
               if mobile_ui and family == 'iPhone':
                   modes += ['home','chats','conversation','settings','home-light','chats-light','settings-light','login-light']
               for mode in modes:

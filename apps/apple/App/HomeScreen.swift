@@ -38,6 +38,9 @@ struct HomeScreen: View {
                 }
                 .background(LinearGradient(colors: [Brand.accent.opacity(0.07), Brand.blue.opacity(0.09)], startPoint: .topLeading, endPoint: .bottomTrailing))
                 .webPanel(22).clipShape(RoundedRectangle(cornerRadius: 22))
+                // The first account render can precede palette restoration. Rebuild this
+                // composed card when the palette arrives; the room input stays in HomeScreen.
+                .id(Brand.palette.theme)
 
                 VStack(alignment: .leading, spacing: 8) {
                     SectionCaption(text: "ВАШИ ЗВОНКИ")
