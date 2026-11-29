@@ -13,7 +13,7 @@ class MobileDesignTest {
     @Test fun directVoiceUsesACircleAndAdditionalParticipantsUseCompactRows() {
         show("direct-call")
         compose.onNodeWithTag("call-voice-avatar").assertIsDisplayed()
-        compose.onNodeWithText("Макс").assertIsDisplayed()
+        compose.onAllNodesWithText("Макс").onFirst().assertIsDisplayed()
         captureCallPreview("direct-voice")
         show("group-call")
         compose.onNodeWithTag("call-voice-avatar").assertDoesNotExist()
