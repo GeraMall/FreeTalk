@@ -13,9 +13,10 @@ struct DirectCallPortrait: View {
         let avatar = peer?.avatar ?? member?.avatarUrl
         let speaking = peer.map { !($0.muted || $0.deafened == true) && call.level($0.id) > 0.035 } ?? false
         GeometryReader { geometry in
-            let side = min(176, max(80, geometry.size.height * 0.4))
-            VStack(spacing: 18) {
-                Spacer(minLength: 4)
+            let horizontal = geometry.size.width > geometry.size.height * 1.5 && geometry.size.height < 280
+            let side = horizontal ? min(132, max(60, geometry.size.height - 24)) : min(176, max(80, geometry.size.height * 0.4))
+            let layout = horizontal ? AnyLayout(HStackLayout(spacing: 24)) : AnyLayout(VStackLayout(spacing: 18))
+            layout {
                 ProfileAvatar(name: name, url: avatar, client: account.client, size: side)
                     .overlay(Circle().stroke(Brand.accent.opacity(speaking ? 0.75 : 0.18), lineWidth: speaking ? 3 : 1).padding(-7))
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: speaking)
@@ -24,8 +25,6 @@ struct DirectCallPortrait: View {
                     Text(peer.map { call.connectionState($0.id) } ?? "Ожидаем ответа…")
                         .font(.subheadline).foregroundStyle(Brand.muted)
                 }
-                Spacer(minLength: 4)
-                Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

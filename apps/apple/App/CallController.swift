@@ -49,6 +49,7 @@ final class CallController {
     private var audio: RTCAudioTrack?
     private var cameraSource: RTCVideoSource?
     private var capturer: RTCCameraVideoCapturer?
+    private var cameraPosition: AVCaptureDevice.Position = .front
     private var cameraRelease: Task<Void, Never>?
     private var peers: [String: MediaPeer] = [:]
     private var ice: [RTCIceServer] = [RTCIceServer(urlStrings: ["stun:stun.cloudflare.com:3478"])]
@@ -495,7 +496,7 @@ final class CallController {
         let source = factory.videoSource()
         let capture = RTCCameraVideoCapturer(delegate: source)
         let devices = RTCCameraVideoCapturer.captureDevices()
-        guard let device = devices.first(where: { $0.position == .front }) ?? devices.first else { error = "Камера недоступна"; return }
+        guard let device = devices.first(where: { $0.position == cameraPosition }) ?? devices.first else { error = "Камера недоступна"; return }
         let formats = RTCCameraVideoCapturer.supportedFormats(for: device)
         #if os(iOS)
         let profiles = formats.map { format in
@@ -530,6 +531,7 @@ final class CallController {
                 }
             }
             cameraSource = source; capturer = capture
+            cameraPosition = device.position
             localVideo = track
             cameraOn = true
             peers.values.forEach { $0.setCamera(track) }; revision += 1
@@ -558,6 +560,59 @@ final class CallController {
         }
         capturer = nil; cameraSource = nil; localVideo = nil; revision += 1
     }
+
+    #if os(iOS)
+    /// Reuse the current video source and sender so the other person never needs to reconnect.
+    func switchCamera() async {
+        guard active, cameraOn, !cameraBusy, let capture = capturer else { return }
+        let next: AVCaptureDevice.Position = cameraPosition == .front ? .back : .front
+        guard let device = RTCCameraVideoCapturer.captureDevices().first(where: { $0.position == next }) else {
+            error = "Другая камера недоступна."; return
+        }
+        let formats = RTCCameraVideoCapturer.supportedFormats(for: device)
+        let profiles = formats.map { format in
+            let size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+            return CameraCaptureProfile.Format(width: Int(size.width), height: Int(size.height),
+                frameRates: format.videoSupportedFrameRateRanges.map { $0.minFrameRate...$0.maxFrameRate })
+        }
+        guard let profile = CameraCaptureProfile.choose(profiles) else { error = "Формат камеры недоступен"; return }
+        cameraBusy = true
+        defer { cameraBusy = false }
+        cameraGeneration += 1
+        let expected = cameraGeneration
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            capture.stopCapture { continuation.resume() }
+        }
+        guard active, cameraOn, expected == cameraGeneration, capturer === capture else { return }
+        do {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                capture.startCapture(with: device, format: formats[profile.index], fps: profile.fps) { error in
+                    if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+                }
+            }
+            guard active, cameraOn, expected == cameraGeneration, capturer === capture else {
+                await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                    capture.stopCapture { continuation.resume() }
+                }
+                return
+            }
+            for output in capture.captureSession.outputs {
+                for connection in output.connections where connection.isVideoMirroringSupported {
+                    connection.automaticallyAdjustsVideoMirroring = false
+                    connection.isVideoMirrored = false
+                }
+            }
+            cameraPosition = device.position
+            revision += 1
+        } catch {
+            guard active, expected == cameraGeneration else { return }
+            stopCamera()
+            self.error = "Не удалось сменить камеру. Включите её снова."
+        }
+    }
+
+    var frontCamera: Bool { cameraPosition != .back }
+    #endif
 
     #if os(iOS)
     func toggleScreen() {

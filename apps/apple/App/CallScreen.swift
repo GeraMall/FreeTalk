@@ -71,6 +71,7 @@ struct CallScreen: View {
                     callControls(call).padding(8)
                         .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 20))
                 }.padding(.horizontal, 12).padding(.vertical, 6).foregroundStyle(.white)
+                    .environment(\.colorScheme, .dark)
             }
             #if os(iOS)
             if presentation { presentationControls(call, presenter: presenter) }
@@ -149,6 +150,12 @@ struct CallScreen: View {
             VStack(alignment: .leading, spacing: 24) {
                 Text("Настройки звонка").font(.title2.bold())
                 #if os(iOS)
+                if call.cameraOn {
+                    Button { Task { await call.switchCamera() } } label: {
+                        Label("Сменить камеру", systemImage: "camera.rotate")
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    }.disabled(call.cameraBusy).accessibilityIdentifier("call.switch-camera")
+                }
                 Button {
                     more = false
                     call.toggleScreen()
@@ -207,6 +214,10 @@ struct CallScreen: View {
                 Spacer(minLength: 4)
                 Text(call.startedAt, style: .timer).font(.caption.monospacedDigit()).foregroundStyle(Brand.muted)
                 if compact { chatButton(call) }
+                if compact {
+                    Button { invite = true } label: { Image(systemName: "person.badge.plus").frame(width: 32, height: 36) }
+                        .accessibilityLabel("Пригласить в звонок").disabled(call.participants.count >= 8 || call.roomID.isEmpty)
+                }
             }
             if !compact {
             HStack {
@@ -305,7 +316,11 @@ struct ParticipantCard: View {
                 }.padding(compact ? 6 : 12)
             }
             if let video {
+                #if os(iOS)
+                let mirrored = screen == nil && participant.id == call.selfID && mirrorSelf && call.frontCamera
+                #else
                 let mirrored = screen == nil && participant.id == call.selfID && mirrorSelf
+                #endif
                 Group {
                     #if os(iOS)
                     FadingVideoSurface(track: video, mirrored: mirrored, fillsTile: screen == nil && (!expanded || edgeToEdge))
