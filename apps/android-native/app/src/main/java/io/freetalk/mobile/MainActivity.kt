@@ -123,7 +123,7 @@ internal val colors = darkColorScheme(
     onPrimary = Color(0xFF02101A), onBackground = Color(0xFFF4F8FF), onSurface = Color(0xFFF4F8FF),
 )
 private val muted get() = MobileDesign.muted
-private val good = Color(0xFF55EFB7)
+private val good get() = if (MobilePreferences.theme == "light") Color(0xFF16764F) else Color(0xFF55EFB7)
 private val danger = Color(0xFFFF8096)
 private val cyanBlueGradient = Brush.linearGradient(
     listOf(Color(0xFF8DA6DC), Color(0xFF8DA6DC), Color(0xFF4B7FFF)),
@@ -652,7 +652,9 @@ internal fun StoreLockedPage() {
 private fun IncomingCallDialog(call: IncomingCall, busy: Boolean, anotherCallActive: Boolean = false, onAccept: () -> Unit, onDecline: () -> Unit) {
     AlertDialog(
         onDismissRequest = {},
-        containerColor = Color(0xFF101E2E),
+        containerColor = MobileDesign.incoming,
+        titleContentColor = MobileDesign.text,
+        textContentColor = MobileDesign.text,
         title = { MobileText("Входящий звонок") },
         text = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -783,8 +785,8 @@ private fun RecentRoomCard(call: CallSummary, currentUserId: String, onCreateAga
         else -> "Групповой звонок · ${call.participants.size}"
     }
     Surface(
-        Modifier.fillMaxWidth(), color = Color(0xD9030C18), shape = RoundedCornerShape(18.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x332F6B8D)),
+        Modifier.fillMaxWidth(), color = MobileDesign.incoming, contentColor = MobileDesign.text, shape = RoundedCornerShape(18.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MobileDesign.stroke),
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -812,12 +814,10 @@ private fun RecentRoomCard(call: CallSummary, currentUserId: String, onCreateAga
                 }
             }
             WebOutlinedButton(
-                onClick = onCreateAgain, modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(36.dp),
-                shape = RoundedCornerShape(11.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x668DA6DC)),
+                onClick = onCreateAgain, modifier = Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp),
             ) {
-                WebIcon(WebIcons.Call, null, modifier = Modifier.size(19.dp))
-                MobileText("Создать снова", fontSize = 12.sp, fontWeight = FontWeight.Normal, color = muted, modifier = Modifier.padding(start = 8.dp))
+                WebIcon(WebIcons.Call, null, modifier = Modifier.size(22.dp))
+                MobileText("Создать снова", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
             }
         }
     }
@@ -912,7 +912,7 @@ internal fun FriendsPage(api: FreeTalkApi, user: SignedInUser, friends: List<Fri
     val incoming = pending.filter { it.recipientId == user.id }
     Column(Modifier.padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) { MobileText("Друзья", fontSize = 26.sp, fontWeight = FontWeight.Bold); if (incoming.isNotEmpty()) MobileText("Новых запросов: ${incoming.size}", color = colors.primary) }
+            Column(Modifier.weight(1f)) { MobileText("Друзья", fontSize = 26.sp, fontWeight = FontWeight.Bold); if (incoming.isNotEmpty()) MobileText("Новых запросов: ${incoming.size}", color = MobileDesign.accent) }
             WebTextButton(onClick = onRefresh) { MobileText("Обновить") }
         }
         Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -926,11 +926,12 @@ internal fun FriendsPage(api: FreeTalkApi, user: SignedInUser, friends: List<Fri
                 }
             }, enabled = username.isNotBlank() && busyId == null, modifier = Modifier.padding(start = 8.dp)) { WebIcon(WebIcons.PersonAdd, null) }
         }
-        if (feedback.isNotBlank()) MobileText(feedback, color = colors.primary, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+        if (feedback.isNotBlank()) MobileText(feedback, color = MobileDesign.accent, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 18.dp)) {
             if (incoming.isNotEmpty()) item { SectionTitle("Входящие заявки") }
             items(incoming, key = { "request:${it.id}" }) { request ->
-                Surface(Modifier.fillMaxWidth(), color = Color(0xFF101E2E), shape = RoundedCornerShape(18.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF174052))) {
+                Surface(Modifier.fillMaxWidth(), color = MobileDesign.incoming, contentColor = MobileDesign.text,
+                    shape = RoundedCornerShape(18.dp), border = androidx.compose.foundation.BorderStroke(1.dp, MobileDesign.stroke)) {
                     Column(Modifier.padding(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(44.dp).clip(CircleShape).background(Color(0xFF2C416D)), contentAlignment = Alignment.Center) {
@@ -980,7 +981,7 @@ internal fun HistoryPage(calls: List<CallSummary>, devices: List<AccountDevice>,
         }
         item {
             SectionTitle("Хранилище")
-            Surface(Modifier.fillMaxWidth(), color = colors.surface, shape = RoundedCornerShape(16.dp)) {
+            Surface(Modifier.fillMaxWidth(), color = MobileDesign.incoming, contentColor = MobileDesign.text, shape = RoundedCornerShape(16.dp)) {
                 Column(Modifier.padding(16.dp)) {
                     MobileText("Кэш изображений: ${formatBytes(cacheBytes)}", fontWeight = FontWeight.SemiBold)
                     MobileText("Лимит 384 МБ. Старые файлы удаляются автоматически.", color = muted, fontSize = 13.sp)
@@ -1002,7 +1003,7 @@ private fun ListCard(
     onClick: (() -> Unit)? = null,
 ) {
     val modifier = if (onClick != null) Modifier.fillMaxWidth().clickable(onClick = onClick) else Modifier.fillMaxWidth()
-    Surface(modifier, color = colors.surface, shape = RoundedCornerShape(16.dp)) {
+    Surface(modifier, color = MobileDesign.incoming, contentColor = MobileDesign.text, shape = RoundedCornerShape(16.dp)) {
         Row(Modifier.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(46.dp).clip(CircleShape).background(Color(0xFF2C416D))
@@ -1031,7 +1032,7 @@ private fun EmptyState(title: String, subtitle: String) {
 @Composable
 private fun SectionTitle(title: String) {
     MobileText(title.uppercase(), color = muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 18.dp, bottom = 4.dp))
-    HorizontalDivider(color = Color(0xFF112638))
+    HorizontalDivider(color = MobileDesign.stroke)
 }
 
 private fun generateRoomCode(): String {
