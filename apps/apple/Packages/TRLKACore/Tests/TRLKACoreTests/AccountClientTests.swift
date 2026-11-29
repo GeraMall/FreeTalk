@@ -65,6 +65,37 @@ final class AccountClientTests: XCTestCase {
         XCTAssertNil(vault.read(), "Resetting a password must not silently sign in")
     }
 
+    func testAppleVoIPDeviceAndInvitationUseAuthenticatedSession() async throws {
+        let api = try client(vault: MemoryVault("saved-token"))
+        let id = UUID().uuidString.lowercased(), recipient = UUID().uuidString.lowercased()
+        var methods: [String] = []
+        StubProtocol.handle = { request in
+            if request.url!.path.hasSuffix("/refresh") { return (200, "{\"session\":\(self.sessionJSON)}") }
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer access-new")
+            methods.append(request.httpMethod!)
+            if request.url!.path.hasSuffix("/apple-voip-device") {
+                return request.httpMethod == "PUT" ? (200, #"{"ok":true,"enabled":false}"#) : (200, #"{"ok":true}"#)
+            }
+            XCTAssertEqual(request.url?.path, "/api/v1/call-invitations/\(id)")
+            return (200, "{\"invitation\":{\"id\":\"\(id)\",\"callUUID\":\"\(id)\",\"recipientId\":\"\(recipient)\",\"status\":\"pending\",\"roomId\":\"ABCDEFGHJKLM\",\"inviter\":{\"displayName\":\"Макс\"},\"expiresAt\":\"2099-01-01T00:00:00Z\"}}")
+        }
+        let token = String(repeating: "ab", count: 32)
+        let enabled = try await api.registerAppleVoIPDevice(token: token, environment: "sandbox")
+        XCTAssertFalse(enabled, "A server without APNs configuration must not claim delivery is enabled")
+        let invitation = try await api.appleCallInvitation(id: id)
+        XCTAssertEqual(invitation.callUUID, UUID(uuidString: id))
+        XCTAssertEqual(invitation.recipientId, recipient)
+        try await api.unregisterAppleVoIPDevice(token: token)
+        XCTAssertEqual(methods, ["PUT", "GET", "DELETE"])
+    }
+
+    func testInvalidVoIPRegistrationNeverUsesNetwork() async throws {
+        let api = try client(vault: MemoryVault("saved-token"))
+        StubProtocol.handle = { _ in XCTFail("No network expected"); return (500, "{}") }
+        do { _ = try await api.registerAppleVoIPDevice(token: "not-a-token", environment: "sandbox"); XCTFail("Invalid token accepted") } catch {}
+        do { _ = try await api.registerAppleVoIPDevice(token: String(repeating: "ab", count: 32), environment: "unknown"); XCTFail("Invalid environment accepted") } catch {}
+    }
+
     func testRegistrationKeepsOptionalNameAndConsentVersion() throws {
         let input = Registration(email: " A@B.EXAMPLE ", username: " Alice ", displayName: " ",
                                  password: "test123456", birthDate: "2001-12-30", legalVersion: "v2",

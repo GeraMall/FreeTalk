@@ -4,7 +4,12 @@ import TRLKACore
 @main
 struct TRLKAApp: App {
     @AppStorage("trlka.language") private var language = "ru"
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(AppleApplicationDelegate.self) private var applicationDelegate
+    @State private var account = AppleApplicationRuntime.shared.account
+    #else
     @State private var account = AccountStore()
+    #endif
 
     @Environment(\.scenePhase) private var scenePhase
     private var theme: String { account.phase == .signedIn ? account.appearance.theme : "default" }
@@ -18,7 +23,12 @@ struct TRLKAApp: App {
                 .onChange(of: theme, initial: true) { _, value in Brand.palette.theme = value }
                 .task(id: account.user?.id) { await account.appearance.refresh(user: account.user?.id, client: account.client) }
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .active { Task { await account.appearance.refresh(user: account.user?.id, client: account.client) } }
+                    if phase == .active {
+                        Task { await account.appearance.refresh(user: account.user?.id, client: account.client) }
+                        #if os(iOS)
+                        account.systemCalls.reconcile()
+                        #endif
+                    }
                     #if os(iOS)
                     if phase == .background { account.calls.stopCamera() }
                     #endif

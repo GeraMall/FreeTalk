@@ -70,6 +70,27 @@ public actor AccountClient {
         return result.invitation
     }
 
+    public func appleCallInvitation(id: String) async throws -> AppleCallInvitation {
+        struct Response: Decodable { let invitation: AppleCallInvitation }
+        let result: Response = try await request("v1/call-invitations/\(try identifier(id))")
+        return result.invitation
+    }
+
+    @discardableResult public func registerAppleVoIPDevice(token: String, environment: String) async throws -> Bool {
+        guard ["sandbox", "production"].contains(environment), (32...512).contains(token.count),
+              token.count.isMultiple(of: 2), token.allSatisfy({ $0.isHexDigit && $0.isASCII }) else {
+            throw APIError(status: 0, code: "INVALID_VOIP_DEVICE", message: "Некорректные настройки входящих звонков.")
+        }
+        struct Response: Decodable { let ok: Bool; let enabled: Bool }
+        let response: Response = try await request("v1/me/apple-voip-device", method: "PUT",
+            body: ["token": token.lowercased(), "environment": environment])
+        return response.ok && response.enabled
+    }
+
+    public func unregisterAppleVoIPDevice(token: String? = nil) async throws {
+        let _: EmptyResponse = try await request("v1/me/apple-voip-device", method: "DELETE", body: token.map { ["token": $0] })
+    }
+
     public func friends() async throws -> [Friend] {
         let result: FriendsResponse = try await request("v1/friends")
         return result.friends

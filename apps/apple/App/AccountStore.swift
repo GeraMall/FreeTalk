@@ -28,6 +28,10 @@ final class AccountStore {
     private var expiryTask: Task<Void, Never>?
     private var ringtone: AVAudioPlayer?
     private var authGeneration = 0
+    private var restoreTask: Task<Void, Never>?
+    #if os(iOS)
+    @ObservationIgnored lazy var systemCalls = AppleSystemCalls(account: self)
+    #endif
 
     init() {
         // Build configuration only; never accept server addresses from deep links.
@@ -48,6 +52,15 @@ final class AccountStore {
     }
 
     func restore() async {
+        if phase == .signedIn || phase == .signedOut { return }
+        if let restoreTask { await restoreTask.value; return }
+        let task = Task { await performRestore() }
+        restoreTask = task
+        await task.value
+        restoreTask = nil
+    }
+
+    private func performRestore() async {
         authGeneration += 1
         let expected = authGeneration
         phase = .restoring
@@ -128,6 +141,9 @@ final class AccountStore {
     #endif
 
     private func clearSessionActivity() {
+        #if os(iOS)
+        systemCalls.signedOut()
+        #endif
         calls.end(); realtime.stop(); clearIncoming()
         drafts.removeAll(); chatRevisions.removeAll(); typists.removeAll()
     }
@@ -148,6 +164,9 @@ final class AccountStore {
             error = "Срок входа истёк. Войдите в аккаунт снова."
         }
         guard expected == authGeneration, phase == .signedIn else { return }
+        #if os(iOS)
+        systemCalls.signedIn()
+        #endif
         #if DEBUG
         if PreviewFixtures.mode != nil {
             if ["call", "call-video", "call-screen", "call-direct", "call-direct-video", "minimized"].contains(PreviewFixtures.mode ?? "") {
@@ -180,10 +199,20 @@ final class AccountStore {
 
     private func receive(_ message: [String: Any]) {
         let type = message["type"] as? String
-        if type == "ready" { typists.removeAll(); realtime.send(["type": "presence", "status": "online"]); revision += 1; chatListRevision += 1; socketRevision += 1; return }
+        if type == "ready" {
+            typists.removeAll(); realtime.send(["type": "presence", "status": "online"])
+            revision += 1; chatListRevision += 1; socketRevision += 1
+            #if os(iOS)
+            systemCalls.reconcile()
+            #endif
+            return
+        }
         if type == "incoming-call", let data = try? JSONSerialization.data(withJSONObject: message),
            let invitation = try? JSONDecoder().decode(IncomingCall.self, from: data),
            let until = WireDate.parse(invitation.expiresAt), until > Date() {
+            #if os(iOS)
+            if systemCalls.receiveForeground(message) { return }
+            #endif
             clearIncoming(); incoming = invitation
             if !calls.active, let url = Bundle.main.url(forResource: "incoming-call", withExtension: "wav") {
                 ringtone = try? AVAudioPlayer(contentsOf: url); ringtone?.numberOfLoops = -1; ringtone?.play()
@@ -193,7 +222,12 @@ final class AccountStore {
                 self?.clearIncoming()
             }
         }
-        if type == "call-invitation-resolved", message["invitationId"] as? String == incoming?.invitationId { clearIncoming() }
+        if type == "call-invitation-resolved" {
+            #if os(iOS)
+            systemCalls.resolved(message)
+            #endif
+            if message["invitationId"] as? String == incoming?.invitationId { clearIncoming() }
+        }
         if type == "call-invitation-resolved", let id = message["inviteeId"] as? String,
            ["declined", "missed"].contains(message["status"] as? String ?? "") { calls.removeWaiting(id) }
         switch type {

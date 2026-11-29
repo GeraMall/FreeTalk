@@ -32,6 +32,10 @@ def verify(path):
         assert set(info["UIDeviceFamily"]) == {1, 2}, "Expected iPhone and iPad support"
         assert info["MinimumOSVersion"] == "17.0", "Unexpected minimum iOS"
         assert info["TRLKAAPIBaseURL"] == "https://freetalk.185-225-201-129.sslip.io/api", "Unexpected API origin"
+        if int(info["CFBundleVersion"]) >= 237:
+            assert info.get("TRLKAAPNSEnvironment") in ("development", "production"), "Missing APNs environment intent"
+            assert info.get("TRLKAAPNSTopic") == info["CFBundleIdentifier"] + ".voip", "VoIP topic mismatch"
+            assert {"audio", "voip"}.issubset(info.get("UIBackgroundModes", [])), "Missing VoIP background mode"
         assert not info.get("NSAppTransportSecurity", {}).get("NSAllowsArbitraryLoads"), "Unsafe ATS configuration"
         executable = info["CFBundleExecutable"]
         assert "/" not in executable and executable not in ("", ".", "..")

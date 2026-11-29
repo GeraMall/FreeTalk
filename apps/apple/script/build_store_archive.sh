@@ -15,6 +15,19 @@ xcodebuild -project TRLKA.xcodeproj -scheme TRLKA-iOS -configuration Release \
   DEVELOPMENT_TEAM="$DEVELOPMENT_TEAM" CODE_SIGN_STYLE=Automatic archive
 app="$archive/Products/Applications/TRLKA.app"
 codesign --verify --deep --strict "$app"
+codesign -d --entitlements :- "$app" > "$PWD/build/signed-ios-entitlements.plist"
+python3 - "$app/Info.plist" "$PWD/build/signed-ios-entitlements.plist" <<'PY'
+import plistlib, sys
+info, entitlements = [plistlib.load(open(path, 'rb')) for path in sys.argv[1:]]
+environment = info.get('TRLKAAPNSEnvironment')
+assert environment in ('development', 'production'), 'Invalid configured APNs environment'
+assert entitlements.get('aps-environment') == environment, 'Signing profile APNs environment differs from the app registration setting; correct TRLKA_APNS_ENVIRONMENT/profile and rebuild'
+bundle = info['CFBundleIdentifier']
+assert entitlements.get('application-identifier', '').endswith('.' + bundle), 'Provisioned bundle ID mismatch'
+assert info.get('TRLKAAPNSTopic') == bundle + '.voip', 'VoIP topic must match the signed bundle ID'
+assert {'audio', 'voip'}.issubset(info.get('UIBackgroundModes', [])), 'Required call background modes missing'
+print('Signed APNs environment and VoIP topic verified')
+PY
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = com.trlka.ios
 test -f "$app/PrivacyInfo.xcprivacy"
 echo "Signed archive for Xcode Organizer: $archive"

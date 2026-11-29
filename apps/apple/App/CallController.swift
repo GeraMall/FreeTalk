@@ -11,6 +11,10 @@ import QuartzCore
 
 @MainActor @Observable
 final class CallController {
+    enum EndReason { case local, remote, failed }
+    @ObservationIgnored var onJoined: (() -> Void)?
+    @ObservationIgnored var onEnded: ((EndReason) -> Void)?
+    @ObservationIgnored var onMuted: ((Bool) -> Void)?
     enum Phase { case idle, preparing, connecting, connected, reconnecting }
     var phase: Phase = .idle
     var roomID = ""
@@ -142,6 +146,8 @@ final class CallController {
     private var routeObserver: NSObjectProtocol?
     private var audioInterrupted = false
     private var previousAudio: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
+    private var systemManagedAudio = false
+    private var systemAudioActive = false
     #endif
 
     init(client: AccountClient) {
@@ -161,7 +167,7 @@ final class CallController {
         }
     }
 
-    func start(user: AccountUser, chat: Chat? = nil, join code: String? = nil, attachedChatID: String? = nil) async {
+    func start(user: AccountUser, chat: Chat? = nil, join code: String? = nil, attachedChatID: String? = nil, systemManaged: Bool = false) async {
         #if DEBUG
         if PreviewFixtures.mode != nil { error = "В снимке интерфейса звонки отключены."; return }
         #endif
@@ -170,6 +176,11 @@ final class CallController {
         let expected = generation
         phase = .preparing; error = nil; presented = true
         do {
+            #if os(iOS)
+            if systemManaged && AVCaptureDevice.authorizationStatus(for: .audio) != .authorized && UIApplication.shared.applicationState != .active {
+                throw APIError(status: 0, code: "MIC_PERMISSION", message: "Откройте TRLKA и разрешите доступ к микрофону для ответа на звонки.")
+            }
+            #endif
             guard await AVCaptureDevice.requestAccess(for: .audio) else {
                 throw APIError(status: 0, code: "MIC_PERMISSION", message: "Разрешите доступ к микрофону в настройках iPhone для TRLKA.")
             }
@@ -181,6 +192,9 @@ final class CallController {
                 else { try await client.registerCall(chatID: chat.id, roomID: room) }
             }
             guard expected == generation else { return }
+            #if os(iOS)
+            systemManagedAudio = systemManaged
+            #endif
             try configureAudio()
             RTCInitializeSSL()
             let factory = RTCPeerConnectionFactory(encoderFactory: RTCDefaultVideoEncoderFactory(), decoderFactory: RTCDefaultVideoDecoderFactory())
@@ -208,7 +222,7 @@ final class CallController {
             }
             joinDeadline.start { [weak self] in
                 guard let self, generation == expected, active, selfID.isEmpty else { return }
-                end()
+                end(reason: .failed)
                 error = "Не удалось подключиться к звонку. Проверьте соединение и попробуйте ещё раз."
             }
             socket.start(url: { [client] in
@@ -229,7 +243,7 @@ final class CallController {
             }
         } catch {
             guard expected == generation else { return }
-            end(); self.error = error.localizedDescription
+            end(reason: .failed); self.error = error.localizedDescription
         }
     }
 
@@ -274,6 +288,7 @@ final class CallController {
             participants.filter { $0.id != selfID }.forEach { _ = ensure($0.id) }
             publishAudioState()
             refreshPhase()
+            if !rejoining { onJoined?() }
             if rejoining && tabletPresented { sendTablet(["kind": "tablet-join", "joined": true]) }
             sendInvitations()
         case "room-chat-message", "room-chat-updated", "room-chat-typing":
@@ -315,11 +330,11 @@ final class CallController {
             ensure(id)?.candidate(RTCIceCandidate(sdp: sdp, sdpMLineIndex: Int32(value["sdpMLineIndex"] as? Int ?? 0), sdpMid: value["sdpMid"] as? String))
         case "room-closed", "participant-disconnected":
             let reason = message["reason"] as? String ?? "Звонок завершён"
-            end(); error = reason
+            end(reason: .remote); error = reason
         case "error":
             requestedTablet = false
             let text = message["message"] as? String ?? "Не удалось подключиться"
-            if message["fatal"] as? Bool == true || ["ROOM_NOT_FOUND", "ROOM_FULL", "AUTH_REQUIRED", "ROOM_EXISTS"].contains(message["code"] as? String ?? "") { end() }
+            if message["fatal"] as? Bool == true || ["ROOM_NOT_FOUND", "ROOM_FULL", "AUTH_REQUIRED", "ROOM_EXISTS"].contains(message["code"] as? String ?? "") { end(reason: .failed) }
             error = text
         default: break
         }
@@ -408,6 +423,7 @@ final class CallController {
             participants[index].deafened = deafened
         }
         socket.send(["type": "mute-changed", "muted": muted, "deafened": deafened])
+        onMuted?(muted)
     }
     func openTablet() {
         guard tablet != nil, !selfID.isEmpty, phase != .reconnecting else { return }
@@ -663,7 +679,8 @@ final class CallController {
     }
     #endif
 
-    func end() {
+    func end(reason: EndReason = .local) {
+        let wasActive = active
         generation += 1
         joinDeadline.cancel()
         #if DEBUG
@@ -692,20 +709,35 @@ final class CallController {
         if let interruptionObserver { NotificationCenter.default.removeObserver(interruptionObserver) }; interruptionObserver = nil
         if let routeObserver { NotificationCenter.default.removeObserver(routeObserver) }; routeObserver = nil
         if let previousAudio {
-            let session = AVAudioSession.sharedInstance()
-            try? session.setActive(false, options: .notifyOthersOnDeactivation)
-            try? session.setCategory(previousAudio.0, mode: previousAudio.1, options: previousAudio.2)
+            if systemManagedAudio {
+                RTCAudioSession.sharedInstance().isAudioEnabled = false
+            } else {
+                let session = AVAudioSession.sharedInstance()
+                try? session.setActive(false, options: .notifyOthersOnDeactivation)
+                try? session.setCategory(previousAudio.0, mode: previousAudio.1, options: previousAudio.2)
+            }
         }
-        previousAudio = nil; audioInterrupted = false
+        previousAudio = nil; audioInterrupted = false; systemManagedAudio = false
         #endif
+        if wasActive { onEnded?(reason) }
     }
 
     private func configureAudio() throws {
         #if os(iOS)
         let session = AVAudioSession.sharedInstance()
         previousAudio = (session.category, session.mode, session.categoryOptions)
-        try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetooth])
-        try session.setActive(true)
+        if systemManagedAudio {
+            let rtc = RTCAudioSession.sharedInstance()
+            rtc.useManualAudio = true
+            rtc.isAudioEnabled = systemAudioActive
+            rtc.lockForConfiguration(); defer { rtc.unlockForConfiguration() }
+            try rtc.setCategory(AVAudioSession.Category.playAndRecord.rawValue, with: [.defaultToSpeaker, .allowBluetooth])
+            try rtc.setMode(AVAudioSession.Mode.voiceChat.rawValue)
+        } else {
+            RTCAudioSession.sharedInstance().useManualAudio = false
+            try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetooth])
+            try session.setActive(true)
+        }
         routeObserver = NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.applySpeaker() }
         }
@@ -714,7 +746,7 @@ final class CallController {
             Task { @MainActor in
                 guard let self, self.active else { return }
                 self.audioInterrupted = began
-                if began { self.setMuted(true); self.error = "Микрофон выключен из-за другого звонка. Включите его после завершения." }
+                if began && !self.systemManagedAudio { self.setMuted(true); self.error = "Микрофон выключен из-за другого звонка. Включите его после завершения." }
                 else { self.applySpeaker() }
             }
         }
@@ -731,10 +763,44 @@ final class CallController {
                 var desired = session.categoryOptions
                 if speaker { desired.insert(.defaultToSpeaker) } else { desired.remove(.defaultToSpeaker) }
                 desired.insert(.allowBluetooth)
-                try? session.setCategory(.playAndRecord, mode: .voiceChat, options: desired)
+                if systemManagedAudio {
+                    let rtc = RTCAudioSession.sharedInstance()
+                    rtc.lockForConfiguration(); defer { rtc.unlockForConfiguration() }
+                    try? rtc.setCategory(AVAudioSession.Category.playAndRecord.rawValue, with: desired)
+                } else { try? session.setCategory(.playAndRecord, mode: .voiceChat, options: desired) }
             }
-            if speaker != usingSpeaker { try? session.overrideOutputAudioPort(speaker ? .speaker : .none) }
+            if speaker != usingSpeaker {
+                if systemManagedAudio {
+                    let rtc = RTCAudioSession.sharedInstance()
+                    rtc.lockForConfiguration(); defer { rtc.unlockForConfiguration() }
+                    try? rtc.overrideOutputAudioPort(speaker ? .speaker : .none)
+                } else { try? session.overrideOutputAudioPort(speaker ? .speaker : .none) }
+            }
         }
         #endif
     }
+
+    #if os(iOS)
+    func systemAudioDidActivate(_ session: AVAudioSession) {
+        guard !systemAudioActive else { return }
+        systemAudioActive = true; audioInterrupted = false
+        let rtc = RTCAudioSession.sharedInstance()
+        rtc.audioSessionDidActivate(session)
+        if systemManagedAudio && active { rtc.isAudioEnabled = true; applySpeaker() }
+    }
+
+    func systemAudioDidDeactivate(_ session: AVAudioSession) {
+        guard systemAudioActive else { return }
+        systemAudioActive = false
+        let rtc = RTCAudioSession.sharedInstance()
+        if systemManagedAudio { rtc.isAudioEnabled = false }
+        rtc.audioSessionDidDeactivate(session)
+        if !systemManagedAudio {
+            rtc.useManualAudio = false
+            // A foreground outgoing call may have started while the previous system
+            // call was deactivating. Do not let that late callback silence it.
+            if active && previousAudio != nil { try? session.setActive(true) }
+        }
+    }
+    #endif
 }
