@@ -85,8 +85,48 @@
 }
 
 .android-settings-app .settings-modal .settings-header .icon-button {
-  min-width: 44px;
-  min-height: 44px;
+  min-width: 48px;
+  min-height: 48px;
+  border-radius: 50%;
+  box-shadow: none;
+}
+
+/* Match the native app's action size and geometry inside shared settings. */
+.android-settings-app .settings-modal :is(.primary, .secondary, .settings-action-button) {
+  min-height: 48px;
+  border-radius: 14px;
+  box-shadow: none;
+  font-weight: 600;
+  transform: none;
+}
+
+.android-settings-app .settings-modal .primary {
+  color: #08111f;
+  background: var(--ft-accent, #8da6dc);
+  border-color: transparent;
+}
+
+.android-settings-app[data-ui-theme='light'] .settings-modal .primary {
+  color: #fff;
+}
+
+.android-settings-app .settings-modal .secondary {
+  color: var(--ui-text-100);
+  background: var(--ui-surface1-90);
+  border-color: var(--ui-line-16);
+}
+
+.android-settings-app
+  .settings-modal
+  .settings-sidebar
+  :is(.qr-scan-trigger, .reset-settings, .settings-logout) {
+  min-height: 48px;
+  border-radius: 14px;
+}
+
+.android-settings-app .settings-modal :is(input:not([type='checkbox'], [type='range']), select) {
+  min-height: 48px;
+  border-radius: 14px;
 }
 
 @media (min-width: 761px) {
