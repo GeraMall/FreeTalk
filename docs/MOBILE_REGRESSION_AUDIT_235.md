@@ -25,10 +25,15 @@ was changed by this audit.
   parser even though the public invitation flow uses it. Android now accepts
   both `room` and `join` query parameters on its allowlisted hosts; the Apple
   owner added the corresponding parsing fix and test.
-- **Presentation state:** Android focus could refer to a participant's obsolete
-  media source after camera shutdown. The platform owners are replacing this
-  with source-aware resolution and testing camera-off, peer departure and
-  participant count changes.
+- **Presentation state:** focus could refer to a participant's obsolete media
+  source after camera shutdown. The native implementations now resolve the
+  participant and source together, restore voice presentation after video stops,
+  and retain the peer avatar when the user expands their own camera.
+- **Android remote video restart:** local capture alone was insufficient to
+  establish that the other participant received restarted video. A transport
+  regression found reused capture identity and stale receiver classification.
+  Capture tracks now have distinct IDs, the video sender is retained across
+  toggles, and negotiated MID mapping is authoritative for received media.
 - **Incoming iOS direct calls:** resolving only a chat ID was insufficient to
   choose the direct-call layout. The Apple owner now loads the attached chat
   after joining, including incoming invitations and pasted room links.
@@ -84,6 +89,53 @@ networks remains a separate validation requirement.
   `scripts/android/build-beta.ps1` targets Tauri Android and must not be used to
   replace `io.freetalk.mobile`.
 
-Current test results and artifact hashes are to be recorded by the platform
-owners after their exact final source/package runs. Previous reports are
-historical evidence only, not results for 235.
+Results below refer to the exact tested source/package. Previous release
+reports are historical evidence only, not results for 235. Apple final UI and
+package evidence is tracked by the Apple platform owner while its CI completes.
+
+## Android package and completed checks
+
+Production APK source: `a09b78b`. The later `f149d67` changes only the debug
+preview's camera-button state; it does not change the packaged production code.
+Package: `outputs/mobile/beta235/Trlka_0.4.0-beta.235_android.apk`, 87,847,626 bytes.
+SHA-256: `4a0b54ead18a3e77b8905f17349af489494a2bb442584979fe604219e828142f`.
+
+- The current JVM XML reports 17 suites / 67 tests, zero failures or errors.
+  Lint reports zero errors, with 47 warnings and 7 hints remaining; this is not
+  a claim of a warning-free project.
+- `final-polished-instrumentation.txt` reports `OK (18 tests)` in 53.012 seconds.
+  The opt-in browser interop case is run separately, not counted as a network
+  success merely because the default suite completed.
+- `composer-320-instrumentation.txt` and `composer-360-instrumentation.txt` each
+  pass their keyboard, composer and GIF/sticker menu case at the respective
+  narrow phone width.
+- `stable-video-three-cycles.txt` passes the two-native-peer test with three
+  camera restarts and a camera-facing switch on the same peer connection,
+  sender and receiver. The test asserts decoded remote frames and one video
+  m-line rather than only local capture state.
+- `browser-camera-relay-interop.txt` passes the real browser/native interop
+  case in 43.085 seconds. The paired web evidence is
+  `D:/DevCache/trlka-web-calls-235/output/playwright/android-browser-interop-result.txt`.
+  It records an eventual connected relay path, both audio RTP counters at 15,
+  and three new camera tracks decoded by Android: cumulative frame counts
+  6 / 14 / 22 (320×180, then 640×360 twice). The remote camera state clears
+  between cycles. This is a short functional interop check, not a performance
+  or 2K-quality benchmark; the harness also recorded earlier connection retries.
+- `upgrade-release-runtime.txt` records 234 → 235 installation with the same
+  package UID 10270 and three successful release/R8/JNI audio factory + SDP
+  probes. Signing-certificate continuity, ZIP alignment and all six native
+  libraries' 16 KB alignment were checked during packaging. The test AVD's
+  crash buffer was cleared before those probes and
+  `final-release-crash-buffer.txt` is empty afterward.
+
+The latest visual pass also covers the user's whole-mobile-app feedback:
+compact circular call controls with labels below, a clearly labelled native
+Chat action, shared primary/header controls, scoped bundled settings styling,
+and a composer secondary-actions menu. Home, recent calls, Friends and History
+now use theme-aware surfaces; the light-theme dark-on-dark card regression was
+reproduced and corrected. `home-light-checked.png` verifies both the hero and
+recent room card after correction. Android/iOS changes are native-app work;
+the separate Windows executable is only a mobile-web layout viewer.
+
+Physical Android/iPhone/tablet and long-running carrier/network coverage remains
+outside these emulator, browser and CI checks. No public update was published.
