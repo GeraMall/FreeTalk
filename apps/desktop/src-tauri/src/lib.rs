@@ -1,15 +1,19 @@
+#[cfg(target_os = "macos")]
+mod account_socket;
 #[cfg(desktop)]
 mod diagnostics;
 #[cfg(desktop)]
 mod food_webview;
 #[cfg(desktop)]
+mod macos_call_notifications;
+#[cfg(desktop)]
 mod macos_screen_audio;
 mod secure_session;
 mod signaling;
 #[cfg(desktop)]
-mod windows_screen;
-#[cfg(desktop)]
 mod video_player;
+#[cfg(desktop)]
+mod windows_screen;
 
 #[cfg(desktop)]
 #[derive(Default)]
@@ -482,6 +486,9 @@ pub fn run() {
             signaling::signaling_receive,
             signaling::signaling_send,
             signaling::signaling_close,
+            macos_call_notifications::macos_call_notifications_configure,
+            macos_call_notifications::macos_call_notifications_permission,
+            macos_call_notifications::macos_call_notifications_resolve,
             secure_session::secure_session_set,
             secure_session::secure_session_get,
             secure_session::secure_session_clear,
@@ -518,6 +525,8 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             use tauri::Manager;
+            #[cfg(target_os = "macos")]
+            macos_call_notifications::initialize(app.handle());
 
             let first_launch_marker = app
                 .path()
@@ -532,20 +541,17 @@ pub fn run() {
                     eprintln!("Could not enable first-launch autostart: {error}");
                 }
             }
-            let mut window = internal_webview(
-                app,
-                "main",
-                tauri::WebviewUrl::App("index.html".into()),
-            )
-            .title("Trlka")
-            .inner_size(1454.0, 903.0)
-            .min_inner_size(797.0, 714.0)
-            .resizable(true)
-            .maximizable(true)
-            .minimizable(true)
-            .closable(true)
-            .maximized(first_launch)
-            .center();
+            let mut window =
+                internal_webview(app, "main", tauri::WebviewUrl::App("index.html".into()))
+                    .title("Trlka")
+                    .inner_size(1454.0, 903.0)
+                    .min_inner_size(797.0, 714.0)
+                    .resizable(true)
+                    .maximizable(true)
+                    .minimizable(true)
+                    .closable(true)
+                    .maximized(first_launch)
+                    .center();
 
             #[cfg(target_os = "windows")]
             {
@@ -559,7 +565,9 @@ pub fn run() {
                     .inner_size(1120.0, 690.0)
                     .min_inner_size(780.0, 520.0)
                     .maximized(false)
-                    .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
+                    .background_throttling(
+                        tauri::utils::config::BackgroundThrottlingPolicy::Disabled,
+                    );
             }
 
             let main_window = window.build()?;

@@ -26,11 +26,15 @@ struct ConnectionControl {
     generation: u64,
     commands: mpsc::UnboundedSender<NativeCommand>,
     events: Arc<Mutex<mpsc::UnboundedReceiver<NativeSignalEvent>>>,
+    #[cfg(target_os = "macos")]
+    account: bool,
 }
 
-enum NativeCommand {
+pub(crate) enum NativeCommand {
     Send(String),
     Close,
+    #[cfg(target_os = "macos")]
+    Reconnect,
 }
 
 #[derive(Clone, Serialize)]
@@ -87,14 +91,20 @@ fn validate_url(raw: &str) -> Result<(), String> {
     let host = url
         .host_str()
         .ok_or_else(|| "В адресе сигналинга отсутствует хост".to_string())?;
-    let production = url.scheme() == "wss" && matches!(host, PRODUCTION_SIGNALING_HOST | MOSCOW_SIGNALING_HOST)
-        && url.username().is_empty() && url.password().is_none()
+    let production = url.scheme() == "wss"
+        && matches!(host, PRODUCTION_SIGNALING_HOST | MOSCOW_SIGNALING_HOST)
+        && url.username().is_empty()
+        && url.password().is_none()
         && matches!(url.port(), None | Some(443));
     let local = url.scheme() == "ws" && matches!(host, "127.0.0.1" | "localhost" | "::1");
     if !production && !local {
         return Err("Нативный сигналинг разрешён только для сервера Trlka".to_string());
     }
-    let account_path = if production { "/api/v1/chats/realtime" } else { "/v1/chats/realtime" };
+    let account_path = if production {
+        "/api/v1/chats/realtime"
+    } else {
+        "/v1/chats/realtime"
+    };
     if url.path() != "/ws" && url.path() != account_path {
         return Err("Некорректный путь сигналинга".to_string());
     }
@@ -127,6 +137,7 @@ pub async fn signaling_connect(
     state: State<'_, NativeSignalingState>,
     connection_id: String,
     url: String,
+    account_user_id: Option<String>,
 ) -> Result<(), String> {
     validate_url(&url)?;
     if connection_id.is_empty()
@@ -139,6 +150,16 @@ pub async fn signaling_connect(
     }
 
     let generation = state.next_generation.fetch_add(1, Ordering::Relaxed);
+    #[cfg(not(target_os = "macos"))]
+    let _ = account_user_id;
+    #[cfg(target_os = "macos")]
+    let account = Url::parse(&url).is_ok_and(|url| url.path() != "/ws");
+    #[cfg(target_os = "macos")]
+    if account {
+        if let Some(owner) = account_user_id.as_deref() {
+            crate::macos_call_notifications::register_connection(&connection_id, generation, owner);
+        }
+    }
     let (commands, receiver) = mpsc::unbounded_channel();
     let (events, event_receiver) = mpsc::unbounded_channel();
     if let Some(previous) = state.connections.lock().await.insert(
@@ -147,6 +168,8 @@ pub async fn signaling_connect(
             generation,
             commands,
             events: Arc::new(Mutex::new(event_receiver)),
+            #[cfg(target_os = "macos")]
+            account,
         },
     ) {
         let _ = previous.commands.send(NativeCommand::Close);
@@ -211,6 +234,13 @@ pub async fn signaling_close(
     connection_id: String,
 ) -> Result<(), String> {
     if let Some(connection) = state.connections.lock().await.remove(&connection_id) {
+        #[cfg(target_os = "macos")]
+        if connection.account {
+            crate::macos_call_notifications::unregister_connection(
+                &connection_id,
+                connection.generation,
+            );
+        }
         let _ = connection.commands.send(NativeCommand::Close);
     }
     Ok(())
@@ -224,6 +254,31 @@ async fn run_connection(
     mut commands: mpsc::UnboundedReceiver<NativeCommand>,
     events: mpsc::UnboundedSender<NativeSignalEvent>,
 ) {
+    #[cfg(target_os = "macos")]
+    if Url::parse(&url).is_ok_and(|url| url.path() != "/ws") {
+        let notify_id = connection_id.clone();
+        let current_id = connection_id.clone();
+        let down_id = connection_id.clone();
+        crate::account_socket::run(
+            &url,
+            commands,
+            events.clone(),
+            move |data| crate::macos_call_notifications::observe(&notify_id, generation, data),
+            move || crate::macos_call_notifications::connection_current(&current_id, generation),
+            move || crate::macos_call_notifications::transport_down(&down_id, generation),
+        )
+        .await;
+        crate::macos_call_notifications::unregister_connection(&connection_id, generation);
+        let state = app.state::<NativeSignalingState>();
+        let mut connections = state.connections.lock().await;
+        if connections
+            .get(&connection_id)
+            .is_some_and(|connection| connection.generation == generation)
+        {
+            connections.remove(&connection_id);
+        }
+        return;
+    }
     let max_event_bytes = if Url::parse(&url).is_ok_and(|url| url.path() == "/ws") {
         MAX_SIGNAL_BYTES
     } else {
@@ -270,6 +325,8 @@ async fn run_connection(
                             let _ = writer.close().await;
                             break;
                         }
+                        #[cfg(target_os = "macos")]
+                        Some(NativeCommand::Reconnect) => { break; }
                     },
                     incoming = reader.next() => match incoming {
                         Some(Ok(Message::Text(value))) if value.len() <= max_event_bytes => {
@@ -329,6 +386,18 @@ async fn run_connection(
     }
 }
 
+#[cfg(target_os = "macos")]
+pub fn resume_account_connections(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<NativeSignalingState>();
+        for connection in state.connections.lock().await.values() {
+            if connection.account {
+                let _ = connection.commands.send(NativeCommand::Reconnect);
+            }
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::{message_metadata, validate_message, validate_url, NativeSignalEvent};
@@ -336,8 +405,12 @@ mod tests {
     #[test]
     fn only_allows_freetalk_or_local_signaling() {
         assert!(validate_url("wss://freetalk.191-44-38-60.sslip.io/ws?room=ABCDEFGH2345").is_ok());
-        assert!(validate_url("wss://freetalk.185-225-201-129.sslip.io/ws?room=ABCDEFGH2345").is_ok());
-        assert!(validate_url("wss://freetalk.185-225-201-129.sslip.io/api/v1/chats/realtime").is_ok());
+        assert!(
+            validate_url("wss://freetalk.185-225-201-129.sslip.io/ws?room=ABCDEFGH2345").is_ok()
+        );
+        assert!(
+            validate_url("wss://freetalk.185-225-201-129.sslip.io/api/v1/chats/realtime").is_ok()
+        );
         assert!(validate_url("wss://freetalk.185-225-201-129.sslip.io.attacker.test/ws").is_err());
         assert!(validate_url("wss://user@freetalk.185-225-201-129.sslip.io/ws").is_err());
         assert!(validate_url("wss://freetalk.185-225-201-129.sslip.io:444/ws").is_err());

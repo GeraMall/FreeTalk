@@ -1,6 +1,6 @@
 [package]
 name = "freetalk"
-version = "0.4.0-beta.236"
+version = "0.4.0-beta.237"
 description = "Trlka desktop voice chat"
 authors = ["Trlka contributors"]
 license = "MIT"
@@ -27,7 +27,7 @@ tauri-plugin-fs = "2"
 freetalk-secure-session = { path = "plugins/secure-session" }
 fs2 = "0.4"
 futures-util = "0.3"
-tokio = { version = "1", features = ["macros", "sync"] }
+tokio = { version = "1", features = ["macros", "sync", "time", "net"] }
 url = "2"
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
@@ -41,6 +41,7 @@ tokio-tungstenite = { version = "0.30", default-features = false, features = ["c
 
 [target.'cfg(target_os = "macos")'.dependencies]
 base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 screencapturekit = { version = "8.0.1", features = ["macos_13_0"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
