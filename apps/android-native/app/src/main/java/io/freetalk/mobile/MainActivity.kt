@@ -707,8 +707,8 @@ internal fun HomePage(
         item {
             Box(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xEE071D2D), Color(0xED0A1C38), Color(0xEF03101E))))
-                    .border(1.dp, Color(0x55376A8E), RoundedCornerShape(22.dp)),
+                    .background(MobileDesign.incoming)
+                    .border(1.dp, MobileDesign.stroke, RoundedCornerShape(22.dp)),
             ) {
                 Image(
                     painter = painterResource(R.drawable.freetalk_mascot), contentDescription = null,
@@ -717,57 +717,49 @@ internal fun HomePage(
                 )
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 24.dp)) {
                     MobileText(
-                        "СТАБИЛЬНАЯ СВЯЗЬ И РАБОТА БЕЗ VPN!", color = colors.primary,
+                        "СТАБИЛЬНАЯ СВЯЗЬ И РАБОТА БЕЗ VPN!", color = MobileDesign.accent,
                         fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp,
                     )
                     MobileText(
-                        "Добрый вечер,\n${user.displayName}", fontSize = 30.sp, lineHeight = 35.4.sp,
+                        "Добрый вечер,\n${user.displayName}", color = MobileDesign.text, fontSize = 30.sp, lineHeight = 35.4.sp,
                         fontWeight = FontWeight.Bold, letterSpacing = (-1.53).sp, modifier = Modifier.padding(top = 24.dp),
                     )
                     MobileText(
                         "Создайте приватную комнату или войдите по приглашению.",
-                        color = Color(0xFFAEBCCE), fontSize = 14.sp, lineHeight = 21.sp,
+                        color = MobileDesign.muted, fontSize = 14.sp, lineHeight = 21.sp,
                         modifier = Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 24.dp),
                     )
-                    Box(
-                        Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(11.dp))
-                            .background(cyanBlueGradient).clickable(onClick = onCreateRoom),
-                        contentAlignment = Alignment.Center,
+                    WebButton(
+                        onClick = onCreateRoom,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            WebIcon(WebIcons.MeetingRoom, null, tint = Color(0xFF031018), modifier = Modifier.size(27.dp))
-                            MobileText("Создать комнату", color = Color(0xFF031018), fontWeight = FontWeight.SemiBold, fontSize = 17.sp, modifier = Modifier.padding(start = 10.dp))
-                        }
+                        WebIcon(WebIcons.MeetingRoom, null, modifier = Modifier.size(22.dp))
+                        MobileText("Создать комнату", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.padding(start = 10.dp))
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         WebTextField(
-                            roomCode, { roomCode = it }, placeholder = { MobileText("Код или ссылка комнаты", color = Color(0xFF61758D)) },
-                            singleLine = true, modifier = Modifier.weight(1f).height(58.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                                unfocusedBorderColor = Color(0xFF29384E), focusedBorderColor = colors.primary,
-                                unfocusedContainerColor = Color(0xFF030C18), focusedContainerColor = Color(0xFF030C18),
-                            ),
+                            roomCode, { roomCode = it }, placeholder = { MobileText("Код или ссылка комнаты", color = MobileDesign.muted) },
+                            singleLine = true, modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
                         )
-                        Box(
-                            Modifier.padding(start = 8.dp).size(58.dp).clip(RoundedCornerShape(13.dp))
-                                .background(Color(0xB9051220)).border(1.dp, Color(0x553D9CAB), RoundedCornerShape(13.dp))
-                                .clickable(enabled = roomCode.isNotBlank()) { onJoinRoom(roomCode) },
-                            contentAlignment = Alignment.Center,
-                        ) { WebIcon(WebIcons.ArrowForward, "Войти", tint = if (roomCode.isBlank()) muted else colors.primary) }
+                        WebIconButton(
+                            onClick = { onJoinRoom(roomCode) }, enabled = roomCode.isNotBlank(),
+                            modifier = Modifier.padding(start = 8.dp).size(48.dp)
+                                .background(MobileDesign.input, CircleShape).border(1.dp, MobileDesign.stroke, CircleShape),
+                        ) { WebIcon(WebIcons.ArrowForward, "Войти", Modifier.size(22.dp), tint = if (roomCode.isBlank()) MobileDesign.muted else MobileDesign.accent) }
                     }
-                    if (roomId != null) MobileText("Комната: $roomId", color = good, modifier = Modifier.padding(top = 12.dp))
-                    if (status.isNotBlank()) MobileText(status, color = muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp))
+                    if (roomId != null) MobileText("Комната: $roomId", color = MobileDesign.accent, modifier = Modifier.padding(top = 12.dp))
+                    if (status.isNotBlank()) MobileText(status, color = MobileDesign.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp))
                 }
             }
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
                 Column {
-                    MobileText("ВАШИ ЗВОНКИ", color = colors.primary, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-                    MobileText("Недавние комнаты", fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp, modifier = Modifier.padding(top = 5.dp))
+                    MobileText("ВАШИ ЗВОНКИ", color = MobileDesign.accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                    MobileText("Недавние комнаты", color = MobileDesign.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp, modifier = Modifier.padding(top = 5.dp))
                 }
-                MobileText("Последние ${recentCalls.size}", color = muted, fontSize = 11.sp)
+                MobileText("Последние ${recentCalls.size}", color = MobileDesign.muted, fontSize = 11.sp)
             }
         }
         if (recentCalls.isEmpty()) {
