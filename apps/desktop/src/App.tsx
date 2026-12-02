@@ -54,6 +54,7 @@ import { emitChatInteraction } from './lib/chat-interactions';
 import { markVoiceActivity, setCallActive } from './lib/presence-activity';
 import { queueCallTimeoutNotice, startServiceDelivery } from './lib/service-chat';
 import { IncomingCallRingtone } from './lib/incoming-call-ringtone';
+import { IncomingCallState } from './lib/incoming-call-state';
 import {
   VideoManager,
   ScreenCaptureCancelledError,
@@ -223,6 +224,7 @@ export function App() {
   const [callChatId, setCallChatId] = useState<string>();
   const callChatRef = useRef<string | undefined>(undefined);
   const pendingChatRing = useRef(false);
+  const pendingChatRingAttempts = useRef(0);
   const [callTitle, setCallTitle] = useState('Комната Trlka');
   const { muted, deafened, setMuted, setDeafened } = useCallAudioControls();
   const callAudioStateRef = useRef({ muted, deafened });
@@ -311,6 +313,11 @@ export function App() {
   const notificationSounds = useRef(new NotificationSounds());
   const incomingCallRingtone = useRef(new IncomingCallRingtone());
   const incomingCallRef = useRef<IncomingCallInvitation | undefined>(undefined);
+  const incomingCallState = useRef<IncomingCallState | undefined>(undefined);
+  const incomingResponse = useRef<object | undefined>(undefined);
+  const incomingAccountId = accountUser?.id;
+  const incomingAccountRef = useRef(incomingAccountId);
+  incomingAccountRef.current = incomingAccountId;
   const settingsRef = useRef(settings);
   const updateCallBusy = useRef(false);
   updateCallBusy.current = Boolean(
@@ -461,49 +468,90 @@ export function App() {
 
   useEffect(() => {
     const ringtone = incomingCallRingtone.current;
-    if (!accountUser) {
+    incomingCallRef.current = undefined;
+    setIncomingCall(undefined);
+    setIncomingCallBusy(false);
+    incomingResponse.current = undefined;
+    if (!incomingAccountId) {
       ringtone.stop();
-      setIncomingCall(undefined);
       return;
     }
-    const realtime = new ChatRealtimeClient((event) => {
-      if (event.type === 'incoming-call') {
-        const invitation: IncomingCallInvitation = {
-          invitationId: event.invitationId,
-          roomId: event.roomId,
-          inviter: event.inviter,
-          expiresAt: event.expiresAt,
-        };
-        setIncomingCall(invitation);
-        setIncomingCallBusy(false);
-        void ringtone.start(settingsRef.current);
-      } else if (
-        event.type === 'call-invitation-resolved' &&
-        incomingCallRef.current?.invitationId === event.invitationId
-      ) {
+    let disposed = false;
+    let reconciling = false;
+    const state = new IncomingCallState((invitation) => {
+      const previous = incomingCallRef.current;
+      incomingCallRef.current = invitation;
+      setIncomingCall(invitation);
+      setIncomingCallBusy(false);
+      if (invitation) void ringtone.start(settingsRef.current);
+      else {
         ringtone.stop();
-        closeIncomingCallNotification(event.invitationId);
-        setIncomingCall(undefined);
-        setIncomingCallBusy(false);
-      } else if (
-        event.type === 'call-invitation-resolved' &&
-        (event.status === 'declined' || event.status === 'missed') &&
-        event.roomId === pendingRoomId.current &&
-        event.inviteeId
-      ) {
-        setDismissedWaitingParticipantIds((current) => {
-          const next = new Set(current);
-          next.add(event.inviteeId!);
-          return next;
-        });
+        if (previous) closeIncomingCallNotification(previous.invitationId);
       }
     });
+    incomingCallState.current = state;
+    const reconcile = async () => {
+      if (disposed || reconciling) return;
+      reconciling = true;
+      const revision = state.snapshotRevision;
+      try {
+        const result = await accountClient.request<{ invitations: unknown[] }>(
+          '/v1/me/call-invitations',
+        );
+        if (
+          !disposed &&
+          incomingAccountRef.current === incomingAccountId &&
+          Array.isArray(result.invitations)
+        )
+          state.reconcile(result.invitations, revision);
+      } catch {
+        // A transport failure does not cancel a still-live incoming invitation.
+      } finally {
+        reconciling = false;
+      }
+    };
+    const realtime = new ChatRealtimeClient(
+      (event) => {
+        if (event.type === 'incoming-call' || event.type === 'call-invitation-resolved')
+          state.receive(event);
+        if (
+          event.type === 'call-invitation-resolved' &&
+          (event.status === 'declined' || event.status === 'missed') &&
+          event.roomId === pendingRoomId.current &&
+          event.inviteeId
+        ) {
+          setDismissedWaitingParticipantIds((current) => {
+            const next = new Set(current);
+            next.add(event.inviteeId!);
+            return next;
+          });
+        }
+      },
+      undefined,
+      () => void reconcile(),
+    );
+    const resume = () => {
+      if (document.visibilityState === 'visible') void reconcile();
+    };
+    window.addEventListener('focus', resume);
+    window.addEventListener('pageshow', resume);
+    document.addEventListener('visibilitychange', resume);
+    const recovery = window.setInterval(() => {
+      if (!realtime.connected) resume();
+    }, 5_000);
     realtime.start();
     return () => {
+      disposed = true;
+      state.stop();
+      if (incomingCallState.current === state) incomingCallState.current = undefined;
       realtime.stop();
       ringtone.stop();
+      window.clearInterval(recovery);
+      window.removeEventListener('focus', resume);
+      window.removeEventListener('pageshow', resume);
+      document.removeEventListener('visibilitychange', resume);
     };
-  }, [accountUser]);
+  }, [incomingAccountId]);
 
   useEffect(() => {
     if (!incomingCall) return;
@@ -515,6 +563,7 @@ export function App() {
       setIncomingCallSeconds(seconds);
       if (seconds === 0) {
         incomingCallRingtone.current.stop();
+        incomingCallState.current?.resolve(incomingCall.invitationId);
         setIncomingCall(undefined);
       }
     };
@@ -524,6 +573,8 @@ export function App() {
   }, [incomingCall]);
 
   const cleanup = useCallback(() => {
+    pendingChatRing.current = false;
+    pendingChatRingAttempts.current = 0;
     callGeneration.current++;
     audioActionVersion.current++;
     if (callExitTimer.current) window.clearTimeout(callExitTimer.current);
@@ -1227,6 +1278,7 @@ export function App() {
     conversationPeerJoined.current = !create;
     joinedRoom.current = false;
     pendingChatRing.current = create && Boolean(options.chatId);
+    pendingChatRingAttempts.current = 0;
     callChatRef.current = options.chatId;
     setCallChatId(options.chatId);
     setConversationHidden(false);
@@ -1473,7 +1525,6 @@ export function App() {
           setRoomDestination(authoritativeChatId ? 'chats' : 'room');
         }
         if (pendingChatRing.current) {
-          pendingChatRing.current = false;
           const userIds = result.call.memberIds
             .filter(
               (id) =>
@@ -1481,18 +1532,21 @@ export function App() {
                 !result.call.participants.some((person) => person.userId === id),
             )
             .slice(0, 7);
-          if (userIds.length)
-            await accountClient
-              .request(`/v1/calls/${roomId}/invitations`, {
+          if (userIds.length) {
+            pendingChatRingAttempts.current += 1;
+            try {
+              await accountClient.request(`/v1/calls/${roomId}/invitations`, {
                 method: 'POST',
                 body: JSON.stringify({ userIds }),
-              })
-              .catch(() => {
-                if (!disposed)
-                  setNotice(
-                    'Не удалось отправить вызов. Собеседники могут присоединиться из чата.',
-                  );
               });
+              if (!disposed) pendingChatRing.current = false;
+            } catch {
+              if (!disposed && pendingChatRingAttempts.current >= 3) {
+                pendingChatRing.current = false;
+                setNotice('Не удалось отправить вызов. Собеседники могут присоединиться из чата.');
+              }
+            }
+          } else pendingChatRing.current = false;
         }
       } catch {
         /* The signaling service may still be registering the room. */
@@ -1749,6 +1803,10 @@ export function App() {
   };
 
   const logoutAccount = async () => {
+    incomingCallState.current?.stop();
+    incomingResponse.current = undefined;
+    incomingCallRingtone.current.stop();
+    setIncomingCall(undefined);
     browserResume.current = undefined;
     clearBrowserActiveCall();
     cleanup();
@@ -1804,7 +1862,11 @@ export function App() {
 
   const respondToIncomingCall = async (action: 'accept' | 'decline') => {
     const invitation = incomingCallRef.current;
-    if (!invitation || incomingCallBusy) return;
+    const accountId = incomingAccountRef.current;
+    if (!invitation || !accountId || incomingResponse.current) return;
+    const operation = {};
+    incomingResponse.current = operation;
+    incomingCallRingtone.current.stop();
     setIncomingCallBusy(true);
     try {
       const result = await accountClient.request<{
@@ -1813,9 +1875,13 @@ export function App() {
         method: 'POST',
         body: JSON.stringify({ action }),
       });
+      if (incomingAccountRef.current !== accountId || incomingResponse.current !== operation)
+        return;
       incomingCallRingtone.current.stop();
+      incomingCallState.current?.resolve(invitation.invitationId);
       closeIncomingCallNotification(invitation.invitationId);
-      setIncomingCall(undefined);
+      if (incomingCallRef.current?.invitationId === invitation.invitationId)
+        setIncomingCall(undefined);
       if (action === 'accept') {
         if (roomId) {
           browserResume.current = undefined;
@@ -1828,11 +1894,17 @@ export function App() {
         });
       }
     } catch (caught) {
+      if (incomingResponse.current !== operation) return;
       incomingCallRingtone.current.stop();
-      setIncomingCall(undefined);
+      incomingCallState.current?.resolve(invitation.invitationId);
+      if (incomingCallRef.current?.invitationId === invitation.invitationId)
+        setIncomingCall(undefined);
       setError(caught instanceof Error ? caught.message : 'Приглашение больше недоступно');
     } finally {
-      setIncomingCallBusy(false);
+      if (incomingResponse.current === operation) {
+        incomingResponse.current = undefined;
+        setIncomingCallBusy(false);
+      }
     }
   };
 
