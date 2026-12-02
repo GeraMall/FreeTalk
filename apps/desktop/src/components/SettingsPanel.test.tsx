@@ -8,6 +8,7 @@ import { defaultSettings } from '../lib/settings';
 import { SettingsPanel } from './SettingsPanel';
 import { t } from '../lib/app-language';
 import { NotificationSounds } from '../lib/notification-sounds';
+import { INCOMING_CALL_RINGTONE_URL } from '../lib/incoming-call-ringtone';
 import recordingStartSound from '../assets/recording-start.mp3';
 
 afterEach(() => {
@@ -176,7 +177,7 @@ describe('SettingsPanel profile actions', () => {
     fireEvent.click(getByRole('button', { name: 'Прослушать звук: Микрофон выключен' }));
     expect(audio).toHaveBeenLastCalledWith('/sounds/microphone-disabled.mp3');
     fireEvent.click(getByRole('button', { name: 'Прослушать звук: Входящий звонок' }));
-    expect(audio).toHaveBeenLastCalledWith('/sounds/incoming-call.wav');
+    expect(audio).toHaveBeenLastCalledWith(INCOMING_CALL_RINGTONE_URL);
     fireEvent.click(getByRole('switch', { name: 'Микрофон выключен' }));
     expect(onVideoSetting).toHaveBeenCalledWith({ microphoneDisabledSound: false });
   });
