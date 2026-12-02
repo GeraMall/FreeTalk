@@ -23139,6 +23139,20 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
     height: 100dvh;
     min-height: 100dvh;
   }
+  .browser-platform-gate {
+    height: 100dvh;
+    min-height: 0;
+    max-height: 100dvh;
+    overflow-y: auto;
+    align-items: start;
+    overscroll-behavior-y: contain;
+    background: var(--ui-surface0-100, #040b14);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  }
+  .browser-platform-card {
+    background: var(--ui-surface1-100, #101e2e);
+    box-shadow: none;
+  }
   .mobile-account-shell,
   .mobile-settings-modal,
   .mobile-bottom-navigation {
