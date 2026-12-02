@@ -14,6 +14,7 @@ assert.equal(database.pathname, '/trlka_voip_lab', 'Lab requires a dedicated dis
 assert.equal(process.env.NODE_ENV, 'test');
 const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
 const { Pool } = require('pg');
+const { WebSocket } = require('ws');
 // Workspace exports point to TS source for Vite/Vitest. The lab starts plain
 // Node against compiled API output, so resolve the compiled workspace packages
 // as the packaged production API does. Only this disposable CI checkout changes.
@@ -42,6 +43,7 @@ mkdirSync(output, { recursive: true });
 const checks = [];
 const sessions = [];
 const users = [];
+const sockets = [];
 let child;
 let deliveryDB;
 let log = '';
@@ -87,6 +89,26 @@ async function participantEvent(event, roomId, session, displayName) {
     signal: AbortSignal.timeout(8_000),
   });
   assert.equal(response.status, 200, `Internal participant ${event} failed`);
+}
+
+async function realtime(session) {
+  const socket = new WebSocket(base.replace('http:', 'ws:') + '/v1/chats/realtime');
+  sockets.push(socket);
+  const messages = [];
+  socket.on('message', (data) => messages.push(JSON.parse(data.toString())));
+  await once(socket, 'open');
+  socket.send(JSON.stringify({ type: 'authenticate', token: session.token }));
+  const waitFor = async (predicate) => {
+    const until = Date.now() + 5000;
+    while (Date.now() < until) {
+      const message = messages.find(predicate);
+      if (message) return message;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error('Expected realtime message was not delivered');
+  };
+  await waitFor((message) => message.type === 'ready');
+  return { socket, messages, waitFor };
 }
 
 try {
@@ -208,6 +230,48 @@ try {
     [inviteID, call.id, room, caller.userID, recipient.userID, chat.id],
   );
   const path = `/v1/call-invitations/${inviteID}`;
+  const recoveryPath = '/v1/me/call-invitations';
+  await http('GET', recoveryPath, undefined, undefined, 401);
+  assert.deepEqual((await http('GET', recoveryPath, outsider)).invitations, []);
+  assert.deepEqual((await http('GET', recoveryPath, caller)).invitations, []);
+  const recoveryResponse = await fetch(base + recoveryPath, {
+    headers: { authorization: `Bearer ${recipient.token}` },
+    signal: AbortSignal.timeout(8000),
+  });
+  assert.equal(recoveryResponse.status, 200);
+  assert.equal(recoveryResponse.headers.get('cache-control'), 'private, no-store');
+  const recovered = (await recoveryResponse.json()).invitations;
+  assert.equal(recovered.length, 1);
+  assert.equal(recovered[0].invitationId, inviteID);
+  assert.equal(recovered[0].type, 'incoming-call');
+  assert.equal(recovered[0].roomId, room);
+  assert.equal(recovered[0].inviter.id, caller.userID);
+  checks.push(
+    'Pending recovery snapshot requires authentication, isolates recipients and is private/no-store',
+  );
+
+  const firstRealtime = await realtime(recipient);
+  await firstRealtime.waitFor(
+    (message) => message.type === 'incoming-call' && message.invitationId === inviteID,
+  );
+  assert.equal(firstRealtime.messages[0].type, 'ready');
+  const secondRealtime = await realtime(sibling);
+  await secondRealtime.waitFor(
+    (message) => message.type === 'incoming-call' && message.invitationId === inviteID,
+  );
+  assert.equal(
+    firstRealtime.messages.filter((message) => message.type === 'incoming-call').length,
+    1,
+    'A second socket replay broadcast another ring to the original socket',
+  );
+  firstRealtime.socket.terminate();
+  const reconnected = await realtime(recipient);
+  await reconnected.waitFor(
+    (message) => message.type === 'incoming-call' && message.invitationId === inviteID,
+  );
+  checks.push(
+    'Real authenticated WebSocket replays only after ready, survives reconnect and does not re-ring sibling devices',
+  );
   // Execute the actual delivery/claim SQL with a local transport boundary. No APNs
   // credential or external network is used, and a second event cannot ring twice.
   const { deliverAppleIncomingCall, pruneAppleVoipState } =
@@ -239,12 +303,26 @@ try {
   assert.equal(pending.roomId, room);
   await http('POST', path + '/respond', outsider, { action: 'accept' }, 409);
   await http('POST', path + '/respond', recipient, { action: 'accept' });
+  await reconnected.waitFor(
+    (message) => message.type === 'call-invitation-resolved' && message.invitationId === inviteID,
+  );
+  assert.deepEqual((await http('GET', recoveryPath, recipient)).invitations, []);
+  const answeredReconnect = await realtime(recipient);
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal(
+    answeredReconnect.messages.some((message) => message.type === 'incoming-call'),
+    false,
+  );
+  checks.push(
+    'Accept resolution reaches realtime and an answered call is absent from HTTP/reconnect recovery',
+  );
   assert.equal((await http('GET', path, recipient)).invitation.status, 'accepted');
   await http('POST', path + '/respond', sibling, { action: 'accept' }, 409);
   checks.push('Invite status is recipient-only; successful answer is authoritative and single-use');
   await http('POST', path + '/respond', sibling, { action: 'decline' }, 409);
   await http('POST', path + '/respond', recipient, { action: 'decline' });
   assert.equal((await http('GET', path, recipient)).invitation.status, 'declined');
+  assert.deepEqual((await http('GET', recoveryPath, recipient)).invitations, []);
   await pool.query(
     "UPDATE call_invitations SET status='pending',accepted_session_id=NULL WHERE id=$1",
     [inviteID],
@@ -262,6 +340,7 @@ try {
     [inviteID],
   );
   assert.equal((await http('GET', path, recipient)).invitation.status, 'missed');
+  assert.deepEqual((await http('GET', recoveryPath, recipient)).invitations, []);
   await http('POST', path + '/respond', recipient, { action: 'accept' }, 409);
   await pool.query(
     "UPDATE call_invitations SET status='pending',expires_at=now()+interval '1 minute' WHERE id=$1",
@@ -272,19 +351,55 @@ try {
     caller.userID,
   ]);
   assert.equal((await http('GET', path, recipient)).invitation.status, 'missed');
+  assert.deepEqual((await http('GET', recoveryPath, recipient)).invitations, []);
   await http('POST', path + '/respond', recipient, { action: 'accept' }, 409);
   await pool.query('UPDATE call_participants SET left_at=NULL WHERE call_id=$1 AND user_id=$2', [
     call.id,
     caller.userID,
   ]);
+  await pool.query(
+    "UPDATE call_invitations SET status='pending',expires_at=now()+interval '30 seconds' WHERE id=$1",
+    [inviteID],
+  );
+  await pool.query('INSERT INTO blocks(blocker_id,blocked_id) VALUES($1,$2)', [
+    recipient.userID,
+    caller.userID,
+  ]);
+  assert.deepEqual((await http('GET', recoveryPath, recipient)).invitations, []);
+  await pool.query('DELETE FROM blocks WHERE blocker_id=$1 AND blocked_id=$2', [
+    recipient.userID,
+    caller.userID,
+  ]);
+  await pool.query(
+    "UPDATE call_invitations SET status='pending',expires_at=now()+interval '30 seconds' WHERE id=$1",
+    [inviteID],
+  );
+  await pool.query('UPDATE chat_members SET left_at=now() WHERE chat_id=$1 AND user_id=$2', [
+    chat.id,
+    recipient.userID,
+  ]);
+  assert.deepEqual((await http('GET', recoveryPath, recipient)).invitations, []);
+  await pool.query('UPDATE chat_members SET left_at=NULL WHERE chat_id=$1 AND user_id=$2', [
+    chat.id,
+    recipient.userID,
+  ]);
+  checks.push(
+    'Recovery excludes declined, expired, abandoned, blocked or removed-member invitations using live authority',
+  );
+  await pool.query(
+    "UPDATE call_invitations SET status='pending',expires_at=now()+interval '30 seconds' WHERE id=$1",
+    [inviteID],
+  );
   await pool.query('UPDATE call_sessions SET ended_at=now() WHERE id=$1', [call.id]);
   assert.equal((await http('GET', path, recipient)).invitation.status, 'missed');
+  assert.deepEqual((await http('GET', recoveryPath, recipient)).invitations, []);
   await http('POST', path + '/respond', recipient, { action: 'accept' }, 409);
   checks.push('Expired or ended calls cannot be answered from a delayed notification');
 
   await pool.query('UPDATE sessions SET revoked_at=now() WHERE id=$1', [recipient.id]);
   await http('PUT', endpoint, recipient, { token: tokenA, environment: 'sandbox' }, 401);
   await http('GET', path, recipient, undefined, 401);
+  await http('GET', recoveryPath, recipient, undefined, 401);
   await pool.query('UPDATE sessions SET revoked_at=now() WHERE id=$1', [sibling.id]);
   assert.equal(
     await device(sibling.id),
@@ -320,6 +435,7 @@ try {
   console.log(JSON.stringify({ ok: true, checks }));
 } finally {
   writeFileSync(new URL('api.log', output), log);
+  for (const socket of sockets) socket.terminate();
   if (child && child.exitCode === null) {
     child.kill('SIGTERM');
     await once(child, 'exit');

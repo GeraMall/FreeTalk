@@ -1,9 +1,9 @@
-name: Apple VoIP API integration
+name: Incoming call and Apple VoIP API integration
 
 on:
   workflow_dispatch:
   push:
-    branches: [feat/apple-voip-push]
+    branches: [feat/apple-voip-push, fix/reliable-incoming-api57]
     paths:
       - apps/api/**
       - scripts/tests/apple-voip-pg.mjs

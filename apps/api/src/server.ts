@@ -39,6 +39,7 @@ import { registerQrLoginRoutes } from './qr-login.js';
 import { registerWebPush, startWebPush } from './web-push.js';
 import { configureAppleVoip, registerAppleVoip } from './apple-voip.js';
 import { resolveUnavailableCallInvitations } from './call-invitation-state.js';
+import { readPendingCallInvitations } from './pending-call-invitations.js';
 import {
   registerServiceChat,
   startSupportDelivery,
@@ -279,6 +280,12 @@ app.get('/v1/chats/realtime', { websocket: true }, (socket, request) => {
           authenticatedUserId = undefined;
           socket.close(1011, 'Ready message failed');
         }
+        if (authenticated)
+          void chatRealtimeHub
+            .replayPending(user.id, socket, () => readPendingCallInvitations(user.id))
+            .catch((error: unknown) =>
+              app.log.warn({ err: error }, 'Incoming-call recovery failed'),
+            );
       } catch {
         socket.close(1008, 'Invalid authentication');
       }

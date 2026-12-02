@@ -14,6 +14,7 @@ import { resolveLinkPreview, resolvePreviewImage } from './link-preview.js';
 import { sendIncomingCallPush } from './web-push.js';
 import { deliverAppleIncomingCall, pruneAppleVoipState } from './apple-voip.js';
 import { liveInvitationSql, resolveUnavailableCallInvitations } from './call-invitation-state.js';
+import { readPendingCallInvitations } from './pending-call-invitations.js';
 import { registerChatCollections } from './chat-collections.js';
 import { ensureCallRoomScope, readCallRoomAccess } from './call-room-access.js';
 import {
@@ -2489,6 +2490,13 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
       })),
       timeoutSeconds: CALL_INVITATION_TTL_MS / 1_000,
     });
+  });
+
+  app.get('/v1/me/call-invitations', async (request, reply) => {
+    const user = await requireUser(request, reply);
+    if (!user) return;
+    reply.header('Cache-Control', 'private, no-store');
+    return { invitations: await readPendingCallInvitations(user.id) };
   });
 
   app.get('/v1/call-invitations/:invitationId', async (request, reply) => {
