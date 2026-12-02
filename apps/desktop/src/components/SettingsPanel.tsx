@@ -40,6 +40,7 @@ import {
   X,
 } from 'lucide-react';
 import { useMobileLayout } from '../lib/mobile-layout';
+import { setMobileQrShortcut, useMobileQrShortcut } from '../lib/mobile-navigation-preference';
 import { CHAT_TEXT_BASE_SCALE, type LocalSettings } from '../lib/settings';
 import {
   prepareAvatar,
@@ -185,6 +186,7 @@ export function SettingsPanel({
   onClearChatCache,
 }: SettingsPanelProps) {
   const mobileLayout = useMobileLayout();
+  const showMobileQr = useMobileQrShortcut();
   const [scanQr, setScanQr] = useState(false);
   const [tab, setTab] = useState<SettingsTab | null>(() =>
     mobileLayout && initialTab === 'audio' ? null : initialTab,
@@ -348,60 +350,138 @@ export function SettingsPanel({
             )}
           </div>
           <nav aria-label={t('Разделы настроек')}>
-            <TabButton
-              active={tab === 'audio'}
-              icon={<AudioLines />}
-              label={t('Аудио')}
-              onClick={() => setTab('audio')}
-            />
-            <TabButton
-              active={tab === 'profile'}
-              icon={<UserRound />}
-              label={t('Профиль')}
-              onClick={() => setTab('profile')}
-            />
-            <TabButton
-              active={tab === 'interface'}
-              icon={<PanelsTopLeft />}
-              label={t('Интерфейс')}
-              onClick={() => setTab('interface')}
-            />
-            <TabButton
-              active={tab === 'video'}
-              icon={<Video />}
-              label={t('Видео и звуки')}
-              onClick={() => setTab('video')}
-            />
-            <TabButton
-              active={tab === 'devices'}
-              icon={<MonitorSpeaker />}
-              label={t('Устройства')}
-              onClick={() => setTab('devices')}
-            />
-            <TabButton
-              active={tab === 'recording'}
-              icon={<CircleDot />}
-              label={t('Запись')}
-              onClick={() => setTab('recording')}
-            />
-            <TabButton
-              active={tab === 'chats'}
-              icon={<MessageCircle />}
-              label={t('Чаты')}
-              onClick={() => setTab('chats')}
-            />
-            <TabButton
-              active={tab === 'about'}
-              icon={<Info />}
-              label={t('О приложении')}
-              onClick={() => setTab('about')}
-            />
+            {mobileLayout ? (
+              <>
+                <div className="mobile-settings-menu-group">
+                  <TabButton
+                    active={tab === 'profile'}
+                    icon={<UserRound />}
+                    label={t('Профиль')}
+                    description={t('Имя, аватар и информация о себе')}
+                    onClick={() => setTab('profile')}
+                  />
+                  <TabButton
+                    active={tab === 'interface'}
+                    icon={<PanelsTopLeft />}
+                    label={t('Интерфейс')}
+                    description={t('Тема приложения и синхронизация')}
+                    onClick={() => setTab('interface')}
+                  />
+                </div>
+                <div className="mobile-settings-menu-group">
+                  <TabButton
+                    active={tab === 'audio'}
+                    icon={<AudioLines />}
+                    label={t('Аудио')}
+                    description={t('Микрофон и качество связи')}
+                    onClick={() => setTab('audio')}
+                  />
+                  <TabButton
+                    active={tab === 'video'}
+                    icon={<Video />}
+                    label={t('Видео и звуки')}
+                    description={t('Камера, демонстрация и уведомления')}
+                    onClick={() => setTab('video')}
+                  />
+                  <TabButton
+                    active={tab === 'devices'}
+                    icon={<MonitorSpeaker />}
+                    label={t('Устройства')}
+                    description={t('Микрофон, камера и наушники')}
+                    onClick={() => setTab('devices')}
+                  />
+                  <TabButton
+                    active={tab === 'recording'}
+                    icon={<CircleDot />}
+                    label={t('Запись')}
+                    description={t('Сохранение разговоров на устройстве')}
+                    onClick={() => setTab('recording')}
+                  />
+                  <TabButton
+                    active={tab === 'chats'}
+                    icon={<MessageCircle />}
+                    label={t('Чаты')}
+                    description={t('Оформление сообщений')}
+                    onClick={() => setTab('chats')}
+                  />
+                </div>
+                <div className="mobile-settings-menu-group">
+                  {accountUser && (
+                    <button
+                      type="button"
+                      className="mobile-settings-qr-row"
+                      onClick={() => setScanQr(true)}
+                    >
+                      <QrCode aria-hidden="true" />
+                      <span>
+                        {t('Сканировать QR для входа')}
+                        <small>{t('Войти в TRLKA на компьютере')}</small>
+                      </span>
+                      <ChevronRight className="mobile-settings-chevron" aria-hidden="true" />
+                    </button>
+                  )}
+                  <TabButton
+                    active={tab === 'about'}
+                    icon={<Info />}
+                    label={t('О приложении')}
+                    description={t('Версия и информация')}
+                    onClick={() => setTab('about')}
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                <TabButton
+                  active={tab === 'audio'}
+                  icon={<AudioLines />}
+                  label={t('Аудио')}
+                  onClick={() => setTab('audio')}
+                />
+                <TabButton
+                  active={tab === 'profile'}
+                  icon={<UserRound />}
+                  label={t('Профиль')}
+                  onClick={() => setTab('profile')}
+                />
+                <TabButton
+                  active={tab === 'interface'}
+                  icon={<PanelsTopLeft />}
+                  label={t('Интерфейс')}
+                  onClick={() => setTab('interface')}
+                />
+                <TabButton
+                  active={tab === 'video'}
+                  icon={<Video />}
+                  label={t('Видео и звуки')}
+                  onClick={() => setTab('video')}
+                />
+                <TabButton
+                  active={tab === 'devices'}
+                  icon={<MonitorSpeaker />}
+                  label={t('Устройства')}
+                  onClick={() => setTab('devices')}
+                />
+                <TabButton
+                  active={tab === 'recording'}
+                  icon={<CircleDot />}
+                  label={t('Запись')}
+                  onClick={() => setTab('recording')}
+                />
+                <TabButton
+                  active={tab === 'chats'}
+                  icon={<MessageCircle />}
+                  label={t('Чаты')}
+                  onClick={() => setTab('chats')}
+                />
+                <TabButton
+                  active={tab === 'about'}
+                  icon={<Info />}
+                  label={t('О приложении')}
+                  onClick={() => setTab('about')}
+                />
+              </>
+            )}
           </nav>
-          {mobileLayout && accountUser && (
-            <button className="qr-login-trigger qr-scan-trigger" onClick={() => setScanQr(true)}>
-              <QrCode size={17} /> {t('Сканировать QR для входа')}
-            </button>
-          )}
           <button className="reset-settings" onClick={() => setConfirmReset(true)}>
             <RotateCcw size={16} />
             {t('Сбросить настройки')}
@@ -488,6 +568,16 @@ export function SettingsPanel({
                     <LanguagePicker />
                   </div>
                   <InterfaceAppearance />
+                  {mobileLayout && (
+                    <div className="chat-settings-group mobile-navigation-setting">
+                      <Toggle
+                        label={t('Кнопка QR в нижней панели')}
+                        description={t('Вход по QR останется доступен в настройках.')}
+                        checked={showMobileQr}
+                        onChange={setMobileQrShortcut}
+                      />
+                    </div>
+                  )}
                   <CallCardDesigner
                     name={accountUser?.displayName || settings.displayName}
                     avatar={accountUser?.avatarUrl || settings.avatarDataUrl}
@@ -665,6 +755,7 @@ export function SettingsPanel({
                 onClick={() => {
                   setConfirmReset(false);
                   interfaceTheme.choose('default');
+                  if (mobileLayout) setMobileQrShortcut(true);
                   onReset();
                 }}
               >
@@ -2520,21 +2611,27 @@ function TabButton({
   active,
   icon,
   label,
+  description,
   onClick,
 }: {
   active: boolean;
   icon: React.ReactNode;
   label: string;
+  description?: string;
   onClick(): void;
 }) {
   return (
     <button
       className={active ? 'active' : ''}
       aria-current={active ? 'page' : undefined}
+      aria-label={label}
       onClick={onClick}
     >
       {icon}
-      <span>{label}</span>
+      <span>
+        {label}
+        {description && <small>{description}</small>}
+      </span>
       <ChevronRight className="mobile-settings-chevron" aria-hidden="true" />
     </button>
   );

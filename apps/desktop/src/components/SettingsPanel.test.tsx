@@ -13,7 +13,9 @@ import recordingStartSound from '../assets/recording-start.mp3';
 afterEach(() => {
   cleanup();
   localStorage.removeItem('trlka.ui-language');
+  localStorage.removeItem('trlka.showBottomQR');
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const user: AccountUser = {
@@ -102,6 +104,29 @@ function renderProfile(
 }
 
 describe('SettingsPanel profile actions', () => {
+  it('uses grouped phone settings and keeps the QR scanner accessible when its shortcut is hidden', () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi
+        .fn()
+        .mockReturnValue({
+          matches: true,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        }),
+    );
+    const view = renderProfile();
+    fireEvent.click(view.getByRole('button', { name: 'Вернуться к разделам настроек' }));
+    expect(view.container.querySelectorAll('.mobile-settings-menu-group')).toHaveLength(3);
+    fireEvent.click(view.getByRole('button', { name: 'Интерфейс' }));
+    const toggle = view.getByRole('switch', { name: 'Кнопка QR в нижней панели' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(localStorage.getItem('trlka.showBottomQR')).toBe('false');
+    fireEvent.click(view.getByRole('button', { name: 'Вернуться к разделам настроек' }));
+    expect(view.getByRole('button', { name: /Сканировать QR для входа/ })).toBeTruthy();
+  });
   it('moves language from Chats to Interface directly below Profile', () => {
     const view = renderProfile();
     fireEvent.click(view.getByRole('button', { name: 'Интерфейс' }));

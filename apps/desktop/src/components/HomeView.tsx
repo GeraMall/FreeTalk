@@ -11,12 +11,14 @@ import {
 } from 'react';
 import {
   Check,
+  ChevronRight,
   ChevronDown,
   Clock3,
   DoorOpen,
   History,
   PhoneCall,
   ShieldCheck,
+  Store,
   Users,
 } from 'lucide-react';
 import { ROOM_MAX_PARTICIPANTS } from '@freetalk/config';
@@ -61,6 +63,18 @@ import type { PresenceStatus } from '@freetalk/protocol';
 
 const ACCOUNT_PAGES: AccountPage[] = ['home', 'friends', 'chats', 'store', 'history'];
 const NAVIGATION_STATE_KEY = 'freetalkAccountPage';
+function mobileGreeting(name: string) {
+  const hour = new Date().getHours();
+  const greeting =
+    hour >= 5 && hour < 12
+      ? 'Доброе утро, {name}'
+      : hour >= 12 && hour < 18
+        ? 'Добрый день, {name}'
+        : hour >= 18
+          ? 'Добрый вечер, {name}'
+          : 'Доброй ночи, {name}';
+  return t(greeting, { name });
+}
 function isAccountPage(value: unknown): value is AccountPage {
   return typeof value === 'string' && ACCOUNT_PAGES.includes(value as AccountPage);
 }
@@ -1670,7 +1684,11 @@ export function HomeView({
             <section className="home-hero">
               <img className="home-hero-watermark" src={mascot} alt="" aria-hidden="true" />
               <p className="eyebrow">{t('СТАБИЛЬНАЯ СВЯЗЬ И РАБОТА БЕЗ VPN!')}</p>
-              <h1>{t('Добрый вечер, {name}', { name: user.displayName })}</h1>
+              <h1>
+                {mobileLayout
+                  ? mobileGreeting(user.displayName)
+                  : t('Добрый вечер, {name}', { name: user.displayName })}
+              </h1>
               <p>{t('Создайте приватную комнату или войдите по приглашению.')}</p>
               <div className="home-room-actions">
                 <button
@@ -1710,6 +1728,17 @@ export function HomeView({
               loading={historyLoading}
               onCreateAgain={() => onCreateRoom()}
             />
+            {mobileLayout && (
+              <button
+                type="button"
+                className="mobile-store-shortcut"
+                onClick={() => navigatePage('store')}
+              >
+                <Store aria-hidden="true" />
+                <span>{t('Магазин')}</span>
+                <ChevronRight aria-hidden="true" />
+              </button>
+            )}
           </div>
         )}
         {page === 'friends' && (
