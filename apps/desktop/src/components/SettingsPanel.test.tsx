@@ -108,13 +108,11 @@ describe('SettingsPanel profile actions', () => {
   it('uses grouped phone settings and keeps the QR scanner accessible when its shortcut is hidden', () => {
     vi.stubGlobal(
       'matchMedia',
-      vi
-        .fn()
-        .mockReturnValue({
-          matches: true,
-          addEventListener: vi.fn(),
-          removeEventListener: vi.fn(),
-        }),
+      vi.fn().mockReturnValue({
+        matches: true,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }),
     );
     const view = renderProfile();
     fireEvent.click(view.getByRole('button', { name: 'Вернуться к разделам настроек' }));

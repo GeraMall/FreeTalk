@@ -1,5 +1,5 @@
 import { t } from '../lib/app-language';
-import { History, House, MessageCircle, ScanLine, Users } from 'lucide-react';
+import { History, House, MessageCircle, ScanQrCode, Users } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { useState } from 'react';
 import type { AccountPage } from './AccountSidebar';
@@ -50,7 +50,7 @@ export function MobileNavigation({
             onClick={() => setScanQr(true)}
           >
             <span className="mobile-qr-shortcut-mark">
-              <ScanLine aria-hidden="true" />
+              <ScanQrCode aria-hidden="true" />
             </span>
           </button>
         )}

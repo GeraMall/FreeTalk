@@ -73,7 +73,7 @@ function mobileGreeting(name: string) {
         : hour >= 18
           ? 'Добрый вечер, {name}'
           : 'Доброй ночи, {name}';
-  return t(greeting, { name });
+  return t(greeting, { name: `\n${name}` });
 }
 function isAccountPage(value: unknown): value is AccountPage {
   return typeof value === 'string' && ACCOUNT_PAGES.includes(value as AccountPage);
@@ -1705,7 +1705,11 @@ export function HomeView({
                     placeholder={t('Код или ссылка комнаты')}
                     onChange={(event) => setRoomCode(event.target.value)}
                   />
-                  <button disabled={busy || !roomCode} onClick={() => onJoinRoom(roomCode)}>
+                  <button
+                    aria-label={t('Войти')}
+                    disabled={busy || !roomCode}
+                    onClick={() => onJoinRoom(roomCode)}
+                  >
                     {t('Войти')}
                   </button>
                 </div>

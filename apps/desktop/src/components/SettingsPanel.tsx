@@ -321,7 +321,7 @@ export function SettingsPanel({
 
   return (
     <div
-      className="modal-backdrop"
+      className={`modal-backdrop${mobileLayout ? ' mobile-settings-backdrop' : ''}`}
       onMouseDown={(event) => event.target === event.currentTarget && requestClose()}
     >
       <section

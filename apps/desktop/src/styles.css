@@ -23135,6 +23135,10 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
 /* Phone web uses the same navigation, grouped settings and quiet list surfaces
    as the native iPhone client. Desktop and live media layouts stay independent. */
 @media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  html.browser-mobile-client-document {
+    height: 100dvh;
+    min-height: 100dvh;
+  }
   .mobile-account-shell,
   .mobile-settings-modal,
   .mobile-bottom-navigation {
@@ -23228,6 +23232,7 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
     font-size: clamp(27px, 7.8vw, 31px);
     line-height: 1.14;
     letter-spacing: -0.7px;
+    white-space: pre-line;
   }
   .mobile-account-shell .home-hero > p:not(.eyebrow) {
     max-width: 100%;
@@ -23245,6 +23250,15 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
   }
   .mobile-account-shell .join-row input {
     font-size: 16px;
+  }
+  .mobile-account-shell .join-row button {
+    width: 50px;
+    min-width: 0;
+    padding-inline: 0;
+  }
+  .mobile-account-shell .home-create {
+    background: var(--ft-cyan);
+    box-shadow: none;
   }
   .mobile-store-shortcut {
     display: flex;
@@ -23370,6 +23384,11 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
   }
   .mobile-settings-modal .settings-sidebar {
     padding: calc(12px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom));
+    background: var(--ui-surface0-100, #040b14);
+  }
+  .mobile-settings-backdrop {
+    z-index: 2000;
+    padding: 0;
     background: var(--ui-surface0-100, #040b14);
   }
   .mobile-settings-modal .settings-sidebar-brand,
@@ -23505,6 +23524,7 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
     display: flex;
     flex-direction: column;
     gap: 16px;
+    padding: 0;
   }
   .mobile-settings-modal .profile-identity-zone {
     order: -1;
