@@ -48,6 +48,10 @@ export class ChatRealtimeClient {
     private readonly onReady?: () => void,
   ) {}
 
+  get connected() {
+    return !this.stopped && this.authenticated;
+  }
+
   start() {
     if (!this.stopped) return;
     this.stopped = false;

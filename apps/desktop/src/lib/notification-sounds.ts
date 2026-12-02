@@ -1,10 +1,10 @@
 export type NotificationSound = 'joined' | 'disconnected';
 
-export const NOTIFICATION_SOUND_URL = '/sounds/notification.mp3';
+export const NOTIFICATION_SOUND_URL = './sounds/notification.mp3';
 
 const SOUND_URLS: Record<NotificationSound, string> = {
-  joined: '/sounds/participant-joined.mp3',
-  disconnected: '/sounds/participant-disconnected.mp3',
+  joined: './sounds/participant-joined.mp3',
+  disconnected: './sounds/participant-disconnected.mp3',
 };
 
 const NOTIFICATION_VOLUME = 0.72;
