@@ -1,6 +1,7 @@
 import { t } from '../lib/app-language';
 import { Phone, PhoneOff } from 'lucide-react';
 import { createPortal } from 'react-dom';
+import { useEffect, useRef } from 'react';
 import { CachedMediaImage } from './CachedMedia';
 
 export interface IncomingCallInvitation {
@@ -23,14 +24,35 @@ export function IncomingCallDialog({
   onAccept(): void;
   onDecline(): void;
 }) {
+  const layer = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = layer.current;
+    if (!dialog) return;
+    try {
+      if (typeof dialog.showModal === 'function') dialog.showModal();
+      else dialog.setAttribute('open', '');
+    } catch {
+      dialog.setAttribute('open', '');
+    }
+    dialog.focus({ preventScroll: true });
+    return () => {
+      if (dialog.open && typeof dialog.close === 'function') dialog.close();
+      else dialog.removeAttribute('open');
+    };
+  }, [invitation.invitationId]);
   return createPortal(
-    <div className="incoming-call-layer">
-      <section
-        className="incoming-call-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="incoming-call-name"
-      >
+    <dialog
+      ref={layer}
+      className="incoming-call-layer"
+      tabIndex={-1}
+      aria-modal="true"
+      aria-labelledby="incoming-call-name"
+      onCancel={(event) => event.preventDefault()}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') event.stopPropagation();
+      }}
+    >
+      <section className="incoming-call-dialog">
         <span className="incoming-call-avatar">
           {invitation.inviter.avatarUrl ? (
             <CachedMediaImage src={invitation.inviter.avatarUrl} alt="" />
@@ -67,7 +89,7 @@ export function IncomingCallDialog({
           </button>
         </div>
       </section>
-    </div>,
+    </dialog>,
     document.body,
   );
 }
