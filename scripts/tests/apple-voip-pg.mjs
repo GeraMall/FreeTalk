@@ -14,7 +14,7 @@ assert.equal(database.pathname, '/trlka_voip_lab', 'Lab requires a dedicated dis
 assert.equal(process.env.NODE_ENV, 'test');
 const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
 const { Pool } = require('pg');
-const { WebSocket } = require('ws');
+const { WebSocket } = createRequire(require.resolve('@fastify/websocket'))('ws');
 // Workspace exports point to TS source for Vite/Vitest. The lab starts plain
 // Node against compiled API output, so resolve the compiled workspace packages
 // as the packaged production API does. Only this disposable CI checkout changes.
