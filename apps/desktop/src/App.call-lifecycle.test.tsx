@@ -1,12 +1,26 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { RoomActivity, RoomActivityAction, ServerMessage } from '@freetalk/protocol';
+import type {
+  ChatRealtimeServerMessage,
+  RoomActivity,
+  RoomActivityAction,
+  ServerMessage,
+} from '@freetalk/protocol';
 import { App } from './App';
 import type { HomeSidebarState } from './components/HomeView';
 
 const harness = vi.hoisted(() => ({
   mobile: false,
+  mac: false,
+  sdkUserId: undefined as string | undefined,
+  nativeStart: vi.fn(),
+  nativeStop: vi.fn(),
+  nativeResolve: vi.fn(),
+  reconnect: vi.fn(),
+  nativeAction: undefined as
+    undefined | ((action: { invitationId: string; action: 'open' | 'accept' | 'decline' }) => void),
+  nativeResume: undefined as undefined | ((reason: 'wake' | 'unlock' | 'activated') => void),
   home: undefined as
     | undefined
     | {
@@ -30,11 +44,17 @@ const harness = vi.hoisted(() => ({
   stop: vi.fn(),
   token: vi.fn(),
   request: vi.fn(),
+  ring: vi.fn(),
+  stopRing: vi.fn(),
+  realtime: [] as Array<{ event(message: ChatRealtimeServerMessage): void; ready(): void }>,
   clients: [] as Array<{ message(message: ServerMessage): Promise<void>; close(): void }>,
 }));
 vi.mock('./lib/api-client', async (original) => ({
   ...(await original<typeof import('./lib/api-client')>()),
   accountClient: {
+    get user() {
+      return harness.sdkUserId ? { id: harness.sdkUserId } : undefined;
+    },
     restore: async () => ({
       id: '11111111-1111-4111-8111-111111111111',
       displayName: 'QA',
@@ -56,10 +76,49 @@ vi.mock('./lib/account-media-cache', () => ({
   clearAccountMediaCache: async () => {},
 }));
 vi.mock('./lib/mobile-layout', () => ({ useMobileLayout: () => harness.mobile }));
+vi.mock('./lib/macos-background-calls', () => ({
+  isMacDesktop: () => harness.mac,
+  MacBackgroundCalls: class {
+    managed = false;
+    async start(
+      _userId: string,
+      _settings: unknown,
+      action: typeof harness.nativeAction,
+      resume: typeof harness.nativeResume,
+    ) {
+      harness.nativeStart();
+      harness.nativeAction = action;
+      harness.nativeResume = resume;
+      this.managed = harness.mac;
+      return this.managed;
+    }
+    update() {}
+    resolve = harness.nativeResolve;
+    stop() {
+      this.managed = false;
+      harness.nativeStop();
+    }
+  },
+}));
 vi.mock('./lib/chat-realtime', () => ({
   ChatRealtimeClient: class {
+    connected = true;
+    constructor(
+      event: (message: ChatRealtimeServerMessage) => void,
+      _presence: unknown,
+      ready: () => void,
+    ) {
+      harness.realtime.push({ event, ready });
+    }
     start() {}
     stop() {}
+    reconnect = harness.reconnect;
+  },
+}));
+vi.mock('./lib/incoming-call-ringtone', () => ({
+  IncomingCallRingtone: class {
+    start = harness.ring;
+    stop = harness.stopRing;
   },
 }));
 vi.mock('./lib/service-chat', () => ({
@@ -152,10 +211,21 @@ vi.mock('./components/BrowserNotificationPrompt', () => ({
 
 beforeEach(() => {
   harness.mobile = false;
+  harness.mac = false;
+  harness.sdkUserId = undefined;
+  harness.nativeAction = undefined;
+  harness.nativeResume = undefined;
+  harness.nativeStart.mockReset();
+  harness.nativeStop.mockReset();
+  harness.nativeResolve.mockReset();
+  harness.reconnect.mockReset();
   harness.home = undefined;
   harness.room = undefined;
   harness.send.mockReset().mockReturnValue(true);
   harness.clients = [];
+  harness.realtime = [];
+  harness.ring.mockReset().mockResolvedValue(undefined);
+  harness.stopRing.mockReset();
   harness.start.mockReset().mockResolvedValue(undefined);
   harness.stop.mockReset();
   harness.token.mockReset().mockResolvedValue('test-token');
@@ -165,6 +235,174 @@ beforeEach(() => {
   Object.defineProperty(navigator, 'mediaDevices', {
     configurable: true,
     value: new EventTarget(),
+  });
+});
+
+describe('incoming call presentation', () => {
+  const incoming = (
+    id = '44444444-4444-4444-8444-444444444444',
+    name = 'Друг',
+    remaining = 30_000,
+  ) => ({
+    type: 'incoming-call' as const,
+    invitationId: id,
+    roomId: 'ABCDEFGH2345',
+    inviter: { id: '55555555-5555-4555-8555-555555555555', displayName: name, avatarUrl: null },
+    expiresAt: new Date(Date.now() + remaining).toISOString(),
+  });
+
+  it('restores a pending incoming card and ringtone after realtime authentication', async () => {
+    const invitation = incoming();
+    harness.request.mockImplementation(async (path: string) =>
+      path === '/v1/me/call-invitations'
+        ? { invitations: [invitation] }
+        : { chats: [], friends: [], calls: [] },
+    );
+    const page = render(<App />);
+    await page.findByTestId('home');
+    act(() => harness.realtime[0]!.ready());
+    await page.findByRole('dialog', { name: 'Друг' });
+    expect(harness.ring).toHaveBeenCalledOnce();
+    act(() => harness.realtime[0]!.event(invitation));
+    expect(harness.ring).toHaveBeenCalledOnce();
+    fireEvent.click(page.getByRole('button', { name: 'Отклонить звонок' }));
+    await waitFor(() => expect(page.queryByRole('dialog')).toBeNull());
+    expect(harness.request).toHaveBeenCalledWith(
+      `/v1/call-invitations/${invitation.invitationId}/respond`,
+      expect.objectContaining({ method: 'POST' }),
+    );
+    act(() => harness.realtime[0]!.event(invitation));
+    expect(page.queryByRole('dialog')).toBeNull();
+  });
+
+  it('does not hide a live call with an older empty HTTP snapshot', async () => {
+    let complete!: (value: { invitations: unknown[] }) => void;
+    harness.request.mockImplementation(async (path: string) =>
+      path === '/v1/me/call-invitations'
+        ? new Promise((resolve) => {
+            complete = resolve;
+          })
+        : { chats: [], friends: [], calls: [] },
+    );
+    const page = render(<App />);
+    await page.findByTestId('home');
+    act(() => harness.realtime[0]!.ready());
+    await waitFor(() => expect(complete).toBeTypeOf('function'));
+    act(() => harness.realtime[0]!.event(incoming()));
+    await page.findByRole('dialog', { name: 'Друг' });
+    await act(async () => complete({ invitations: [] }));
+    expect(page.getByRole('dialog', { name: 'Друг' })).toBeTruthy();
+  });
+
+  it('preserves the newest incoming call when a previous call resolves late', async () => {
+    const page = render(<App />);
+    await page.findByTestId('home');
+    const first = incoming(undefined, 'Первый', 20_000);
+    const second = incoming('66666666-6666-4666-8666-666666666666', 'Второй');
+    act(() => harness.realtime[0]!.event(first));
+    act(() => harness.realtime[0]!.event(second));
+    act(() =>
+      harness.realtime[0]!.event({
+        type: 'call-invitation-resolved',
+        invitationId: first.invitationId,
+        status: 'missed',
+      }),
+    );
+    expect(page.getByRole('dialog', { name: 'Второй' })).toBeTruthy();
+    expect(harness.ring).toHaveBeenCalledTimes(2);
+  });
+
+  it('restores the Mac card from a snapshot while native code remains the only ringtone owner', async () => {
+    harness.mac = true;
+    const invitation = incoming();
+    harness.request.mockImplementation(async (path: string) =>
+      path === '/v1/me/call-invitations'
+        ? { invitations: [invitation] }
+        : { chats: [], friends: [], calls: [] },
+    );
+    const page = render(<App />);
+    await page.findByTestId('home');
+    await waitFor(() => expect(harness.nativeStart).toHaveBeenCalledOnce());
+    act(() => harness.realtime[0]!.ready());
+    await page.findByRole('dialog', { name: 'Друг' });
+    expect(harness.ring).not.toHaveBeenCalled();
+    act(() =>
+      harness.realtime[0]!.event({
+        type: 'call-invitation-resolved',
+        invitationId: invitation.invitationId,
+        status: 'missed',
+      }),
+    );
+    expect(page.queryByRole('dialog')).toBeNull();
+    expect(harness.nativeResolve).toHaveBeenCalledWith(invitation.invitationId);
+  });
+
+  it('validates the SDK account and live invitation before accepting a native Mac action', async () => {
+    harness.mac = true;
+    harness.sdkUserId = '11111111-1111-4111-8111-111111111111';
+    const invitation = incoming();
+    harness.request.mockImplementation(async (path: string) => {
+      if (path.endsWith('/respond'))
+        return { invitation: { roomId: invitation.roomId, status: 'accepted' } };
+      if (path === `/v1/call-invitations/${invitation.invitationId}`)
+        return {
+          invitation: {
+            ...invitation,
+            id: invitation.invitationId,
+            callUUID: invitation.invitationId,
+            recipientId: harness.sdkUserId,
+            status: 'pending',
+          },
+        };
+      return { invitations: [], chats: [], friends: [], calls: [] };
+    });
+    const page = render(<App />);
+    await page.findByTestId('home');
+    await waitFor(() => expect(harness.nativeAction).toBeTypeOf('function'));
+    act(() => harness.nativeAction!({ invitationId: invitation.invitationId, action: 'accept' }));
+    await waitFor(() => expect(harness.clients).toHaveLength(1));
+    expect(harness.request).toHaveBeenCalledWith(`/v1/call-invitations/${invitation.invitationId}`);
+    expect(harness.request).toHaveBeenCalledWith(
+      `/v1/call-invitations/${invitation.invitationId}/respond`,
+      expect.objectContaining({ method: 'POST' }),
+    );
+    expect(harness.ring).not.toHaveBeenCalled();
+    expect(harness.nativeResolve).toHaveBeenCalledWith(invitation.invitationId);
+  });
+
+  it('rejects a native action when the SDK no longer owns the rendered account', async () => {
+    harness.mac = true;
+    const invitation = incoming();
+    const page = render(<App />);
+    await page.findByTestId('home');
+    await waitFor(() => expect(harness.nativeAction).toBeTypeOf('function'));
+    await act(async () =>
+      harness.nativeAction!({ invitationId: invitation.invitationId, action: 'accept' }),
+    );
+    expect(harness.clients).toHaveLength(0);
+    expect(harness.request.mock.calls.some(([path]) => String(path).endsWith('/respond'))).toBe(
+      false,
+    );
+    expect(harness.nativeResolve).toHaveBeenCalledWith(invitation.invitationId);
+  });
+
+  it('reconciles native unlock without replacing a live socket and reconnects on actual wake', async () => {
+    harness.mac = true;
+    const invitation = incoming();
+    harness.request.mockImplementation(async (path: string) =>
+      path === '/v1/me/call-invitations'
+        ? { invitations: [invitation] }
+        : { chats: [], friends: [], calls: [] },
+    );
+    const page = render(<App />);
+    await page.findByTestId('home');
+    await waitFor(() => expect(harness.nativeResume).toBeTypeOf('function'));
+    act(() => harness.nativeResume!('unlock'));
+    await page.findByRole('dialog', { name: 'Друг' });
+    expect(harness.reconnect).not.toHaveBeenCalled();
+    act(() => harness.nativeResume!('wake'));
+    expect(harness.reconnect).toHaveBeenCalledOnce();
+    expect(harness.ring).not.toHaveBeenCalled();
   });
 });
 afterEach(() => {
