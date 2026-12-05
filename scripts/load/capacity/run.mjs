@@ -15,6 +15,8 @@ const stages = [
   [2500, 45],
   [5000, 60],
   [10000, 180],
+  [15000, 60],
+  [20000, 180],
 ];
 const ready = new Set();
 const sockets = new Map();
@@ -82,6 +84,12 @@ async function resourceSnapshot() {
     generatorEventLoopP99Ms: loopDelay.percentile(99) / 1e6,
     outstandingHttp: operations,
   };
+  const previous = resources.at(-1);
+  row.serverCpuPercent = previous
+    ? ((row.serverCpu.usage_usec - previous.serverCpu.usage_usec) * 100) /
+      ((now - start - previous.elapsedMs) * 1000)
+    : null;
+  row.elapsedMs = now - start;
   generator.cpu = cpuNow;
   generator.time = now;
   resources.push(row);
@@ -238,6 +246,8 @@ try {
     const offset = requests.length;
     const deliveryOffset = deliveryLatencies.length;
     const resourceOffset = resources.length;
+    const stageBegan = performance.now();
+    const authenticationOffset = authLatencies.length;
     // Open at most 100 sessions/second. This is not a login/password-hashing storm test.
     while (sequence < target && !aborted) {
       for (let i = 0; i < 100 && sequence < target; i++) connect(sequence++);
@@ -250,9 +260,12 @@ try {
     while (ready.size < target && performance.now() < waitUntil && !aborted) await sleep(100);
     if (ready.size < target) aborted ??= 'Could not reach requested simultaneous online count';
     const onlineAtStart = ready.size;
+    let minOnlineDuringHold = ready.size;
+    const holdBegan = performance.now();
     for (let tick = 0; tick < seconds && !aborted; tick++) {
       const began = performance.now();
       workload(target);
+      minOnlineDuringHold = Math.min(minOnlineDuringHold, ready.size);
       expireDeliveries();
       if (tick % 5 === 0) {
         await resourceSnapshot();
@@ -279,14 +292,27 @@ try {
     const stage = {
       target,
       holdSeconds: seconds,
+      actualStageSeconds: (performance.now() - stageBegan) / 1000,
+      actualHoldSeconds: (performance.now() - holdBegan) / 1000,
       onlineAtStart,
       onlineAtEnd: ready.size,
+      minOnlineDuringHold,
       passed:
         !aborted &&
         Object.values(deltas).every((value) => value === 0) &&
         (summary(sample.map((r) => r.ms)).p95 ?? Infinity) < 1000,
       failures: deltas,
       requestLatencyMs: summary(sample.map((r) => r.ms)),
+      authenticationLatencyMs: summary(authLatencies.slice(authenticationOffset)),
+      httpByOperation: Object.fromEntries(
+        ['send', 'history', 'list'].map((kind) => [
+          kind,
+          {
+            count: sample.filter((r) => r.kind === kind).length,
+            latencyMs: summary(sample.filter((r) => r.kind === kind).map((r) => r.ms)),
+          },
+        ]),
+      ),
       deliveryToAllOnlineGroupMembersMs: summary(deliveryLatencies.slice(deliveryOffset)),
       httpStatuses: Object.fromEntries(
         [...new Set(sample.map((r) => r.status))].map((s) => [
@@ -297,6 +323,10 @@ try {
       peakServerMemoryBytes: Math.max(
         0,
         ...resources.slice(resourceOffset).map((r) => r.serverMemoryBytes),
+      ),
+      peakSampledServerCpuPercent: Math.max(
+        0,
+        ...resources.slice(resourceOffset).map((r) => r.serverCpuPercent ?? 0),
       ),
     };
     results.push(stage);
@@ -311,7 +341,7 @@ try {
   loopDelay.disable();
   const report = {
     scope:
-      'Isolated authenticated chat API + realtime. Synthetic users in 10-person groups; 20 history messages/group; 10% active. Not a production VPS capacity certificate.',
+      'Isolated authenticated chat API + realtime. 20,000 synthetic users in 10-person groups; 20 history messages/group; 10% active. API57 prepared source, not installed API56. Not a production VPS capacity certificate.',
     excluded: [
       'password hashing/login bursts',
       'TLS/Caddy/DDoS protection',
@@ -344,19 +374,21 @@ try {
     failures,
     aborted: aborted ?? null,
     passed10000: results.some((stage) => stage.target === 10000 && stage.passed),
+    passed20000: results.some((stage) => stage.target === 20000 && stage.passed),
     authenticationLatencyMs: summary(authLatencies),
     stages: results,
     resources,
   };
   await mkdir('output/load', { recursive: true });
-  await writeFile('output/load/capacity-10000.json', JSON.stringify(report, null, 2) + '\n');
+  await writeFile('output/load/capacity-20000.json', JSON.stringify(report, null, 2) + '\n');
   console.log(
     JSON.stringify({
       maxOnline,
       passed10000: report.passed10000,
+      passed20000: report.passed20000,
       errors: errorTotal(),
       aborted: report.aborted,
     }),
   );
-  if (!report.passed10000) process.exitCode = 1;
+  if (!report.passed20000) process.exitCode = 1;
 }

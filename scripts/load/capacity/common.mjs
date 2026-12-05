@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 
 export const requireApi = createRequire(resolve('apps/api/package.json'));
 export const requireSignal = createRequire(resolve('apps/signaling/package.json'));
-export const maxUsers = 10_000;
+export const maxUsers = 20_000;
 
 export function requireLab() {
   assert.equal(process.env.TRLKA_CAPACITY_LAB, 'isolated-ci');

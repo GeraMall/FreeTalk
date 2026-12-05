@@ -1,4 +1,4 @@
-name: Isolated 10000-user capacity lab
+name: Isolated 20000-user capacity lab
 
 on:
   workflow_dispatch:
