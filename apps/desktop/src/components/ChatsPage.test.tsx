@@ -1813,7 +1813,9 @@ describe('Message interactions', () => {
     expect(getByText('notes.pdf')).toBeTruthy();
     expect(getByRole('button', { name: 'Добавить файл или фотографию' })).toBeTruthy();
     fireEvent.click(getByRole('button', { name: 'Отправить сообщение' }));
-    await waitFor(() => expect(onSendFile).toHaveBeenCalledWith(file, ''));
+    await waitFor(() =>
+      expect(onSendFile).toHaveBeenCalledWith(file, '', undefined, expect.any(Function)),
+    );
   });
 
   it('searches the configured GIF provider and sends an animated compact rendition', async () => {
@@ -1920,6 +1922,16 @@ describe('Message interactions', () => {
 
 describe('download receipts', () => {
   it('shows a check after downloading, retains it across chat remounts, and downloads again on click', async () => {
+    const previousUser = accountClient.user;
+    accountClient.user = {
+      id: 'self',
+      email: 'self@example.test',
+      username: 'self',
+      displayName: 'Self',
+      emailVerified: true,
+      avatarUrl: null,
+      registeredAt: new Date().toISOString(),
+    };
     const download = vi.spyOn(accountClient, 'chatFileBlob').mockResolvedValue(new Blob(['file']));
     const create = URL.createObjectURL,
       revoke = URL.revokeObjectURL;
@@ -1953,6 +1965,7 @@ describe('download receipts', () => {
       await waitFor(() => expect(download).toHaveBeenCalledTimes(2));
       expect(await again.findByLabelText('Файл скачан')).toBeTruthy();
     } finally {
+      accountClient.user = previousUser;
       URL.createObjectURL = create;
       URL.revokeObjectURL = revoke;
     }
