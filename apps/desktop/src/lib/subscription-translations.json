@@ -1,4 +1,132 @@
 {
+  "Разделы магазина": {
+    "en": "Store sections",
+    "zh-CN": "商店分类",
+    "kk": "Дүкен бөлімдері",
+    "be": "Раздзелы крамы",
+    "ka": "მაღაზიის განყოფილებები",
+    "es": "Secciones de la tienda"
+  },
+  "Игры — скоро": {
+    "en": "Games — coming soon",
+    "zh-CN": "游戏 — 即将推出",
+    "kk": "Ойындар — жақында",
+    "be": "Гульні — хутка",
+    "ka": "თამაშები — მალე",
+    "es": "Juegos — próximamente"
+  },
+  "Интерфейс — скоро": {
+    "en": "Appearance — coming soon",
+    "zh-CN": "界面 — 即将推出",
+    "kk": "Интерфейс — жақында",
+    "be": "Інтэрфейс — хутка",
+    "ka": "ინტერფეისი — მალე",
+    "es": "Apariencia — próximamente"
+  },
+  "Базовый тариф: до 720p и 30 FPS. В Trlka Plus — до 2K и 60 FPS.": {
+    "en": "Basic: up to 720p at 30 FPS. Trlka Plus: up to 2K at 60 FPS.",
+    "zh-CN": "基础套餐：最高 720p、30 FPS。Trlka Plus：最高 2K、60 FPS。",
+    "kk": "Негізгі тариф: 720p және 30 FPS дейін. Trlka Plus: 2K және 60 FPS дейін.",
+    "be": "Базавы тарыф: да 720p і 30 FPS. Trlka Plus: да 2K і 60 FPS.",
+    "ka": "ძირითადი გეგმა: 720p-მდე და 30 FPS. Trlka Plus: 2K-მდე და 60 FPS.",
+    "es": "Básico: hasta 720p a 30 FPS. Trlka Plus: hasta 2K a 60 FPS."
+  },
+  "Сервер вернул некорректные параметры загрузки.": {
+    "en": "The server returned invalid upload settings.",
+    "zh-CN": "服务器返回了无效的上传参数。",
+    "kk": "Сервер қате жүктеп салу параметрлерін қайтарды.",
+    "be": "Сервер вярнуў няправільныя параметры загрузкі.",
+    "ka": "სერვერმა ატვირთვის არასწორი პარამეტრები დააბრუნა.",
+    "es": "El servidor devolvió parámetros de carga no válidos."
+  },
+  "Сервер не подтвердил загруженную часть файла.": {
+    "en": "The server did not confirm the uploaded file chunk.",
+    "zh-CN": "服务器未确认已上传的文件分块。",
+    "kk": "Сервер файлдың жүктелген бөлігін растамады.",
+    "be": "Сервер не пацвердзіў загружаную частку файла.",
+    "ka": "სერვერმა ფაილის ატვირთული ნაწილის მიღება არ დაადასტურა.",
+    "es": "El servidor no confirmó el fragmento de archivo cargado."
+  },
+  "Не удалось загрузить часть файла. Повторите отправку.": {
+    "en": "Could not upload part of the file. Please send it again.",
+    "zh-CN": "文件部分内容上传失败，请重新发送。",
+    "kk": "Файлдың бір бөлігін жүктеп салу мүмкін болмады. Қайта жіберіңіз.",
+    "be": "Не ўдалося загрузіць частку файла. Паўтарыце адпраўку.",
+    "ka": "ფაილის ნაწილის ატვირთვა ვერ მოხერხდა. სცადეთ ხელახლა გაგზავნა.",
+    "es": "No se pudo cargar una parte del archivo. Vuelve a enviarlo."
+  },
+  "Сеанс изменился. Повторите действие.": {
+    "en": "Your session changed. Please try again.",
+    "zh-CN": "会话已更改，请重试。",
+    "kk": "Сеанс өзгерді. Әрекетті қайталаңыз.",
+    "be": "Сеанс змяніўся. Паўтарыце дзеянне.",
+    "ka": "სესია შეიცვალა. გაიმეორეთ მოქმედება.",
+    "es": "Tu sesión ha cambiado. Repite la acción."
+  },
+  "Отправка файла": {
+    "en": "Uploading file",
+    "zh-CN": "正在上传文件",
+    "kk": "Файл жіберілуде",
+    "be": "Адпраўка файла",
+    "ka": "ფაილის ატვირთვა",
+    "es": "Subiendo archivo"
+  },
+  "Загрузка файла": {
+    "en": "Downloading file",
+    "zh-CN": "正在下载文件",
+    "kk": "Файл жүктелуде",
+    "be": "Спампоўванне файла",
+    "ka": "ფაილის ჩამოტვირთვა",
+    "es": "Descargando archivo"
+  },
+  "Файл отправлен": {
+    "en": "File sent",
+    "zh-CN": "文件已发送",
+    "kk": "Файл жіберілді",
+    "be": "Файл адпраўлены",
+    "ka": "ფაილი გაიგზავნა",
+    "es": "Archivo enviado"
+  },
+  "Не удалось скачать — попробуйте ещё раз": {
+    "en": "Download failed — try again",
+    "zh-CN": "下载失败，请重试",
+    "kk": "Жүктеу мүмкін болмады — қайталап көріңіз",
+    "be": "Не ўдалося спампаваць — паспрабуйце яшчэ раз",
+    "ka": "ჩამოტვირთვა ვერ მოხერხდა — სცადეთ ხელახლა",
+    "es": "Error de descarga — inténtalo de nuevo"
+  },
+  "Отправить файл или фотографию (до {limit})": {
+    "en": "Send a file or photo (up to {limit})",
+    "zh-CN": "发送文件或照片（最大 {limit}）",
+    "kk": "Файл немесе сурет жіберу ({limit} дейін)",
+    "be": "Адправіць файл або фатаграфію (да {limit})",
+    "ka": "ფაილის ან ფოტოს გაგზავნა ({limit}-მდე)",
+    "es": "Enviar un archivo o foto (hasta {limit})"
+  },
+  "{count} Б": {
+    "en": "{count} B",
+    "zh-CN": "{count} B",
+    "kk": "{count} Б",
+    "be": "{count} Б",
+    "ka": "{count} ბ",
+    "es": "{count} B"
+  },
+  "{count} КБ": {
+    "en": "{count} KB",
+    "zh-CN": "{count} KB",
+    "kk": "{count} КБ",
+    "be": "{count} КБ",
+    "ka": "{count} კბ",
+    "es": "{count} KB"
+  },
+  "{count} ГБ": {
+    "en": "{count} GB",
+    "zh-CN": "{count} GB",
+    "kk": "{count} ГБ",
+    "be": "{count} ГБ",
+    "ka": "{count} გბ",
+    "es": "{count} GB"
+  },
   "Подписка": {
     "en": "Subscription",
     "zh-CN": "订阅",
