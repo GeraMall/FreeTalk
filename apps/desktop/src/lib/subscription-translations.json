@@ -1,4 +1,20 @@
 {
+  "Сервер вернул некорректную ссылку на файл.": {
+    "en": "The server returned an invalid file link.",
+    "zh-CN": "服务器返回了无效的文件链接。",
+    "kk": "Сервер файлға қате сілтеме қайтарды.",
+    "be": "Сервер вярнуў няправільную спасылку на файл.",
+    "ka": "სერვერმა ფაილის არასწორი ბმული დააბრუნა.",
+    "es": "El servidor devolvió un enlace de archivo no válido."
+  },
+  "Тариф изменился. Запустите демонстрацию снова с доступным качеством.": {
+    "en": "Your plan changed. Restart screen sharing with an available quality setting.",
+    "zh-CN": "套餐已更改，请使用可用画质重新开启屏幕共享。",
+    "kk": "Тариф өзгерді. Экран көрсетілімін қолжетімді сапамен қайта бастаңыз.",
+    "be": "Тарыф змяніўся. Запусціце дэманстрацыю зноў з даступнай якасцю.",
+    "ka": "გეგმა შეიცვალა. ეკრანის გაზიარება ხელმისაწვდომი ხარისხით ხელახლა დაიწყეთ.",
+    "es": "Tu plan ha cambiado. Reinicia la pantalla compartida con una calidad disponible."
+  },
   "Разделы магазина": {
     "en": "Store sections",
     "zh-CN": "商店分类",
@@ -16,12 +32,12 @@
     "es": "Juegos — próximamente"
   },
   "Интерфейс — скоро": {
-    "en": "Appearance — coming soon",
+    "en": "Interface — coming soon",
     "zh-CN": "界面 — 即将推出",
     "kk": "Интерфейс — жақында",
     "be": "Інтэрфейс — хутка",
     "ka": "ინტერფეისი — მალე",
-    "es": "Apariencia — próximamente"
+    "es": "Interfaz — próximamente"
   },
   "Базовый тариф: до 720p и 30 FPS. В Trlka Plus — до 2K и 60 FPS.": {
     "en": "Basic: up to 720p at 30 FPS. Trlka Plus: up to 2K at 60 FPS.",
