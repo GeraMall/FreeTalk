@@ -61,10 +61,10 @@ jobs:
           file candidate/*.AppImage | grep -E 'ELF 64-bit.*x86-64'
       - uses: actions/checkout@v4
         with:
-          ref: 2bdd29ad32f74b4806ca80de0b0b920a6095af6b
+          ref: 9d80285f1189c11c4ada2c133d08f2a6327b049b
           path: previous-source
           persist-credentials: false
-      - name: Build isolated installed clients from the released beta.238 source
+      - name: Build isolated installed clients from the released beta.239 source
         run: |
           version=$(node -p 'require("./apps/linux-desktop/package.json").version')
           mkdir -m 700 "$RUNNER_TEMP/trlka-test-key"
@@ -78,7 +78,7 @@ jobs:
             pnpm install --frozen-lockfile
             pnpm --filter @freetalk/desktop build
             bash scripts/linux/build-updater-packages.sh "$destination" \
-              "$RUNNER_TEMP/trlka-isolated" 0.4.0-beta.238 "$key.pub"
+              "$RUNNER_TEMP/trlka-isolated" 0.4.0-beta.239 "$key.pub"
           )
           node scripts/linux/create-update-feed.mjs --assets candidate \
             --output fixtures/cases --version "$version" \
@@ -197,7 +197,7 @@ jobs:
 
   signed-stage:
     needs: [package, upgrade]
-    if: github.repository == 'GeraMall/FreeTalk' && github.ref == 'refs/heads/feat/linux-plus-239'
+    if: github.repository == 'GeraMall/FreeTalk' && github.ref == 'refs/heads/feat/linux-plus-profile-240'
     runs-on: ubuntu-22.04
     timeout-minutes: 12
     steps:
@@ -217,7 +217,7 @@ jobs:
           version=$(node -p 'require("./apps/linux-desktop/package.json").version')
           node scripts/linux/create-update-feed.mjs \
             --assets signed-linux --output signed-linux --version "$version" \
-            --notes 'Trlka Plus: тарифы и загрузка больших файлов; исправлено переключение языка без перезапуска. Оплата пока недоступна.'
+            --notes 'Trlka Plus: С‚Р°СЂРёС„С‹ Рё Р·Р°РіСЂСѓР·РєР° Р±РѕР»СЊС€РёС… С„Р°Р№Р»РѕРІ; РёСЃРїСЂР°РІР»РµРЅРѕ РїРµСЂРµРєР»СЋС‡РµРЅРёРµ СЏР·С‹РєР° Р±РµР· РїРµСЂРµР·Р°РїСѓСЃРєР°. РћРїР»Р°С‚Р° РїРѕРєР° РЅРµРґРѕСЃС‚СѓРїРЅР°.'
           (cd signed-linux; sha256sum ./*.deb ./*.AppImage ./*.sig latest.json > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:

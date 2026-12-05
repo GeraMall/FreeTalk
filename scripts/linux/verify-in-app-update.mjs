@@ -21,8 +21,8 @@ assert.equal(
   'Run the update smoke in an isolated Linux graphical session',
 );
 
-const oldVersion = '0.4.0-beta.238';
-const newVersion = '0.4.0-beta.239';
+const oldVersion = '0.4.0-beta.239';
+const newVersion = '0.4.0-beta.240';
 const feedOrigin = 'http://127.0.0.1:41230';
 const cdpOrigin = 'http://127.0.0.1:41231';
 const rendererUrl = 'tauri://localhost/index.html';
@@ -426,7 +426,7 @@ try {
       120_000,
     );
     if (refusal) {
-      assert.match(refusal, /Система не предоставила права|Установка обновления отменена/);
+      assert.match(refusal, /РЎРёСЃС‚РµРјР° РЅРµ РїСЂРµРґРѕСЃС‚Р°РІРёР»Р° РїСЂР°РІР°|РЈСЃС‚Р°РЅРѕРІРєР° РѕР±РЅРѕРІР»РµРЅРёСЏ РѕС‚РјРµРЅРµРЅР°/);
       assert.equal(await debVersion(), oldVersion);
       const stages = (await readdir(runtimeTemp)).filter((entry) =>
         entry.startsWith('trlka-update-'),
