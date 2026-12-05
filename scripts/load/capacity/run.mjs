@@ -20,6 +20,8 @@ const stages = [
   [20000, 180],
 ];
 const ready = new Set();
+const readySockets = new Set();
+const socketsPerUser = 3;
 const sockets = new Map();
 const authLatencies = [];
 const deliveryLatencies = [];
@@ -38,6 +40,7 @@ const loopDelay = monitorEventLoopDelay({ resolution: 20 });
 loopDelay.enable();
 let stopping = false;
 let maxOnline = 0;
+let maxPhysicalSockets = 0;
 let badHealth = 0;
 let aborted;
 let sequence = 0;
@@ -99,6 +102,7 @@ async function readResourceSnapshot() {
   const row = {
     elapsedSeconds: Math.round((now - start) / 1000),
     online: ready.size,
+    physicalSockets: readySockets.size,
     serverMemoryBytes: Number(memory),
     serverCpu: numeric(cpu),
     serverMemoryEvents: numeric(memoryEvents),
@@ -151,16 +155,22 @@ async function resourceSnapshot() {
   }
 }
 
-function connect(index) {
+function connectSocket(index, slot) {
+  const socketKey = `${index}:${slot}`;
   const user = fixture[index];
   const began = performance.now();
   let authenticated = false;
   const socket = new WebSocket(base.replace('http:', 'ws:') + '/v1/chats/realtime', {
-    headers: { 'x-capacity-client': String(index), origin: 'http://127.0.0.1:1420' },
+    headers: {
+      'x-capacity-client': String(index),
+      'x-capacity-socket': String(slot),
+      origin: 'http://127.0.0.1:1420',
+    },
+    localAddress: `127.0.0.${slot + 2}`,
     handshakeTimeout: 7000,
     perMessageDeflate: false,
   });
-  sockets.set(index, socket);
+  sockets.set(socketKey, socket);
   const deadline = setTimeout(() => {
     if (!authenticated && !stopping) {
       failures.authentication++;
@@ -178,14 +188,21 @@ function connect(index) {
     if (event.type === 'ready' && !authenticated) {
       authenticated = true;
       clearTimeout(deadline);
-      ready.add(index);
+      readySockets.add(socketKey);
+      maxPhysicalSockets = Math.max(maxPhysicalSockets, readySockets.size);
+      if (
+        Array.from({ length: socketsPerUser }, (_, sibling) => `${index}:${sibling}`).every((key) =>
+          readySockets.has(key),
+        )
+      )
+        ready.add(index);
       maxOnline = Math.max(maxOnline, ready.size);
       authLatencies.push(performance.now() - began);
     }
     if (event.type === 'message-created') {
       const pending = pendingDeliveries.get(event.message?.body);
-      if (pending && pending.expected.has(index)) {
-        pending.received.add(index);
+      if (pending && pending.expected.has(socketKey)) {
+        pending.received.add(socketKey);
         if (pending.received.size === pending.expected.size) {
           deliveryLatencies.push(performance.now() - pending.began);
           deliveryCount++;
@@ -201,7 +218,12 @@ function connect(index) {
     clearTimeout(deadline);
     if (authenticated && !stopping) failures.unexpectedCloses++;
     ready.delete(index);
+    readySockets.delete(socketKey);
   });
+}
+
+function connect(index) {
+  for (let slot = 0; slot < socketsPerUser; slot++) connectSocket(index, slot);
 }
 
 function pick(cursor, count, target) {
@@ -217,7 +239,9 @@ async function http(index, kind) {
   if (body) {
     const groupStart = Math.floor(index / 10) * 10;
     const expected = new Set(
-      Array.from({ length: 10 }, (_, i) => groupStart + i).filter((id) => ready.has(id)),
+      Array.from({ length: 10 }, (_, i) => groupStart + i)
+        .filter((id) => ready.has(id))
+        .flatMap((id) => Array.from({ length: socketsPerUser }, (_, slot) => `${id}:${slot}`)),
     );
     pendingDeliveries.set(body, { expected, received: new Set(), began: performance.now() });
   }
@@ -347,6 +371,7 @@ try {
       actualHoldSeconds: (performance.now() - holdBegan) / 1000,
       onlineAtStart,
       onlineAtEnd: ready.size,
+      physicalSocketsAtEnd: readySockets.size,
       minOnlineDuringHold,
       passed:
         !aborted &&
@@ -400,7 +425,7 @@ try {
   loopDelay.disable();
   const report = {
     scope:
-      'Isolated authenticated chat API + realtime. 20,000 synthetic users in 10-person groups; 20 history messages/group; 10% active. API56 with its production 512 MiB API limit; separate CI, not live production. Not a production VPS capacity certificate.',
+      'Isolated authenticated chat API + realtime. Three actual authenticated physical sockets per account/session, matching App/HomeView/AccountSidebar. Up to 20,000 accounts/60,000 sockets, 10-person groups, all 30 recipient sockets must receive each send; 10% active. API56 with production 512 MiB API limit. Not a production VPS capacity certificate.',
     excluded: [
       'password hashing/login bursts',
       'TLS/Caddy/DDoS protection',
@@ -429,6 +454,8 @@ try {
       totalMemory: totalmem(),
     },
     maxAuthenticatedSimultaneously: maxOnline,
+    socketsPerUser,
+    maxPhysicalSockets,
     completedDeliveryFanouts: deliveryCount,
     peakOutstandingHttp: peakOperations,
     failures,

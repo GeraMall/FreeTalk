@@ -42,7 +42,18 @@ server.on('upgrade', (req, socket, head) => {
     socket.destroy();
     return;
   }
-  const upstream = request({ host: '127.0.0.1', port: 8790, path: req.url, headers: forwarded });
+  const slot = Number(req.headers['x-capacity-socket']);
+  if (!Number.isInteger(slot) || slot < 0 || slot > 2) {
+    socket.destroy();
+    return;
+  }
+  const upstream = request({
+    host: '127.0.0.1',
+    port: 8790,
+    path: req.url,
+    headers: forwarded,
+    localAddress: `127.0.0.${slot + 5}`,
+  });
   upstream.on('upgrade', (response, remote, remoteHead) => {
     const lines = Object.entries(response.headers).map(([key, value]) => `${key}: ${value}`);
     socket.write(`HTTP/1.1 101 Switching Protocols\r\n${lines.join('\r\n')}\r\n\r\n`);
