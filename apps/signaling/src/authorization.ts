@@ -1,3 +1,5 @@
+import { planLimitsSchema, type PlanLimits } from '@freetalk/protocol';
+
 export type RoomAuthorization =
   | { allowed: true; kind: 'development'; displayName?: string }
   | {
@@ -12,6 +14,7 @@ export type RoomAuthorization =
       groupOwnerId?: string;
       canAccessStore?: boolean;
       isAdult?: boolean;
+      planLimits?: PlanLimits;
     }
   | { allowed: false; reason?: string };
 
@@ -54,6 +57,11 @@ export async function authorizeRoom(
       return { allowed: false, reason: 'reason' in result ? result.reason : 'AUTH_REQUIRED' };
     if (!result || result.allowed !== true || !('kind' in result))
       return { allowed: false, reason: 'AUTH_UNAVAILABLE' };
+    if ('planLimits' in result && result.planLimits !== undefined) {
+      const parsed = planLimitsSchema.safeParse(result.planLimits);
+      if (!parsed.success) return { allowed: false, reason: 'AUTH_UNAVAILABLE' };
+      result.planLimits = parsed.data;
+    }
     return result;
   } catch {
     return { allowed: false, reason: 'AUTH_UNAVAILABLE' };

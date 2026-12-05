@@ -18,6 +18,19 @@ const base = {
 };
 
 describe('protocol validation', () => {
+  it('does not let a client assert paid plan limits in its join message', () => {
+    const result = clientMessageSchema.parse({
+      type: 'join-room',
+      ...base,
+      planLimits: {
+        maxFileBytes: 1024 ** 3,
+        maxScreenWidth: 2560,
+        maxScreenHeight: 1440,
+        maxScreenFps: 60,
+      },
+    });
+    expect(result).not.toHaveProperty('planLimits');
+  });
   it('accepts incoming call invitation lifecycle events', () => {
     const invitationId = '11111111-1111-4111-8111-111111111111';
     expect(

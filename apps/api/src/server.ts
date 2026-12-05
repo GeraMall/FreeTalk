@@ -1,4 +1,6 @@
 import { registerAppearance } from './appearance.js';
+import { readSubscription, registerSubscriptions } from './subscriptions.js';
+import { pruneChatFileUploads } from './chat-file-uploads.js';
 import { registerChatInteractions } from './chat-interactions.js';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import { randomUUID } from 'node:crypto';
@@ -150,6 +152,8 @@ async function requireUser(request: FastifyRequest, reply: FastifyReply) {
   }
   return user;
 }
+
+registerSubscriptions(app, requireUser);
 
 async function publishProfileUpdate(userId: string) {
   const recipients = await db.query<{ user_id: string }>(
@@ -824,6 +828,7 @@ app.post(
         avatar: publicAvatarUrl(registered.user.user_id, registered.user.has_avatar),
         callScope: registered.call?.chat_type ?? undefined,
         groupOwnerId: registered.call?.group_owner_id ?? undefined,
+        planLimits: (await readSubscription(registered.user.user_id)).limits,
       };
     return reply.code(403).send({ allowed: false, reason: 'REGISTERED_ONLY' });
   },
@@ -1055,5 +1060,19 @@ startInfrastructureSampler();
 const stopCallReconciliation = startCallReconciliation((error) =>
   app.log.error(error, 'Call reconciliation failed'),
 );
-app.addHook('onClose', async () => stopCallReconciliation());
+let pruningFiles = false;
+const filePruner = setInterval(() => {
+  if (pruningFiles) return;
+  pruningFiles = true;
+  void pruneChatFileUploads()
+    .catch((error) => app.log.error(error, 'File upload cleanup failed'))
+    .finally(() => {
+      pruningFiles = false;
+    });
+}, 60_000);
+filePruner.unref();
+app.addHook('onClose', async () => {
+  stopCallReconciliation();
+  clearInterval(filePruner);
+});
 await app.listen({ host: env.API_HOST, port: env.API_PORT });

@@ -7,6 +7,50 @@ afterEach(() => {
 });
 
 describe('signaling account authorization adapter', () => {
+  it('uses bounded server-provided plan limits and fails closed on malformed limits', async () => {
+    vi.stubEnv('ACCOUNT_API_URL', 'http://127.0.0.1:8790');
+    vi.stubEnv('INTERNAL_SIGNALING_SECRET', 'internal-secret-value');
+    const valid = {
+      maxFileBytes: 20 * 1024 * 1024,
+      maxScreenWidth: 1280,
+      maxScreenHeight: 720,
+      maxScreenFps: 30,
+    };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            allowed: true,
+            kind: 'registered',
+            displayName: 'User',
+            planLimits: valid,
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            allowed: true,
+            kind: 'registered',
+            displayName: 'User',
+            planLimits: { ...valid, maxScreenFps: 600 },
+          }),
+          { status: 200 },
+        ),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+    const { authorizeRoom } = await import('../src/authorization.js');
+    expect(await authorizeRoom('join', 'ABCDEFGH2345', 'a'.repeat(43))).toMatchObject({
+      allowed: true,
+      planLimits: valid,
+    });
+    expect(await authorizeRoom('join', 'ABCDEFGH2345', 'a'.repeat(43))).toEqual({
+      allowed: false,
+      reason: 'AUTH_UNAVAILABLE',
+    });
+  });
   it('fails closed when no account API or explicit development bypass is configured', async () => {
     vi.stubEnv('ACCOUNT_API_URL', '');
     vi.stubEnv('SIGNALING_ALLOW_INSECURE_DEVELOPMENT', 'false');

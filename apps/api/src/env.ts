@@ -26,6 +26,12 @@ const envSchema = z
     SMTP_PASSWORD: z.string().optional(),
     EMAIL_FROM: z.string().default('Trlka <noreply@localhost>'),
     SUPPORT_EMAIL: z.string().email().optional(),
+    CHAT_UPLOAD_STORAGE_DIR: z.string().min(1).optional(),
+    CHAT_UPLOAD_STORAGE_MAX_BYTES: z.coerce
+      .number()
+      .int()
+      .min(2 * 1024 ** 3)
+      .default(10 * 1024 ** 3),
     IP_HASH_SALT: z.string().min(16),
     KLIPY_API_KEY: z.string().min(1).optional(),
     WEB_PUSH_VAPID_PUBLIC_KEY: z.string().min(40).optional(),

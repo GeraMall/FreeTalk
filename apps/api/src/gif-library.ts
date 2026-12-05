@@ -7,6 +7,7 @@ import { chatGifMetadataSchema } from '@freetalk/protocol';
 import { db, transaction } from './db.js';
 import { env, publicApiUrl } from './env.js';
 import { GifFileError, inspectGif, MAX_GIF_BYTES } from './gif-file.js';
+import { readSubscription } from './subscriptions.js';
 import { safeImageDimensions } from './image-dimensions.js';
 import { inspectRemoteGif } from './remote-gif.js';
 import {
@@ -207,6 +208,10 @@ export function registerGifLibraryRoutes(
       deadline.unref();
       request.raw.setTimeout?.(20_000, () => request.raw.destroy());
       try {
+        const fileLimit = Math.min(
+          MAX_GIF_BYTES,
+          (await readSubscription(user.id)).limits.maxFileBytes,
+        );
         const contentLength = Number(request.headers['content-length']);
         if (Number.isFinite(contentLength) && contentLength > MAX_GIF_UPLOAD_BYTES)
           throw new GifFileError('GIF_TOO_LARGE', 'GIF превышает 30 МБ.', 413);
@@ -225,7 +230,7 @@ export function registerGifLibraryRoutes(
             throw new GifFileError('INVALID_GIF_UPLOAD', 'Выберите один GIF.');
           if ((part.fieldname === 'gif' && bytes) || (part.fieldname === 'thumbnail' && thumbnail))
             throw new GifFileError('INVALID_GIF_UPLOAD', 'Выберите один GIF.');
-          const max = part.fieldname === 'thumbnail' ? 64 * 1024 : MAX_GIF_BYTES;
+          const max = part.fieldname === 'thumbnail' ? 64 * 1024 : fileLimit;
           const chunks: Buffer[] = [];
           let length = 0;
           for await (const chunk of part.file) {
@@ -236,7 +241,7 @@ export function registerGifLibraryRoutes(
                 'GIF_TOO_LARGE',
                 part.fieldname === 'thumbnail'
                   ? 'Слишком большая миниатюра GIF.'
-                  : 'GIF превышает 30 МБ.',
+                  : `GIF превышает ${Math.floor(fileLimit / 1024 / 1024)} МБ для этого тарифа.`,
                 413,
               );
             chunks.push(chunk);

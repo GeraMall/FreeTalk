@@ -17,6 +17,26 @@ const room = 'ABCDEFGH2345';
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, '0')}`;
 
 describe('RoomManager', () => {
+  it('sends the limits attached by server authorization only to the joining account', () => {
+    const manager = new RoomManager(),
+      first = Object.assign(new FakeConnection(), {
+        planLimits: {
+          maxFileBytes: 20 * 1024 * 1024,
+          maxScreenWidth: 1280,
+          maxScreenHeight: 720,
+          maxScreenFps: 30,
+        },
+      }),
+      second = new FakeConnection();
+    manager.create(room, id(1), 'session-123456789', 'One', first);
+    manager.join(room, id(2), 'session-223456789', 'Two', second);
+    expect(first.messages.find((m) => m.type === 'joined-room')).toMatchObject({
+      planLimits: first.planLimits,
+    });
+    expect(second.messages.find((m) => m.type === 'joined-room')).toMatchObject({
+      planLimits: undefined,
+    });
+  });
   it('gates starting a tablet but broadcasts invitations and shares games with invited peers', () => {
     vi.useFakeTimers();
     try {

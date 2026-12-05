@@ -1,0 +1,55 @@
+{
+  "date": "2026-12-05",
+  "productionTraffic": false,
+  "deploymentPerformed": false,
+  "database": "PostgreSQL 17.6, disposable loopback fixture",
+  "checks": {
+    "apiTypecheck": "passed",
+    "signalingTypecheck": "passed",
+    "protocolTypecheck": "passed",
+    "apiBuild": "passed",
+    "changedFilesLint": "passed",
+    "apiTests": { "files": 35, "passed": 210 },
+    "signalingTests": { "files": 9, "passed": 52 },
+    "protocolTests": { "files": 11, "passed": 82 }
+  },
+  "fullFileIntegration": {
+    "passed": true,
+    "bytes": 1073741824,
+    "chunks": 128,
+    "chunkBytes": 8388608,
+    "elapsedMs": 30768,
+    "sha256Compared": true,
+    "wholeFileBufferedInApi": false,
+    "storedAsPostgresBytea": false,
+    "report": "outputs/plus-audit-1796469410881/report.json"
+  },
+  "finalHttpRegression": {
+    "passed": true,
+    "bytes": 8388625,
+    "elapsedMs": 394,
+    "checks": [
+      "Basic defaults and unavailable checkout",
+      "Regular user cannot self-grant Plus",
+      "Basic 20 MiB boundary on declared resumable size and actual legacy multipart bytes",
+      "Admin grant and revoke are audited",
+      "Upload belongs to the initiating account and chat",
+      "Exact resume offset and bounded chunk length",
+      "Idempotent finalization creates one message",
+      "Streaming download SHA256 matches upload",
+      "Range crosses a chunk boundary correctly",
+      "Already-issued download URL loses access after chat membership revocation",
+      "Already-issued download URL loses access after session revocation",
+      "Expired download ticket is rejected",
+      "Revoked Plus cannot continue an oversized pending upload",
+      "Pending upload cancellation"
+    ],
+    "report": "outputs/plus-audit-1796469605127/report.json"
+  },
+  "limitsOfEvidence": [
+    "Functional loopback transfer, not a production bandwidth or capacity benchmark",
+    "Production private storage, backup/failover and proxy query-log masking still require configuration before deployment",
+    "Checkout is disabled; no payment provider or real payment was tested",
+    "P2P server supplies trusted plan policy but cannot decode and enforce resolution against modified peers"
+  ]
+}

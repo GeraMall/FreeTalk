@@ -15,6 +15,10 @@ import { sendIncomingCallPush } from './web-push.js';
 import { deliverAppleIncomingCall, pruneAppleVoipState } from './apple-voip.js';
 import { liveInvitationSql, resolveUnavailableCallInvitations } from './call-invitation-state.js';
 import { readPendingCallInvitations } from './pending-call-invitations.js';
+import { readSubscription } from './subscriptions.js';
+import { GifTransferBudget } from './gif-limits.js';
+import { registerChatFileUploads, sendStoredChatFile } from './chat-file-uploads.js';
+import { authenticateFileDownload, registerFileDownloadTickets } from './file-download-tickets.js';
 import { registerChatCollections } from './chat-collections.js';
 import { ensureCallRoomScope, readCallRoomAccess } from './call-room-access.js';
 import {
@@ -52,6 +56,9 @@ const callInvitationParams = z.object({ invitationId: uuid });
 const CALL_INVITATION_TTL_MS = 30_000;
 const ABANDONED_CONVERSATION_CALL_MS = 5 * 60_000;
 const MAX_CHAT_FILE_BYTES = 30 * 1024 * 1024;
+// Legacy multipart clients buffer small attachments. Keep their aggregate memory bounded.
+const legacyFileUploads = new GifTransferBudget(60 * 1024 * 1024, 2);
+const imageUploads = new GifTransferBudget(12 * 1024 * 1024, 2);
 
 function safeAttachmentName(value: string | undefined) {
   const cleaned = [...(value ?? 'file')]
@@ -446,6 +453,17 @@ async function isDirectChat(chatId: string) {
 }
 
 export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireUser) {
+  registerFileDownloadTickets(app, requireUser);
+  registerChatFileUploads(app, {
+    requireUser,
+    canUpload: async (chatId, userId) =>
+      (await isChatMember(chatId, userId)) && (await canInteractInChat(chatId, userId)),
+    paced: enforceChatSendPacing,
+    insertMessage,
+    loadMessage: loadRealtimeMessage,
+    publish: (chatId, message) =>
+      publishChatEvent(chatId, { type: 'message-created', chatId, message }),
+  });
   registerChatCollections(app, requireUser);
   registerGifLibraryRoutes(app, requireUser);
   app.get(
@@ -1702,12 +1720,18 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
       .send(image.data);
   });
 
-  app.get('/v1/messages/:messageId/file', async (request, reply) => {
-    const user = await requireUser(request, reply);
+  app.get('/v1/messages/:messageId/file', { logLevel: 'silent' }, async (request, reply) => {
+    const user = await authenticateFileDownload(request, reply, requireUser);
     if (!user) return;
     const { messageId } = z.object({ messageId: uuid }).parse(request.params);
-    const result = await db.query<{ filename: string; mime: string; data: Buffer }>(
-      `SELECT attachment.filename,attachment.mime,attachment.data
+    const result = await db.query<{
+      filename: string;
+      mime: string;
+      data: Buffer | null;
+      storage_key: string | null;
+      size: number;
+    }>(
+      `SELECT attachment.filename,attachment.mime,attachment.data,attachment.storage_key,attachment.size
        FROM message_files attachment
        JOIN messages message ON message.id=attachment.message_id
        JOIN chat_members member ON member.chat_id=message.chat_id
@@ -1718,14 +1742,15 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
     );
     const file = result.rows[0];
     if (!file) return reply.code(404).send({ code: 'FILE_NOT_FOUND' });
-    return reply
+    reply
       .header('content-type', file.mime || 'application/octet-stream')
       .header('content-disposition', attachmentDisposition(file.filename))
       .header('x-content-type-options', 'nosniff')
       .header('content-security-policy', "default-src 'none'; sandbox")
       .header('referrer-policy', 'no-referrer')
-      .header('cache-control', 'private,max-age=300')
-      .send(file.data);
+      .header('cache-control', 'private,no-store');
+    if (file.storage_key) return sendStoredChatFile(request, reply, file.storage_key, file.size);
+    return reply.send(file.data);
   });
 
   app.post(
@@ -1746,86 +1771,102 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
       if (!(await canInteractInChat(chatId, user.id)))
         return reply.code(403).send({ code: 'BLOCKED_RELATIONSHIP' });
       if (enforceChatSendPacing(reply, chatId, user.id)) return;
-      let imageFile: { mime: string; bytes: Buffer } | undefined;
-      let thumbnailFile: { mime: string; bytes: Buffer } | undefined;
-      for await (const part of request.parts()) {
-        if (part.type !== 'file') continue;
-        const candidate = { mime: part.mimetype, bytes: await part.toBuffer() };
-        if (part.fieldname === 'image') imageFile = candidate;
-        if (part.fieldname === 'thumbnail') thumbnailFile = candidate;
-      }
-      if (!imageFile || !['image/png', 'image/jpeg', 'image/webp'].includes(imageFile.mime))
-        return reply.code(400).send({
-          code: 'INVALID_IMAGE',
-          message: 'Для отправки доступны изображения PNG, JPEG и WebP',
-        });
-      if (imageFile.bytes.length > 3 * 1024 * 1024)
-        return reply.code(413).send({
-          code: 'IMAGE_TOO_LARGE',
-          message: 'Размер подготовленного изображения превышает 3 МБ',
-        });
-      if (
-        thumbnailFile &&
-        (!['image/jpeg', 'image/webp'].includes(thumbnailFile.mime) ||
-          thumbnailFile.bytes.length > 256 * 1024)
-      )
-        return reply.code(400).send({
-          code: 'INVALID_IMAGE_THUMBNAIL',
-          message: 'Некорректная миниатюра изображения',
-        });
-      if (thumbnailFile) {
-        const thumbnailDimensions = safeImageDimensions(thumbnailFile.bytes);
+      const release = imageUploads.acquire(6 * 1024 * 1024);
+      if (!release)
+        return reply
+          .code(429)
+          .send({
+            code: 'UPLOAD_BUSY',
+            message: 'Сейчас загружаются другие файлы. Повторите попытку через несколько секунд.',
+          });
+      try {
+        let imageFile: { mime: string; bytes: Buffer } | undefined;
+        let thumbnailFile: { mime: string; bytes: Buffer } | undefined;
+        for await (const part of request.parts({
+          limits: { fileSize: 3 * 1024 * 1024, files: 2, fields: 0 },
+        })) {
+          if (part.type !== 'file') continue;
+          const candidate = { mime: part.mimetype, bytes: await part.toBuffer() };
+          if (part.fieldname === 'image') imageFile = candidate;
+          if (part.fieldname === 'thumbnail') thumbnailFile = candidate;
+        }
+        if (!imageFile || !['image/png', 'image/jpeg', 'image/webp'].includes(imageFile.mime))
+          return reply.code(400).send({
+            code: 'INVALID_IMAGE',
+            message: 'Для отправки доступны изображения PNG, JPEG и WebP',
+          });
+        if (imageFile.bytes.length > 3 * 1024 * 1024)
+          return reply.code(413).send({
+            code: 'IMAGE_TOO_LARGE',
+            message: 'Размер подготовленного изображения превышает 3 МБ',
+          });
         if (
-          !thumbnailDimensions.width ||
-          !thumbnailDimensions.height ||
-          thumbnailDimensions.width > 1024 ||
-          thumbnailDimensions.height > 1024
+          thumbnailFile &&
+          (!['image/jpeg', 'image/webp'].includes(thumbnailFile.mime) ||
+            thumbnailFile.bytes.length > 256 * 1024)
         )
           return reply.code(400).send({
             code: 'INVALID_IMAGE_THUMBNAIL',
             message: 'Некорректная миниатюра изображения',
           });
-      }
-      const bytes = imageFile.bytes;
-      const dimensions = safeImageDimensions(bytes);
-      if (
-        !dimensions.width ||
-        !dimensions.height ||
-        dimensions.width > 8192 ||
-        dimensions.height > 8192
-      )
-        return reply.code(400).send({ code: 'INVALID_IMAGE', message: 'Некорректное изображение' });
-      const messageId = await transaction(async (client) => {
-        const createdMessageId = await insertMessage(client, {
-          chatId,
-          senderId: user.id,
-          kind: 'image',
-          body: caption ?? '',
-          metadata: { width: dimensions.width, height: dimensions.height },
-          replyToMessageId,
-        });
-        if (!createdMessageId) return undefined;
-        await client.query(
-          `INSERT INTO message_images(
+        if (thumbnailFile) {
+          const thumbnailDimensions = safeImageDimensions(thumbnailFile.bytes);
+          if (
+            !thumbnailDimensions.width ||
+            !thumbnailDimensions.height ||
+            thumbnailDimensions.width > 1024 ||
+            thumbnailDimensions.height > 1024
+          )
+            return reply.code(400).send({
+              code: 'INVALID_IMAGE_THUMBNAIL',
+              message: 'Некорректная миниатюра изображения',
+            });
+        }
+        const bytes = imageFile.bytes;
+        const dimensions = safeImageDimensions(bytes);
+        if (
+          !dimensions.width ||
+          !dimensions.height ||
+          dimensions.width > 8192 ||
+          dimensions.height > 8192
+        )
+          return reply
+            .code(400)
+            .send({ code: 'INVALID_IMAGE', message: 'Некорректное изображение' });
+        const messageId = await transaction(async (client) => {
+          const createdMessageId = await insertMessage(client, {
+            chatId,
+            senderId: user.id,
+            kind: 'image',
+            body: caption ?? '',
+            metadata: { width: dimensions.width, height: dimensions.height },
+            replyToMessageId,
+          });
+          if (!createdMessageId) return undefined;
+          await client.query(
+            `INSERT INTO message_images(
              message_id,mime,data,width,height,thumbnail_mime,thumbnail_data
            ) VALUES($1,$2,$3,$4,$5,$6,$7)`,
-          [
-            createdMessageId,
-            imageFile.mime,
-            bytes,
-            dimensions.width,
-            dimensions.height,
-            thumbnailFile?.mime ?? null,
-            thumbnailFile?.bytes ?? null,
-          ],
-        );
-        return createdMessageId;
-      });
-      if (!messageId) return reply.code(404).send({ code: 'REPLY_MESSAGE_NOT_FOUND' });
-      const created = await loadRealtimeMessage(messageId);
-      if (!created) return reply.code(500).send({ code: 'MESSAGE_CREATE_FAILED' });
-      await publishChatEvent(chatId, { type: 'message-created', chatId, message: created });
-      return reply.code(201).send({ message: created });
+            [
+              createdMessageId,
+              imageFile.mime,
+              bytes,
+              dimensions.width,
+              dimensions.height,
+              thumbnailFile?.mime ?? null,
+              thumbnailFile?.bytes ?? null,
+            ],
+          );
+          return createdMessageId;
+        });
+        if (!messageId) return reply.code(404).send({ code: 'REPLY_MESSAGE_NOT_FOUND' });
+        const created = await loadRealtimeMessage(messageId);
+        if (!created) return reply.code(500).send({ code: 'MESSAGE_CREATE_FAILED' });
+        await publishChatEvent(chatId, { type: 'message-created', chatId, message: created });
+        return reply.code(201).send({ message: created });
+      } finally {
+        release();
+      }
     },
   );
 
@@ -1848,55 +1889,72 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
         return reply.code(403).send({ code: 'BLOCKED_RELATIONSHIP' });
       if (enforceChatSendPacing(reply, chatId, user.id)) return;
 
-      let attachment: { filename: string; mime: string; bytes: Buffer } | undefined;
-      for await (const part of request.parts()) {
-        if (part.type !== 'file' || part.fieldname !== 'file') continue;
-        attachment = {
-          filename: safeAttachmentName(part.filename),
-          mime: String(part.mimetype || 'application/octet-stream').slice(0, 255),
-          bytes: await part.toBuffer(),
-        };
-      }
-      if (!attachment || attachment.bytes.length < 1)
-        return reply.code(400).send({ code: 'INVALID_FILE', message: 'Выберите непустой файл' });
-      if (attachment.bytes.length > MAX_CHAT_FILE_BYTES)
-        return reply.code(413).send({
-          code: 'FILE_TOO_LARGE',
-          message: 'Размер файла не должен превышать 30 МБ',
-        });
+      const entitlement = await readSubscription(user.id);
+      const fileLimit = Math.min(MAX_CHAT_FILE_BYTES, entitlement.limits.maxFileBytes);
+      const release = legacyFileUploads.acquire(fileLimit);
+      if (!release)
+        return reply
+          .code(429)
+          .send({
+            code: 'UPLOAD_BUSY',
+            message: 'Сейчас загружаются другие файлы. Повторите попытку через несколько секунд.',
+          });
+      try {
+        let attachment: { filename: string; mime: string; bytes: Buffer } | undefined;
+        for await (const part of request.parts({
+          limits: { fileSize: fileLimit, files: 1, fields: 0 },
+        })) {
+          if (part.type !== 'file' || part.fieldname !== 'file') continue;
+          attachment = {
+            filename: safeAttachmentName(part.filename),
+            mime: String(part.mimetype || 'application/octet-stream').slice(0, 255),
+            bytes: await part.toBuffer(),
+          };
+        }
+        if (!attachment || attachment.bytes.length < 1)
+          return reply.code(400).send({ code: 'INVALID_FILE', message: 'Выберите непустой файл' });
+        if (attachment.bytes.length > fileLimit)
+          return reply.code(413).send({
+            code: 'FILE_TOO_LARGE',
+            maxFileBytes: entitlement.limits.maxFileBytes,
+            message: `Размер файла не должен превышать ${Math.floor(fileLimit / 1024 / 1024)} МБ для этого способа загрузки`,
+          });
 
-      const messageId = await transaction(async (client) => {
-        const createdMessageId = await insertMessage(client, {
-          chatId,
-          senderId: user.id,
-          kind: 'file',
-          body: caption ?? '',
-          metadata: {
-            filename: attachment.filename,
-            mime: attachment.mime,
-            size: attachment.bytes.length,
-          },
-          replyToMessageId,
-        });
-        if (!createdMessageId) return undefined;
-        await client.query(
-          `INSERT INTO message_files(message_id,filename,mime,size,data)
+        const messageId = await transaction(async (client) => {
+          const createdMessageId = await insertMessage(client, {
+            chatId,
+            senderId: user.id,
+            kind: 'file',
+            body: caption ?? '',
+            metadata: {
+              filename: attachment.filename,
+              mime: attachment.mime,
+              size: attachment.bytes.length,
+            },
+            replyToMessageId,
+          });
+          if (!createdMessageId) return undefined;
+          await client.query(
+            `INSERT INTO message_files(message_id,filename,mime,size,data)
            VALUES($1,$2,$3,$4,$5)`,
-          [
-            createdMessageId,
-            attachment.filename,
-            attachment.mime,
-            attachment.bytes.length,
-            attachment.bytes,
-          ],
-        );
-        return createdMessageId;
-      });
-      if (!messageId) return reply.code(404).send({ code: 'REPLY_MESSAGE_NOT_FOUND' });
-      const created = await loadRealtimeMessage(messageId);
-      if (!created) return reply.code(500).send({ code: 'MESSAGE_CREATE_FAILED' });
-      await publishChatEvent(chatId, { type: 'message-created', chatId, message: created });
-      return reply.code(201).send({ message: created });
+            [
+              createdMessageId,
+              attachment.filename,
+              attachment.mime,
+              attachment.bytes.length,
+              attachment.bytes,
+            ],
+          );
+          return createdMessageId;
+        });
+        if (!messageId) return reply.code(404).send({ code: 'REPLY_MESSAGE_NOT_FOUND' });
+        const created = await loadRealtimeMessage(messageId);
+        if (!created) return reply.code(500).send({ code: 'MESSAGE_CREATE_FAILED' });
+        await publishChatEvent(chatId, { type: 'message-created', chatId, message: created });
+        return reply.code(201).send({ message: created });
+      } finally {
+        release();
+      }
     },
   );
 

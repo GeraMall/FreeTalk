@@ -9,6 +9,7 @@ import { chatRealtimeHub } from './chat-realtime.js';
 import { sendSupportReport } from './mailer.js';
 import { serviceCommand, type SupportKind } from './service-chat-commands.js';
 import { parseBirthDate, adultBirthDate } from './birth-date.js';
+import { readSubscription } from './subscriptions.js';
 
 type RequireUser = (
   request: FastifyRequest,
@@ -190,8 +191,8 @@ export function registerServiceChat(app: FastifyInstance, requireUser: RequireUs
         let pending: SupportKind | null = null;
         if (command.type === 'subscription') {
           kind = 'subscription';
-          response =
-            'Подписка TRLKA готовится. Условия и оплата пока недоступны. Здесь появится информация, когда подписка будет запущена.';
+          const account = await readSubscription(user.id, client);
+          response = `Ваш тариф: ${account.subscription.displayName}.${account.subscription.expiresAt ? ` Действует до ${new Date(account.subscription.expiresAt).toLocaleDateString('ru-RU')}.` : ''}\n\nBasic: файлы до 20 МБ, демонстрация до 720p / 30 FPS.\nTrlka Plus: файлы до 1 ГБ, демонстрация до 2K / 60 FPS. Предложение — 199 ₽ в месяц.\n\nОплата ещё не подключена. Покупка и автоматические списания сейчас недоступны. Временный доступ Plus может выдать администратор. Крупные файлы доступны в постоянных чатах после настройки хранилища; чат комнаты ограничен 10 МБ.`;
         } else if (command.type === 'cancel')
           response = 'Ввод обращения отменён. /help — список команд.';
         else if (command.type === 'prompt') {

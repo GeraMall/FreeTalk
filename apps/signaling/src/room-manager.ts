@@ -16,9 +16,11 @@ import type {
   RoomChatAttachment,
   RoomChatAction,
   ServerMessage,
+  PlanLimits,
 } from '@freetalk/protocol';
 
 export interface PeerConnection {
+  planLimits?: PlanLimits;
   canUseActivity?: boolean;
   activityVersion?: 2;
   pokerSeats?: 8;
@@ -199,6 +201,7 @@ export class RoomManager {
     connection.send({
       type: 'joined-room',
       roomChatVersion: 2,
+      planLimits: connection.planLimits,
       roomId,
       selfId: clientId,
       roomStartedAt: room.createdAt,

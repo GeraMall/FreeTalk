@@ -258,6 +258,8 @@ sockets.on('connection', (socket, request) => {
           connection.pokerFlow = message.pokerFlow;
           connection.propertyRules = message.propertyRules;
           connection.propertyRoll = message.propertyRoll;
+          connection.planLimits =
+            'planLimits' in authorization ? authorization.planLimits : undefined;
           connection.isAdult =
             authorization.kind === 'development' ||
             ('isAdult' in authorization && authorization.isAdult === true);
