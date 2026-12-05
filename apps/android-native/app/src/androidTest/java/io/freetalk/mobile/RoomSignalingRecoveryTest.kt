@@ -83,8 +83,8 @@ class RoomSignalingRecoveryTest {
             main { signal.close(); signal.join(code, user, "fixture-token") }
             transport.sockets.last().open(); instrumentation.waitForIdleSync()
             val nextCall = transport.sockets.last().handshake()
-            assertNotEquals(initial!!.getString("clientId"), nextCall.getString("clientId"))
-            assertNotEquals(initial!!.getString("sessionId"), nextCall.getString("sessionId"))
+            assertEquals("A lost explicit-leave packet must not duplicate a quick rejoin", initial!!.getString("clientId"), nextCall.getString("clientId"))
+            assertEquals(initial!!.getString("sessionId"), nextCall.getString("sessionId"))
             val otherDeviceTransport = Transport()
             val otherDevice = RoomSignaling(otherDeviceTransport, endpoints) {}
             try {
@@ -116,6 +116,10 @@ class RoomSignalingRecoveryTest {
             main { restored.join(code, user.copy(id = "another-account"), "other-fixture-token") }
             after.sockets.last().open(); instrumentation.waitForIdleSync()
             assertNotEquals(original.getString("clientId"), after.sockets.last().handshake().getString("clientId"))
+            after.sockets.last().fail(); instrumentation.waitForIdleSync()
+            main { restored.join(code, user, "fixture-token") }
+            after.sockets.last().open(); instrumentation.waitForIdleSync()
+            assertEquals("Returning to the same account must reclaim its own identity", original.getString("clientId"), after.sockets.last().handshake().getString("clientId"))
         } finally { main { first.dispose(); restored.dispose() } }
     }
 }

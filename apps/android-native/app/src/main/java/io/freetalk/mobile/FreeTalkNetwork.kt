@@ -760,7 +760,7 @@ class RoomSignaling internal constructor(
             onEvent(RoomEvent.Error("Проверьте код или ссылку комнаты"))
             return
         }
-        val current = identity ?: identityStore.read()
+        val current = identity?.takeIf { it.userId == user.id } ?: identityStore.read(user.id)
         if (socket != null) {
             if (current?.roomId == roomId && current.userId == user.id) {
                 if (connectedRoomId == roomId && room.selfId.isNotEmpty()) onEvent(RoomEvent.Created(roomId))
@@ -768,7 +768,7 @@ class RoomSignaling internal constructor(
             } else onEvent(RoomEvent.Error("Сначала завершите текущий звонок."))
             return
         }
-        val call = current?.takeIf { it.roomId == roomId && it.userId == user.id }
+        val call = current?.let { if (it.roomId == roomId) it else it.copy(roomId = roomId, joined = false) }
             ?: RoomCallIdentity(roomId, user.id)
         if (call !== current) latestIceConfig = null
         identity = call
@@ -836,7 +836,6 @@ class RoomSignaling internal constructor(
     fun close() {
         fileOrigin = null
         connectedRoomId = null
-        identityStore.clear(identity)
         identity = null
         onSignal = null
         pendingSignals.clear()
