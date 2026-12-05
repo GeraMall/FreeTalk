@@ -425,7 +425,7 @@ it('aborts an in-progress private download when the account logs out', async () 
   vi.stubGlobal('fetch', fetchMock);
   await client.login('test', 'Password123');
   const download = client.chatFileBlob('private-file');
-  const failure = expect(download).rejects.toBeInstanceOf(Error);
+  const failure = expect(download).rejects.toMatchObject({ name: 'AbortError' });
   await vi.waitFor(() => expect(fileSignal).toBeDefined());
   await client.logout();
   expect(fileSignal?.aborted).toBe(true);

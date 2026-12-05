@@ -66,6 +66,14 @@ describe('account plan limits', () => {
     ).toEqual({ screenResolution: '1440p', screenFrameRate: 60, screenContentMode: 'balanced' });
     expect(currentFileLimit()).toBe(1024 ** 3);
   });
+  it('keeps an explicitly granted lifetime plan without inventing a distant expiry', () => {
+    const value = subscriptionFixture();
+    value.subscription.expiresAt = null;
+    value.subscription.lifetime = true;
+    subscriptionState.set({ status: 'ready', value });
+    expect(subscriptionIsPlus(value, Date.now() + 365 * 100 * 86_400_000)).toBe(true);
+    expect(currentFileLimit()).toBe(1024 ** 3);
+  });
   it('keeps existing capabilities when talking to an older server', () => {
     expect(
       limitScreenQuality({
