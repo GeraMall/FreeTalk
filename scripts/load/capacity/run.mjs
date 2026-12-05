@@ -8,16 +8,9 @@ requireLab();
 const { WebSocket } = requireSignal('ws');
 const fixture = JSON.parse(await readFile(`${process.env.CAPACITY_STATE}/clients.json`, 'utf8'));
 const base = 'http://127.0.0.1:18890';
-const stages = [
-  [100, 30],
-  [500, 30],
-  [1000, 45],
-  [2500, 45],
-  [5000, 60],
-  [10000, 180],
-  [15000, 60],
-  [20000, 180],
-];
+// Targeted API56 comparison after the complete API57 staged run.
+// It still ramps slowly and samples resources/abort thresholds every second.
+const stages = [[20000, 180]];
 const ready = new Set();
 const sockets = new Map();
 const authLatencies = [];
@@ -341,7 +334,7 @@ try {
   loopDelay.disable();
   const report = {
     scope:
-      'Isolated authenticated chat API + realtime. 20,000 synthetic users in 10-person groups; 20 history messages/group; 10% active. API57 prepared source, not installed API56. Not a production VPS capacity certificate.',
+      'Isolated authenticated chat API + realtime. 20,000 synthetic users in 10-person groups; 20 history messages/group; 10% active. API56 baseline source; separate CI, not live production. Not a production VPS capacity certificate.',
     excluded: [
       'password hashing/login bursts',
       'TLS/Caddy/DDoS protection',
