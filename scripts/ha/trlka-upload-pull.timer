@@ -1,0 +1,10 @@
+[Unit]
+Description=Pull and acknowledge completed-upload candidates
+
+[Timer]
+OnBootSec=8s
+OnUnitInactiveSec=2s
+Unit=trlka-upload-pull.service
+
+[Install]
+WantedBy=timers.target

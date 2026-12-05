@@ -1,0 +1,18 @@
+[Unit]
+Description=Verify and durably mirror completed uploads on the inactive reserve
+After=postgresql@16-main.service
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+ExecStart=/usr/bin/python3 /usr/local/lib/trlka-ha/upload_mirror.py pull
+TimeoutStartSec=300
+TimeoutStopSec=5
+KillMode=control-group
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/trlka-upload-mirror /var/lib/freetalk/chat-uploads /run/lock
+
+[Install]
+WantedBy=multi-user.target

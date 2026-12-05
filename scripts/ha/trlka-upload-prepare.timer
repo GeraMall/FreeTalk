@@ -1,0 +1,10 @@
+[Unit]
+Description=Poll UUID-only completed-upload requests
+
+[Timer]
+OnBootSec=5s
+OnUnitInactiveSec=2s
+Unit=trlka-upload-prepare.service
+
+[Install]
+WantedBy=timers.target

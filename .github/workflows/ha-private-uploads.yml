@@ -11,7 +11,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          ref: a699f520ba4ed100c98e1824c13920c183af0034
+          ref: e47303f3094936b0c64a2bf227630c377c04335f
           path: api-source
       - uses: pnpm/action-setup@v4
         with: { version: 11.19.0 }

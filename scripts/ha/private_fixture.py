@@ -34,6 +34,7 @@ if sys.argv[1].startswith('mirror-'):
     mirror.CANDIDATES=m.EXPORT/'upload-mirror'
     mirror.RECEIPTS=root/'mirror-control'/'receipts'
     mirror.STAGE=root/'mirror-stage'
+    mirror.PUBLISHED=root/'mirror-control'/'published'
     mirror.STAGE.mkdir(mode=0o700,exist_ok=True)
     if sys.argv[1]=='mirror-prepare':mirror.prepare()
     elif sys.argv[1]=='mirror-receive':mirror.receive_candidate(mirror.STAGE/sys.argv[2],sys.argv[2])

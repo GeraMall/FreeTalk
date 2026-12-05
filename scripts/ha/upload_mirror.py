@@ -20,6 +20,7 @@ QUEUE = Path('/var/lib/freetalk/upload-mirror-requests')
 CANDIDATES = private.EXPORT / 'upload-mirror'
 RECEIPTS = Path('/var/lib/trlka-upload-mirror/receipts')
 STAGE = Path('/var/lib/trlka-upload-mirror/staging')
+PUBLISHED = Path('/var/lib/trlka-upload-mirror/published')
 SSH = ('ssh -i /root/.ssh/trlka_ha_pull -o BatchMode=yes -o StrictHostKeyChecking=yes '
        '-o UserKnownHostsFile=/root/.ssh/trlka_ha_known_hosts -o ConnectTimeout=10')
 PEER = 'root@10.73.54.1:'
@@ -64,13 +65,14 @@ def whole_digest(root,parts):
     return digest.hexdigest()
 
 
-def manifest(path):
+def manifest(path,allow_stale=False):
     info=private.regular(path)
     private.require(info.st_size<=1024*1024,'Mirror manifest is too large')
     value=json.loads(path.read_text())
     key=identifier(value.get('uploadId'))
     private.require(value.get('version')==1 and 1<=value.get('size',0)<=1024**3,'Invalid mirror manifest')
-    private.require(type(value.get('preparedAt')) in (int,float) and 0<=time.time()-value['preparedAt']<600,'Mirror candidate is stale')
+    private.require(type(value.get('preparedAt')) in (int,float) and time.time()>=value['preparedAt'] and
+                    (allow_stale or time.time()-value['preparedAt']<600),'Mirror candidate is stale')
     private.require(re.fullmatch(r'[0-9a-f]{64}',value.get('sha256','')),'Invalid file digest')
     expected=private.expected_parts([{'id':key,'size':value['size'],'received_size':value['size'],'status':'active'}])
     private.require(len(value['parts'])==len(expected),'Mirror part count differs')
@@ -80,11 +82,93 @@ def manifest(path):
     return value
 
 
+def retire_copy(root,value):
+    """Retire only a verified helper-owned copy, never LIVE or an unknown file."""
+    private.require(root.parent in [CANDIDATES,STAGE] and root != private.LIVE,'Unsafe copy retirement')
+    private.directory(root)
+    private.require({p.name for p in root.iterdir()}=={p['name'] for p in value['parts']}|{'manifest.json'},'Unknown copy contents; preserving data')
+    private.require(whole_digest(root,value['parts'])==value['sha256'],'Changed copy; preserving data')
+    for part in value['parts']:(root/part['name']).unlink()
+    (root/'manifest.json').unlink()
+    root.rmdir()
+
+
+def no_longer_pending(key):
+    # A database failure must not be confused with a positive cancellation result.
+    return private.sql("SELECT NOT EXISTS(SELECT 1 FROM chat_file_uploads WHERE id='%s'::uuid AND received_size=size AND status='active' AND message_id IS NULL AND expires_at>now())" % identifier(key))=='t'
+
+
+def cleanup_candidates():
+    for path in CANDIDATES.iterdir():
+        if re.fullmatch(r'\.[0-9a-f-]{36}\.preparing-[0-9a-f]{32}',path.name):
+            owner_path=path/'owner.json'
+            if not owner_path.exists():continue
+            private.require(private.regular(owner_path).st_uid==0,'Unowned partial candidate')
+            owner=json.loads(owner_path.read_text())
+            if time.time()-owner.get('createdAt',time.time())<120:continue
+            identifier(owner['uploadId'])
+            allowed={part['name']:part['size'] for part in owner['parts']}
+            private.require(all(re.fullmatch(r'(0|[1-9][0-9]*)\.part',name) and size<=private.CHUNK for name,size in allowed.items()),'Invalid partial candidate owner manifest')
+            private.require({item.name for item in path.iterdir()}<=set(allowed)|{'owner.json','manifest.json'},'Unknown partial copy contents; preserving data')
+            for name,size in allowed.items():
+                part=path/name
+                if part.exists():private.regular(part,size);part.unlink()
+            for name in ['manifest.json','owner.json']:
+                item=path/name
+                if item.exists():private.regular(item);item.unlink()
+            path.rmdir()
+            continue
+        if not private.UUID.fullmatch(path.name):continue
+        value=manifest(path/'manifest.json',allow_stale=True)
+        if time.time()-value['preparedAt']>=600 or no_longer_pending(path.name):
+            retire_copy(path,value)
+            marker=QUEUE/(path.name+'.request')
+            if marker.exists() and no_longer_pending(path.name):
+                private.regular(marker);marker.unlink()
+    if RECEIPTS.exists():
+        for path in RECEIPTS.iterdir():
+            if not re.fullmatch(r'[0-9a-f-]{36}\.json',path.name):continue
+            info=private.regular(path)
+            private.require(info.st_uid==0 and info.st_size<=4096,'Unowned receipt')
+            if time.time()-info.st_mtime>3600 and no_longer_pending(path.name[:-5]):path.unlink()
+
+
+def live_bytes():
+    if not private.LIVE.exists():return 0
+    total=0
+    for directory in private.LIVE.iterdir():
+        identifier(directory.name);private.directory(directory)
+        for path in directory.iterdir():
+            private.require(re.fullmatch(r'(0|[1-9][0-9]*)\.part',path.name),'Unknown live private file; preserving it')
+            total+=private.regular(path).st_size
+    return total
+
+
+def cleanup_published():
+    if not PUBLISHED.exists():return
+    for record in PUBLISHED.iterdir():
+        if not re.fullmatch(r'[0-9a-f-]{36}\.json',record.name):continue
+        value=manifest(record,allow_stale=True);key=identifier(record.name[:-5])
+        private.require(value['uploadId']==key,'Wrong published mirror record')
+        unused=private.sql("""SELECT NOT EXISTS(SELECT 1 FROM chat_file_uploads WHERE id='%s'::uuid AND status='active' AND expires_at>now())
+          AND NOT EXISTS(SELECT 1 FROM message_files file JOIN messages message ON message.id=file.message_id WHERE file.storage_key='%s'::uuid AND (message.expires_at IS NULL OR message.expires_at>now()))"""%(key,key))=='t'
+        if not unused:continue
+        target=private.LIVE/key
+        if target.exists():
+            private.directory(target)
+            private.require({p.name for p in target.iterdir()}=={p['name'] for p in value['parts']},'Unknown orphan contents; preserving them')
+            private.require(whole_digest(target,value['parts'])==value['sha256'],'Changed orphan; preserving it')
+            for part in value['parts']:(target/part['name']).unlink()
+            target.rmdir()
+        record.unlink()
+
+
 def prepare():
     private.role('primary')
     CANDIDATES.mkdir(mode=0o700,parents=True,exist_ok=True)
     private.directory(CANDIDATES)
     private.directory(QUEUE)
+    cleanup_candidates()
     candidates=[]
     for marker in sorted(QUEUE.iterdir())[:128]:
         if not re.fullmatch(r'[0-9a-f-]{36}\.request',marker.name):
@@ -97,7 +181,10 @@ def prepare():
             continue
         target=CANDIDATES/key
         if not target.exists():
-            target.mkdir(mode=0o700)
+            preparing=CANDIDATES/('.'+key+'.preparing-'+uuid.uuid4().hex)
+            preparing.mkdir(mode=0o700)
+            private.atomic_json(preparing/'owner.json',{'version':1,'uploadId':key,'createdAt':time.time(),
+              'parts':[{'name':Path(name).name,'size':size} for name,size in private.expected_parts([row]).items()]})
             for name,size in private.expected_parts([row]).items():
                 # Anchor both directory traversals; never follow API-created links.
                 source_fd=os.open(private.LIVE,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
@@ -105,15 +192,20 @@ def prepare():
                     upload_fd=os.open(key,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=source_fd)
                     try:
                         part=Path(name).name
-                        os.link(part,target/part,src_dir_fd=upload_fd,follow_symlinks=False)
-                        private.regular(target/part,size)
+                        os.link(part,preparing/part,src_dir_fd=upload_fd,follow_symlinks=False)
+                        private.regular(preparing/part,size)
                     finally:os.close(upload_fd)
                 finally:os.close(source_fd)
-            parts=[{'name':Path(name).name,'size':size,'sha256':private.digest(target/Path(name).name)}
+            parts=[{'name':Path(name).name,'size':size,'sha256':private.digest(preparing/Path(name).name)}
                    for name,size in private.expected_parts([row]).items()]
             value={'version':1,'uploadId':key,'size':row['size'],'preparedAt':time.time(),'parts':parts}
-            value['sha256']=whole_digest(target,parts)
-            private.atomic_json(target/'manifest.json',value)
+            value['sha256']=whole_digest(preparing,parts)
+            private.atomic_json(preparing/'manifest.json',value)
+            (preparing/'owner.json').unlink()
+            os.rename(preparing,target)
+            descriptor=os.open(CANDIDATES,os.O_RDONLY|os.O_DIRECTORY)
+            try:os.fsync(descriptor)
+            finally:os.close(descriptor)
         value=manifest(target/'manifest.json')
         private.require(value['size']==row['size'],'Candidate size changed')
         candidates.append(key)
@@ -130,6 +222,8 @@ def accept_ack(key,digest):
     for path in [RECEIPTS.parent,RECEIPTS]:
         info=path.lstat()
         private.require(info.st_uid==0 and not info.st_mode&0o022 and not path.is_symlink(),'Unsafe receipt directory')
+    os.chmod(RECEIPTS.parent,0o755)
+    os.chmod(RECEIPTS,0o755)
     receipt={'version':1,'uploadId':key,'size':value['size'],'sha256':digest,
              'mirroredAt':datetime.datetime.now(datetime.timezone.utc).isoformat().replace('+00:00','Z')}
     private.atomic_json(RECEIPTS/(key+'.json'),receipt,0o644)
@@ -139,13 +233,19 @@ def receive_candidate(root,key):
     private.role('reserve')
     value=manifest(root/'manifest.json')
     private.require(value['uploadId']==identifier(key),'Wrong mirror upload')
+    private.require({p.name for p in root.iterdir()}=={p['name'] for p in value['parts']}|{'manifest.json'},'Unexpected mirror contents')
     private.require(whole_digest(root,value['parts'])==value['sha256'],'Whole-file mirror hash mismatch')
+    for part in value['parts']:
+        descriptor=os.open(root/part['name'],os.O_RDONLY|os.O_NOFOLLOW)
+        try:os.fsync(descriptor)
+        finally:os.close(descriptor)
     private.ensure_space(private.LIVE.parent,0)
     private.LIVE.mkdir(mode=0o700,exist_ok=True)
     private.directory(private.LIVE)
     account=pwd.getpwnam('freetalk')
     os.chown(private.LIVE,account.pw_uid,account.pw_gid);os.chmod(private.LIVE,0o700)
     target=private.LIVE/key
+    private.require(live_bytes()+(0 if target.exists() else value['size'])<=private.QUOTA,'Reserve private-data quota is full')
     if target.exists():
         private.directory(target)
         private.require({p.name for p in target.iterdir()}=={p['name'] for p in value['parts']},'Existing private upload is incomplete or unknown')
@@ -159,12 +259,17 @@ def receive_candidate(root,key):
             os.chown(ready/part['name'],account.pw_uid,account.pw_gid)
             os.chmod(ready/part['name'],0o600)
         os.chown(ready,account.pw_uid,account.pw_gid)
+        ready_descriptor=os.open(ready,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(ready_descriptor)
+        finally:os.close(ready_descriptor)
         descriptor=os.open(private.LIVE,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
         try:
             os.rename(ready,key,dst_dir_fd=descriptor)
             os.fsync(descriptor)
         finally:os.close(descriptor)
     private.role('reserve')
+    PUBLISHED.mkdir(mode=0o700,parents=True,exist_ok=True)
+    private.atomic_json(PUBLISHED/(key+'.json'),value)
     return value
 
 
@@ -178,10 +283,13 @@ def pull():
         subprocess.run(['rsync','-a','--timeout=30','-e',SSH,PEER+'upload-mirror/index.json',str(STAGE/'index.json')],check=True,timeout=40)
         index=json.loads((STAGE/'index.json').read_text())
         private.require(index.get('version')==1 and len(index.get('candidates',[]))<=128,'Invalid mirror index')
+        cleanup_published()
         for key in index['candidates']:
             key=identifier(key)
             incoming=STAGE/key
             incoming.mkdir(mode=0o700,exist_ok=True)
+            subprocess.run(['rsync','-a','--timeout=30','-e',SSH,
+                            PEER+'upload-mirror/'+key+'/manifest.json',str(incoming/'manifest.json')],check=True,timeout=40)
             subprocess.run(['rsync','-a','--timeout=30','--bwlimit=12500','-e',SSH,
                             PEER+'upload-mirror/'+key+'/',str(incoming)+'/'],check=True,timeout=150)
             value=receive_candidate(incoming,key)
@@ -189,6 +297,7 @@ def pull():
                             '-o','StrictHostKeyChecking=yes','-o','UserKnownHostsFile=/root/.ssh/trlka_ha_known_hosts',
                             '-o','ConnectTimeout=10','root@10.73.54.1',
                             'trlka-upload-ack '+key+' '+value['sha256']],check=True,timeout=15)
+            retire_copy(incoming,value)
 
 
 def ssh_command():

@@ -1,0 +1,18 @@
+[Unit]
+Description=Prepare immutable completed-upload candidates (primary only)
+After=postgresql@16-main.service
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+ExecCondition=/usr/local/sbin/trlka-ha-primary-condition
+ExecStart=/usr/bin/python3 /usr/local/lib/trlka-ha/upload_mirror.py prepare
+TimeoutStartSec=90
+TimeoutStopSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/trlka-ha-export /var/lib/trlka-upload-mirror /var/lib/freetalk/upload-mirror-requests /run/lock
+
+[Install]
+WantedBy=multi-user.target

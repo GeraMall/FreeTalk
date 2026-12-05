@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { mkdirSync, openSync, closeSync, readFileSync, writeFileSync, statSync } from 'node:fs';
+import { mkdirSync, openSync, closeSync, readFileSync, writeFileSync, statSync, existsSync, unlinkSync, renameSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -20,7 +20,7 @@ const baseEnv = { ...process.env, NODE_ENV:'test', API_HOST:'127.0.0.1',
   CAPTCHA_BYPASS_LOCAL:'true', EMAIL_DELIVERY_MODE:'log',
   CHAT_UPLOAD_STORAGE_MAX_BYTES:String(2*1024**3), ALLOWED_ORIGIN:'http://127.0.0.1:1420' };
 const children=[], checks=[];let db;
-const report={passed:false,scope:'Isolated real API58 + PG16 physical replication + private snapshots; no real fencing or full HA chaos',apiSource:'a699f52',productionTraffic:false,checks};
+const report={passed:false,scope:'Isolated real API58 + PG16 physical replication + private mirror-before-publication and snapshots; no real SSH provider fencing or full HA chaos',apiSource:'e47303f3094936b0c64a2bf227630c377c04335f',productionTraffic:false,checks};
 function run(file,args,env=baseEnv,cwd=workspace){ return execFileSync(file,args,{env,cwd,encoding:'utf8',timeout:90000,stdio:['ignore','pipe','pipe']}); }
 function start(name,file,args,env=baseEnv,cwd=workspace){ const fd=openSync(join(fixture,name+'.log'),'w');try{const child=spawn(file,args,{env,cwd,stdio:['ignore',fd,fd]});children.push(child);return child;}finally{closeSync(fd);} }
 async function healthy(url,child){for(let i=0;i<100;i++){assert.equal(child.exitCode,null,'Isolated process exited');try{if((await fetch(url+'/health')).ok)return;}catch{}await delay(100);}throw Error('Fixture health timeout');}
@@ -32,7 +32,7 @@ async function request(port,token,path,{method='GET',body,raw,headers={}}={}){
 }
 function payload(r){return JSON.parse(r.bytes.toString());}
 try{
- const env={...baseEnv,DATABASE_URL:'postgresql://postgres@127.0.0.1:54329/freetalk',API_PORT:'18892',API_PUBLIC_URL:'http://127.0.0.1:18892',CHAT_UPLOAD_STORAGE_DIR:join(fixture,'source')};
+ const env={...baseEnv,DATABASE_URL:'postgresql://postgres@127.0.0.1:54329/freetalk',API_PORT:'18892',API_PUBLIC_URL:'http://127.0.0.1:18892',CHAT_UPLOAD_STORAGE_DIR:join(fixture,'source'),CHAT_UPLOAD_REQUIRE_MIRROR:'true',CHAT_UPLOAD_MIRROR_REQUEST_DIR:join(fixture,'queue'),CHAT_UPLOAD_MIRROR_RECEIPT_DIR:join(fixture,'mirror-control/receipts')};
  run(process.execPath,['apps/api/dist/migrate.js'],env,apiSource);
  db=new Pool({connectionString:env.DATABASE_URL});
  const hash=value=>createHash('sha256').update(pepper).update('\0').update(value).digest();
@@ -40,7 +40,7 @@ try{
  for(const name of ['sender','viewer']){const id=randomUUID(),token=randomBytes(40).toString('base64url');await db.query("INSERT INTO users(id,email,username,display_name,password_hash,email_verified_at,birth_date) VALUES($1,$2,$3,$4,'fixture',now(),'1990-01-01')",[id,`${name}@example.invalid`,'ha_'+name,'HA '+name]);await db.query("INSERT INTO sessions(user_id,access_token_hash,refresh_token_hash,access_expires_at,refresh_expires_at) VALUES($1,$2,$3,now()+interval '2 hours',now()+interval '1 day')",[id,hash(token),hash(randomBytes(40).toString('hex'))]);people[name]={id,token};}
  await db.query("INSERT INTO user_subscriptions(user_id,lifetime,reason) VALUES($1,true,'isolated HA test')",[people.sender.id]);
  const chat=randomUUID();await db.query("INSERT INTO chats(id,type,title,created_by) VALUES($1,'group','Isolated HA',$2)",[chat,people.sender.id]);await db.query("INSERT INTO chat_members(chat_id,user_id,role) VALUES($1,$2,'owner'),($1,$3,'member')",[chat,people.sender.id,people.viewer.id]);
- pg(['pg_basebackup','-h','127.0.0.1','-p','54329','-U','postgres','-D','/var/tmp/trlka-private-pg-reserve','-X','stream','-R','--no-password']);
+ pg(['pg_basebackup','-h','127.0.0.1','-p','54329','-U','postgres','-D','/var/tmp/trlka-private-pg-reserve','-X','stream','-R','--checkpoint=fast','--no-password']);
  pg(['pg_ctl','-D','/var/tmp/trlka-private-pg-reserve','-l','/var/tmp/trlka-private-pg-reserve/server.log','-o','-h 127.0.0.1 -p 54330 -k /var/run/postgresql','-w','start']);
  const source=start('source-api',process.execPath,['apps/api/dist/server.js'],env,apiSource);await healthy('http://127.0.0.1:18892',source);
  const CHUNK=8*1024**2, first=Buffer.alloc(CHUNK,0x5a),last=Buffer.alloc(37,0x6b),size=CHUNK+last.length;
@@ -55,14 +55,31 @@ try{
  assert.equal((await request(18892,people.sender.token,uploadPath+'?offset=0',{method:'PUT',raw:first,headers:{'content-type':'application/octet-stream'}})).status,409);
  assert.equal(statSync(join(fixture,'source',upload,'0.part')).ino,originalInode);
  privateCommand('export',54329);assert.equal(originalInode,statSync(join(fixture,'export/private/chat-uploads',upload,'0.part')).ino);
- const completed=await request(18892,people.sender.token,uploadPath+'/complete',{method:'POST'});assert.equal(completed.status,201);const message=payload(completed).message.id;
+ const completion=request(18892,people.sender.token,uploadPath+'/complete',{method:'POST'});
+ for(let i=0;i<100&&!existsSync(join(fixture,'queue',upload+'.request'));i++)await delay(50);
+ assert(existsSync(join(fixture,'queue',upload+'.request')),'API did not request a mirror');
+ assert.equal((await db.query('SELECT count(*)::int n FROM message_files WHERE storage_key=$1',[upload])).rows[0].n,0,'File published before reserve proof');
+ const healthBegan=Date.now();assert((await fetch('http://127.0.0.1:18892/health')).ok);assert(Date.now()-healthBegan<1000,'Waiting mirror blocked health');
+ privateCommand('mirror-prepare',54329);
+ mkdirSync(join(fixture,'mirror-stage',upload),{recursive:true});run('rsync',['-a',join(fixture,'export/upload-mirror',upload) + '/',join(fixture,'mirror-stage',upload) + '/']);
+ privateCommand('mirror-receive',54330,true,[upload]);
+ const mirrorManifest=JSON.parse(readFileSync(join(fixture,'mirror-stage',upload,'manifest.json'),'utf8'));
+ assert.equal(mirrorManifest.sha256,createHash('sha256').update(first).update(last).digest('hex'));
+ assert.equal((await db.query('SELECT count(*)::int n FROM message_files WHERE storage_key=$1',[upload])).rows[0].n,0,'File committed before ACK');
+ privateCommand('mirror-ack',54329,true,[upload,mirrorManifest.sha256]);
+ const completed=await completion;assert.equal(completed.status,201);const message=payload(completed).message.id;
+ checks.push('API waits outside DB row lock; root mirror verifies full bytes and atomically publishes reserve directory before root ACK allows message commit');
  checks.push('Real migration034, valid sessions, Plus upload, committed hard-link inode and repeated-offset rejection');
  // Keep the reserve's original empty snapshot to prove published-file loss is refused.
  const replica=new Pool({connectionString:'postgresql://postgres@127.0.0.1:54330/freetalk'});
  for(let i=0;i<100;i++){const q=await replica.query('SELECT received_size,status FROM chat_file_uploads WHERE id=$1',[upload]);if(q.rows[0]?.status==='complete')break;await delay(100);}
  assert.equal((await replica.query('SELECT status FROM chat_file_uploads WHERE id=$1',[upload])).rows[0].status,'complete');await replica.end();
- privateCommand('import',54330,false);privateCommand('promotion-check',54330,false);
- checks.push('New chunk/message after snapshot replicates in PostgreSQL; stale files refuse import readiness and final pre-promotion gate');
+ privateCommand('import',54330);privateCommand('promotion-check',54330);
+ checks.push('Published mirrored file remains ready even when the older periodic snapshot contains no such file');
+ unlinkSync(join(fixture,'reserve',upload,CHUNK+'.part'));privateCommand('promotion-check',54330,false);
+ renameSync(join(fixture,'reserve',upload),join(fixture,'known-broken-copy'));
+ privateCommand('mirror-receive',54330,true,[upload]);
+ checks.push('A missing published chunk refuses final pre-promotion gate; repaired verified copy restores readiness');
  privateCommand('export',54329);run('rsync',['-a','--delete',join(fixture,'export/'),join(fixture,'standby/')]);privateCommand('import',54330);privateCommand('promotion-check',54330);
  const state=JSON.parse(readFileSync(join(fixture,'private-published.json'),'utf8'));assert.equal(state.parts.length,2);
  const uid=Number(run('id',['-u','freetalk']).trim());
