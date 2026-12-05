@@ -53,6 +53,23 @@ async function resourceSnapshot() {
     readFile(`${cgroup}/cpu.stat`, 'utf8'),
     readFile(`${cgroup}/memory.events`, 'utf8'),
   ]);
+  const processIds = (await readFile(`${cgroup}/cgroup.procs`, 'utf8')).trim().split(/\s+/);
+  const processSamples = await Promise.allSettled(
+    processIds.map(async (pid) => {
+      const [command, status] = await Promise.all([
+        readFile(`/proc/${pid}/cmdline`, 'utf8'),
+        readFile(`/proc/${pid}/status`, 'utf8'),
+      ]);
+      const role = command.includes('capacity-server.mjs')
+        ? 'api'
+        : command.includes('capacity/gateway.mjs')
+          ? 'gateway'
+          : command.includes('postgres')
+            ? 'postgres'
+            : 'launcher';
+      return { role, rssBytes: Number(status.match(/^VmRSS:\s+(\d+)/m)?.[1] ?? 0) * 1024 };
+    }),
+  );
   const numeric = (text) =>
     Object.fromEntries(
       text
@@ -69,6 +86,19 @@ async function resourceSnapshot() {
     serverMemoryBytes: Number(memory),
     serverCpu: numeric(cpu),
     serverMemoryEvents: numeric(memoryEvents),
+    processRssBytes: Object.fromEntries(
+      ['api', 'gateway', 'postgres', 'launcher'].map((role) => [
+        role,
+        processSamples.reduce(
+          (total, sample) =>
+            total +
+            (sample.status === 'fulfilled' && sample.value.role === role
+              ? sample.value.rssBytes
+              : 0),
+          0,
+        ),
+      ]),
+    ),
     generatorCpuPercent: Math.round(
       (100 * (cpuNow.user - generator.cpu.user + cpuNow.system - generator.cpu.system)) /
         ((now - generator.time) * 1000),
@@ -320,6 +350,10 @@ try {
       peakSampledServerCpuPercent: Math.max(
         0,
         ...resources.slice(resourceOffset).map((r) => r.serverCpuPercent ?? 0),
+      ),
+      peakApiRssBytes: Math.max(
+        0,
+        ...resources.slice(resourceOffset).map((r) => r.processRssBytes.api),
       ),
     };
     results.push(stage);
