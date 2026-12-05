@@ -5,6 +5,10 @@ const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke, isTauri: () => true }));
 import { NativeScreenSourcePicker } from './NativeScreenSourcePicker';
 import { selectNativeScreen, cancelNativeScreenSelection } from '../lib/native-screen-picker';
+import { screenPickerStore } from '../lib/native-screen-picker';
+import { subscriptionState } from '../lib/subscription-state';
+import { subscribeSubscriptionStoreRequest } from '../lib/subscription-navigation';
+import { FILE_UPLOAD_CHUNK_BYTES, PLAN_LIMITS, TRLKA_PLUS_PRICE_RUB } from '@freetalk/protocol';
 beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () {
     this.setAttribute('open', '');
@@ -17,8 +21,47 @@ afterEach(() => {
   act(() => cancelNativeScreenSelection());
   cleanup();
   vi.resetAllMocks();
+  subscriptionState.set({ status: 'unavailable' });
 });
 describe('native capture picker', () => {
+  it('cancels only capture selection before requesting the Plus store', async () => {
+    subscriptionState.set({
+      status: 'ready',
+      value: {
+        subscription: {
+          plan: 'basic',
+          displayName: 'Basic',
+          source: 'none',
+          status: 'active',
+          expiresAt: null,
+        },
+        limits: { ...PLAN_LIMITS.basic },
+        offer: {
+          name: 'Trlka Plus',
+          priceRub: TRLKA_PLUS_PRICE_RUB,
+          period: 'month',
+          checkoutAvailable: false,
+        },
+        uploads: { chunkBytes: FILE_UPLOAD_CHUNK_BYTES, resumableAvailable: true },
+      },
+    });
+    invoke.mockResolvedValue('data:image/png;base64,upsell');
+    const view = render(<NativeScreenSourcePicker />);
+    let selection!: ReturnType<typeof selectNativeScreen>;
+    act(() => {
+      selection = selectNativeScreen([{ id: 'basic', title: 'Basic screen', kind: 'screen' }]);
+    });
+    const cancelled = selection.catch((error: DOMException) => error.name);
+    const opened = vi.fn(() => expect(screenPickerStore.snapshot()).toBeNull());
+    const dispose = subscribeSubscriptionStoreRequest(opened);
+    fireEvent.click(view.getByRole('combobox', { name: 'Максимальное разрешение' }));
+    fireEvent.click(view.getByRole('option', { name: '2K · 2560×1440 · Plus' }));
+    fireEvent.click(view.getByRole('button', { name: 'Посмотреть Trlka Plus' }));
+    await expect(cancelled).resolves.toBe('NotAllowedError');
+    expect(opened).toHaveBeenCalledOnce();
+    expect(view.queryByRole('dialog')).toBeNull();
+    dispose();
+  });
   it('keeps quick quality choices across tabs and closes only the dropdown on Escape', async () => {
     invoke.mockResolvedValue('data:image/png;base64,quality');
     const view = render(<NativeScreenSourcePicker />);
