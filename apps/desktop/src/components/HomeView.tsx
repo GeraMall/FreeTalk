@@ -1934,17 +1934,15 @@ export function HomeView({
   );
 }
 
-const historyMonthFormat = new Intl.DateTimeFormat(appLanguage(), {
-  month: 'long',
-  year: 'numeric',
-});
-
 function historyMonth(date: Date) {
   return date.getFullYear() * 12 + date.getMonth();
 }
 
 function historyMonthLabel(month: number) {
-  const label = historyMonthFormat.format(new Date(Math.floor(month / 12), month % 12, 1));
+  const label = new Intl.DateTimeFormat(appLanguage(), {
+    month: 'long',
+    year: 'numeric',
+  }).format(new Date(Math.floor(month / 12), month % 12, 1));
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 

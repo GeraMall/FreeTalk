@@ -1,6 +1,6 @@
 import gameTranslations from './game-translations.json';
 import interactionTranslations from './interaction-translations.json';
-import { isTauri } from '@tauri-apps/api/core';
+import { useSyncExternalStore } from 'react';
 import reviewTranslations from './review-translations.json';
 import belarusian from './app-language.be.json';
 import spanish from './app-language.es.json';
@@ -8,6 +8,7 @@ import georgian from './app-language.ka.json';
 import kazakh from './app-language.kk.json';
 
 const languageKey = 'trlka.ui-language';
+const languageChangedEvent = 'trlka:ui-language-changed';
 
 export const appLanguages = {
   ru: 'Русский',
@@ -34,21 +35,34 @@ export function appLanguage(): AppLanguage {
   }
 }
 
+function subscribeToLanguage(onChange: () => void) {
+  const changed = () => {
+    document.documentElement.lang = appLanguage();
+    onChange();
+  };
+  const stored = (event: StorageEvent) => {
+    if (event.key === languageKey || event.key === null) changed();
+  };
+  window.addEventListener(languageChangedEvent, changed);
+  window.addEventListener('storage', stored);
+  return () => {
+    window.removeEventListener(languageChangedEvent, changed);
+    window.removeEventListener('storage', stored);
+  };
+}
+
+export function useAppLanguage() {
+  return useSyncExternalStore(subscribeToLanguage, appLanguage, () => 'ru' as const);
+}
+
 export async function changeAppLanguage(language: AppLanguage) {
-  const previous = localStorage.getItem(languageKey);
+  if (!isAppLanguage(language)) throw new Error('Unsupported app language');
+  // Keep the application and any active call mounted. Restarting the process
+  // can return without replacing the WebView, leaving the picker disabled and
+  // the rest of the interface in its previous language.
   localStorage.setItem(languageKey, language);
-  try {
-    if (isTauri()) {
-      const { relaunch } = await import('@tauri-apps/plugin-process');
-      await relaunch();
-    } else {
-      window.location.reload();
-    }
-  } catch (error) {
-    if (previous === null) localStorage.removeItem(languageKey);
-    else localStorage.setItem(languageKey, previous);
-    throw error;
-  }
+  document.documentElement.lang = language;
+  window.dispatchEvent(new Event(languageChangedEvent));
 }
 
 export function formatChatCallLabel(kind: string | null | undefined, text: string) {

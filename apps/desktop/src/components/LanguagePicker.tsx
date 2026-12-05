@@ -1,17 +1,17 @@
 import { useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import {
-  appLanguage,
   appLanguages,
   changeAppLanguage,
   isAppLanguage,
   t,
+  useAppLanguage,
 } from '../lib/app-language';
 
 export function LanguagePicker({ compact = false }: { compact?: boolean }) {
   const [languageChanging, setLanguageChanging] = useState(false);
   const [languageError, setLanguageError] = useState(false);
-  const languageInUse = appLanguage();
+  const languageInUse = useAppLanguage();
 
   return (
     <div className={compact ? 'welcome-language-picker' : undefined}>
@@ -52,11 +52,12 @@ export function LanguagePicker({ compact = false }: { compact?: boolean }) {
                 if (!isAppLanguage(language) || language === languageInUse) return;
                 setLanguageChanging(true);
                 setLanguageError(false);
-                void changeAppLanguage(language).catch(() => {
-                  setLanguageChanging(false);
-                  setLanguageError(true);
-                  menu?.querySelector('summary')?.focus();
-                });
+                void changeAppLanguage(language)
+                  .catch(() => {
+                    setLanguageError(true);
+                    menu?.querySelector('summary')?.focus();
+                  })
+                  .finally(() => setLanguageChanging(false));
               }}
             >
               {label}
@@ -65,7 +66,6 @@ export function LanguagePicker({ compact = false }: { compact?: boolean }) {
           ))}
         </div>
       </details>
-      {languageChanging && <p role="status">{t('Перезапускаем приложение…')}</p>}
       {languageError && <p role="alert">{t('Не удалось изменить язык программы.')}</p>}
     </div>
   );
