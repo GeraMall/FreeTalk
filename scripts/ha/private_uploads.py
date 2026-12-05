@@ -131,8 +131,8 @@ def upload_rows(locked=False):
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                text=True)
     query = """BEGIN; SET LOCAL lock_timeout='3s'; SET LOCAL statement_timeout='30s';
-    SELECT json_build_object('lsn',COALESCE(pg_last_wal_replay_lsn(),pg_current_wal_lsn()),
-    'uploads',(SELECT COALESCE(json_agg(item),'[]'::json) FROM
+    SELECT jsonb_build_object('lsn',COALESCE(pg_last_wal_replay_lsn(),pg_current_wal_lsn()),
+    'uploads',(SELECT COALESCE(jsonb_agg(item),'[]'::jsonb) FROM
     (SELECT id::text,size,received_size,status FROM chat_file_uploads
       WHERE received_size=size ORDER BY id LIMIT 10001%s) item));
     """ % (' FOR SHARE' if locked else '')

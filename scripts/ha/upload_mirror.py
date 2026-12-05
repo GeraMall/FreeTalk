@@ -108,6 +108,9 @@ def cleanup_candidates():
                 if full.exists():
                     value=manifest(full,allow_stale=True)
                     if time.time()-value['preparedAt']>=120:retire_copy(path,value)
+                else:
+                    info=path.lstat()
+                    if info.st_uid==0 and info.st_mode&0o777==0o700 and time.time()-info.st_mtime>=120 and not any(path.iterdir()):path.rmdir()
                 continue
             private.require(private.regular(owner_path).st_uid==0,'Unowned partial candidate')
             owner=json.loads(owner_path.read_text())
