@@ -29,6 +29,7 @@ const chatId = '20000000-0000-4000-8000-000000000001',
   messageId = '40000000-0000-4000-8000-000000000001';
 const base = `/v1/chats/${chatId}/file-uploads`;
 let upload: Record<string, unknown> | undefined;
+let usage: { active: number; reserved: string; total: number };
 const rows = (values: object[] = []) => ({ rows: values, rowCount: values.length });
 function appFor(actor = user) {
   const app = Fastify();
@@ -46,6 +47,7 @@ describe('resumable file HTTP authorization and lifecycle', () => {
   beforeEach(async () => {
     vi.resetAllMocks();
     upload = undefined;
+    usage = { active: 0, reserved: '0', total: 0 };
     await rm(mocks.root, { recursive: true, force: true });
     await mkdir(mocks.root, { recursive: true });
     mocks.canUpload.mockResolvedValue(true);
@@ -53,7 +55,7 @@ describe('resumable file HTTP authorization and lifecycle', () => {
     mocks.insert.mockResolvedValue(messageId);
     mocks.query.mockImplementation(async (sql: string, args: unknown[] = []) => {
       if (sql.includes('pg_advisory_xact_lock')) return rows();
-      if (sql.includes('count(*) FILTER')) return rows([{ active: 0, reserved: '0' }]);
+      if (sql.includes('count(*) FILTER')) return rows([usage]);
       if (sql.includes('INSERT INTO chat_file_uploads')) {
         upload = {
           id: uploadId,
@@ -105,6 +107,31 @@ describe('resumable file HTTP authorization and lifecycle', () => {
     });
     expect(response.statusCode).toBe(413);
     expect(mocks.query).not.toHaveBeenCalled();
+    await app.close();
+  });
+  it.each([
+    [9_999, 201],
+    [10_000, 507],
+    [10_001, 507],
+  ])('bounds HA metadata admission at %i existing reservations', async (total, expected) => {
+    usage.total = total;
+    const app = appFor();
+    const response = await app.inject({
+      method: 'POST',
+      url: base,
+      payload: { filename: 'tiny.bin', size: 1 },
+    });
+    expect(response.statusCode, response.body).toBe(expected);
+    const queries = mocks.query.mock.calls.map(([sql]) => sql as string);
+    expect(queries[0]).toContain("pg_advisory_xact_lock(hashtext('trlka-chat-file-storage'))");
+    expect(queries[1]).toContain('count(*)::int total');
+    expect(queries.some((sql) => sql.includes('INSERT INTO chat_file_uploads'))).toBe(
+      expected === 201,
+    );
+    if (expected === 507) {
+      expect(response.json()).toEqual({ code: 'UPLOAD_STORAGE_FULL' });
+      expect(upload).toBeUndefined();
+    }
     await app.close();
   });
   it('streams chunks, resumes by offset and finalizes one message despite retries', async () => {

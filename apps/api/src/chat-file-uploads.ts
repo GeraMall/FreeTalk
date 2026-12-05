@@ -43,6 +43,8 @@ interface Hooks {
   publish: (chatId: string, message: RealtimeChatMessage) => Promise<void>;
 }
 const paramsSchema = z.object({ chatId: z.string().uuid(), uploadId: z.string().uuid() });
+// Match the HA snapshot MAX_ROWS bound, including pending and completed reservations.
+const CHAT_UPLOAD_STORAGE_MAX_ROWS = 10_000;
 const storage = env.CHAT_UPLOAD_STORAGE_DIR
   ? new ChatFileStorage(env.CHAT_UPLOAD_STORAGE_DIR)
   : undefined;
@@ -118,17 +120,18 @@ export function registerChatFileUploads(app: FastifyInstance, hooks: Hooks) {
         try {
           const result = await transaction(async (client) => {
             await client.query("SELECT pg_advisory_xact_lock(hashtext('trlka-chat-file-storage'))");
-            const usage = await client.query<{ active: number; reserved: string }>(
+            const usage = await client.query<{ active: number; reserved: string; total: number }>(
               `SELECT
             count(*) FILTER(WHERE user_id=$1 AND status='active' AND expires_at>now())::int active,
+            count(*)::int total,
             COALESCE(sum(size),0)::text reserved FROM chat_file_uploads`,
               [user.id],
             );
             if ((usage.rows[0]?.active ?? 0) >= 2)
               return { error: 'UPLOAD_CONCURRENCY_LIMIT' } as const;
             if (
-              Number(usage.rows[0]?.reserved ?? 0) + input.size >
-              env.CHAT_UPLOAD_STORAGE_MAX_BYTES
+              (usage.rows[0]?.total ?? 0) >= CHAT_UPLOAD_STORAGE_MAX_ROWS ||
+              Number(usage.rows[0]?.reserved ?? 0) + input.size > env.CHAT_UPLOAD_STORAGE_MAX_BYTES
             )
               return { error: 'UPLOAD_STORAGE_FULL' } as const;
             const created = await client.query<Upload>(
