@@ -1,0 +1,46 @@
+name: Isolated private upload HA integration
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  private-upload-qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: a699f52
+          path: api-source
+      - uses: pnpm/action-setup@v4
+        with: { version: 11.19.0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: pnpm install --frozen-lockfile
+        working-directory: api-source
+      - run: pnpm --filter '@freetalk/api...' build
+        working-directory: api-source
+      - name: Prepare isolated PostgreSQL clusters and private fixture
+        run: |
+          test -x /usr/lib/postgresql/16/bin/initdb || { sudo apt-get update -qq && sudo apt-get install -y postgresql-16; }
+          sudo useradd --system --no-create-home freetalk
+          sudo install -d -m 755 "$RUNNER_TEMP/trlka-private-fixture"
+          sudo install -d -m 700 "$RUNNER_TEMP/trlka-private-fixture/source" "$RUNNER_TEMP/trlka-private-fixture/reserve" "$RUNNER_TEMP/trlka-private-fixture/export" "$RUNNER_TEMP/trlka-private-fixture/standby"
+          sudo install -d -m 700 -o postgres -g postgres /var/tmp/trlka-private-pg-primary /var/tmp/trlka-private-pg-reserve
+          sudo -u postgres /usr/lib/postgresql/16/bin/initdb -D /var/tmp/trlka-private-pg-primary -A trust --no-locale --encoding=UTF8
+          sudo -u postgres /usr/lib/postgresql/16/bin/pg_ctl -D /var/tmp/trlka-private-pg-primary -l /var/tmp/trlka-private-pg-primary/server.log -o '-h 127.0.0.1 -p 54329 -k /var/run/postgresql' -w start
+          sudo -u postgres /usr/lib/postgresql/16/bin/createdb -h 127.0.0.1 -p 54329 freetalk
+      - name: Real API, PostgreSQL replication, private snapshot and range checks
+        run: sudo --preserve-env=RUNNER_TEMP,GITHUB_ACTIONS,GITHUB_SHA,GITHUB_WORKSPACE env TRLKA_PRIVATE_FIXTURE=isolated-ci "$(command -v node)" scripts/ha/private-ha-integration.mjs
+      - name: Stop isolated clusters
+        if: always()
+        run: |
+          sudo -u postgres /usr/lib/postgresql/16/bin/pg_ctl -D /var/tmp/trlka-private-pg-reserve -m immediate stop || true
+          sudo -u postgres /usr/lib/postgresql/16/bin/pg_ctl -D /var/tmp/trlka-private-pg-primary -m immediate stop || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: private-upload-ha-report
+          path: output/ha-private-review/ha-integration-report.json
+          if-no-files-found: warn

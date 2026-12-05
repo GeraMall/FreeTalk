@@ -1,0 +1,44 @@
+freetalk.191-44-38-60.sslip.io {
+	reverse_proxy 10.73.54.1:18080 {
+		transport http {
+			dial_timeout 3s
+		}
+	}
+	log
+}
+
+# CrossInk fetches a pre-rendered frame over plain HTTP. The lightweight local
+# bridge only serves cached bytes prepared by Vercel; it does no heavy rendering.
+http://xteink.191-44-38-60.sslip.io {
+	reverse_proxy 127.0.0.1:8788
+
+	log {
+		output stdout
+		format json
+	}
+}
+
+# Authenticated frame updates from the Golosom Vercel application.
+xteink-sync.191-44-38-60.sslip.io {
+	reverse_proxy 127.0.0.1:8788
+}
+
+# Stable egress hop for Yandex Functions, whose direct connection to Vercel
+# times out from this region. The public reader URL is still the HTTP endpoint
+# above; this TLS endpoint is used only server-to-server.
+import /etc/caddy/golosom.caddy
+
+# Public Trlka landing page. It is served directly from this VPS and does not
+# depend on ChatGPT Sites. Caddy will provision HTTPS after DNS points here.
+trlka.com {
+	reverse_proxy 10.73.54.1:18080 {
+		transport http {
+			dial_timeout 3s
+		}
+	}
+	log
+}
+
+www.trlka.com {
+	redir https://trlka.com{uri} permanent
+}

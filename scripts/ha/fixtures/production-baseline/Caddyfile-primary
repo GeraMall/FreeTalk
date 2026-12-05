@@ -1,0 +1,154 @@
+{
+	servers {
+		trusted_proxies static 10.73.54.2/32
+	}
+}
+(trlka_api) {
+	encode zstd gzip
+
+	# `route` preserves this security-sensitive order. Internal server-to-server
+	# endpoints must be rejected before the public /api prefix is stripped.
+	route {
+		@internal_api path /api/v1/internal/*
+		respond @internal_api 404
+
+		handle_path /downloads/* {
+			root * /var/www/freetalk-downloads
+			header {
+				Content-Disposition "attachment"
+				X-Content-Type-Options "nosniff"
+				Cache-Control "public, max-age=3600"
+			}
+			file_server
+		}
+
+		handle /invite/* {
+			uri strip_prefix /invite
+			root * /var/www/freetalk-invite
+			header {
+				Content-Security-Policy "default-src 'self'; img-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+				Permissions-Policy "camera=(), microphone=(), geolocation=()"
+				Referrer-Policy "no-referrer"
+				X-Content-Type-Options "nosniff"
+			}
+			file_server
+		}
+
+		handle /join/* {
+			root * /var/www/freetalk-invite
+			rewrite * /index.html
+			header {
+				Cache-Control "no-store"
+				Content-Security-Policy "default-src 'self'; img-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+				Permissions-Policy "camera=(), microphone=(), geolocation=()"
+				Referrer-Policy "no-referrer"
+				X-Content-Type-Options "nosniff"
+			}
+			file_server
+		}
+
+		handle_path /api/* {
+			reverse_proxy 127.0.0.1:8790 {
+				header_up X-Forwarded-For {client_ip}
+			}
+		}
+
+		reverse_proxy 127.0.0.1:8787 {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+
+	header X-Trlka-Node moscow
+}
+(trlka_site) {
+	encode zstd gzip
+
+	root * /var/www/trlka-site
+
+	# The installed iOS web app must always revalidate its shell. Vite assets are
+	# content-hashed, but stale standalone sessions can otherwise keep an older
+	# index and continue requesting its old stylesheet.
+	@app_shell path /app /app/ /app/index.html /app/manifest.webmanifest /app/service-worker.js
+	header @app_shell {
+		Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+		Pragma "no-cache"
+		Expires "0"
+	}
+
+	@app_styles path_regexp app_styles ^/app/assets/index-[^/]+\.css$
+	header @app_styles Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		Content-Security-Policy "default-src 'self'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; script-src 'self' 'wasm-unsafe-eval' https://challenges.cloudflare.com https://www.youtube.com https://s.ytimg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://freetalk.191-44-38-60.sslip.io https://freetalk.185-225-201-129.sslip.io wss://freetalk.191-44-38-60.sslip.io wss://freetalk.185-225-201-129.sslip.io https://challenges.cloudflare.com; worker-src 'self' blob:; frame-src https://challenges.cloudflare.com https://www.youtube-nocookie.com https://rutube.ru; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
+		Permissions-Policy "camera=(self), microphone=(self), display-capture=(self), geolocation=()"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+	}
+
+	@canonical_invite path_regexp canonical_invite (?i)^/join/[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{12}/?$
+	handle @canonical_invite {
+		rewrite * /join/index.html
+		header Cache-Control "no-store"
+		header Referrer-Policy "no-referrer"
+		file_server
+	}
+
+	@linux_download_feed {
+		path /downloads/linux/latest.json
+		method GET
+	}
+	handle @linux_download_feed {
+		reverse_proxy https://raw.githubusercontent.com {
+			rewrite /GeraMall/FreeTalk/linux-updates/latest.json?
+			header_up -*
+			header_up Host raw.githubusercontent.com
+			header_up Accept application/json
+			header_down -Set-Cookie
+			header_down -Access-Control-Allow-Origin
+			header_down -Content-Disposition
+			header_down Content-Type "application/json; charset=utf-8"
+			header_down Cache-Control "public, max-age=60"
+			transport http {
+				dial_timeout 3s
+				response_header_timeout 4s
+				read_timeout 4s
+			}
+			@linux_feed_upstream_error status 3xx 4xx 5xx
+			handle_response @linux_feed_upstream_error {
+				respond "Linux download feed is unavailable" 502
+			}
+		}
+	}
+
+	file_server
+
+	header X-Trlka-Node moscow
+}
+freetalk.191-44-38-60.sslip.io, freetalk.185-225-201-129.sslip.io {
+	import trlka_api
+	log
+}
+trlka.com {
+	import trlka_site
+	log
+}
+www.trlka.com {
+	redir https://trlka.com{uri} permanent
+}
+http://:18080 {
+	bind 10.73.54.1
+	@api host freetalk.191-44-38-60.sslip.io freetalk.185-225-201-129.sslip.io
+	handle @api {
+		import trlka_api
+	}
+	@site host trlka.com www.trlka.com
+	handle @site {
+		import trlka_site
+	}
+	handle {
+		respond 404
+	}
+	log
+}
