@@ -36,6 +36,7 @@ const failures = {
   http: 0,
   deliveryTimeouts: 0,
 };
+const socketErrorSamples = [];
 const loopDelay = monitorEventLoopDelay({ resolution: 20 });
 loopDelay.enable();
 let stopping = false;
@@ -211,8 +212,12 @@ function connectSocket(index, slot) {
       }
     }
   });
-  socket.on('error', () => {
-    if (!stopping) failures.socketErrors++;
+  socket.on('error', (error) => {
+    if (!stopping) {
+      failures.socketErrors++;
+      if (socketErrorSamples.length < 12)
+        socketErrorSamples.push({ code: error.code, message: error.message });
+    }
   });
   socket.on('close', () => {
     clearTimeout(deadline);
@@ -459,6 +464,8 @@ try {
     completedDeliveryFanouts: deliveryCount,
     peakOutstandingHttp: peakOperations,
     failures,
+    socketErrorSamples,
+    fixtureEvidence: 'capacity-fixture.json',
     apiFinalMemoryEvents: await readFile(
       `${process.env.CAPACITY_STATE}/api-final-memory.events`,
       'utf8',
