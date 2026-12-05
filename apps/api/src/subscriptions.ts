@@ -20,19 +20,22 @@ export async function readSubscription(
   userId: string,
   client: Pick<PoolClient, 'query'> = db,
 ): Promise<AccountSubscription> {
-  const result = await client.query<{ expires_at: Date }>(
-    `SELECT expires_at FROM user_subscriptions
-     WHERE user_id=$1 AND revoked_at IS NULL AND expires_at>now()`,
+  const result = await client.query<{ expires_at: Date | null; lifetime: boolean }>(
+    `SELECT expires_at,lifetime FROM user_subscriptions
+     WHERE user_id=$1 AND revoked_at IS NULL AND (lifetime OR expires_at>now())`,
     [userId],
   );
-  const expiry = result.rows[0]?.expires_at;
-  const plan = expiry ? 'plus' : 'basic';
+  const entitlement = result.rows[0];
+  const expiry = entitlement?.expires_at;
+  const lifetime = entitlement?.lifetime === true;
+  const plan = entitlement ? 'plus' : 'basic';
   return {
     subscription: {
       plan,
-      displayName: expiry ? 'Trlka Plus' : 'Basic',
+      displayName: plan === 'plus' ? 'Trlka Plus' : 'Basic',
       expiresAt: expiry?.toISOString() ?? null,
-      source: expiry ? 'admin' : 'none',
+      lifetime,
+      source: plan === 'plus' ? 'admin' : 'none',
       status: 'active',
     },
     limits: { ...PLAN_LIMITS[plan] },
@@ -70,33 +73,40 @@ export function registerSubscriptions(app: FastifyInstance, requireUser: Require
           z.object({
             plan: z.literal('plus'),
             reason: z.string().trim().min(5).max(500),
-            expiresAt: z.string().datetime(),
+            expiresAt: z.string().datetime().optional(),
+            lifetime: z.boolean().default(false),
           }),
         ])
         .parse(request.body);
-      const expiry = input.plan === 'plus' ? new Date(input.expiresAt) : null;
+      const lifetime = input.plan === 'plus' && input.lifetime;
+      if (input.plan === 'plus' && (lifetime ? input.expiresAt !== undefined : !input.expiresAt))
+        return reply
+          .code(400)
+          .send({
+            code: 'INVALID_SUBSCRIPTION_EXPIRY',
+            message: 'Выберите постоянный доступ или конкретный срок, а не оба варианта',
+          });
+      const expiry = input.plan === 'plus' && input.expiresAt ? new Date(input.expiresAt) : null;
       if (
         expiry &&
         (expiry.getTime() <= Date.now() + 60_000 ||
           expiry.getTime() > Date.now() + 366 * 86_400_000)
       )
-        return reply
-          .code(400)
-          .send({
-            code: 'INVALID_SUBSCRIPTION_EXPIRY',
-            message: 'Срок должен быть от одной минуты до 366 дней',
-          });
+        return reply.code(400).send({
+          code: 'INVALID_SUBSCRIPTION_EXPIRY',
+          message: 'Срок должен быть от одной минуты до 366 дней',
+        });
       const found = await transaction(async (client) => {
         const target = await client.query(
           'SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',
           [userId],
         );
         if (!target.rowCount) return false;
-        if (expiry)
+        if (input.plan === 'plus')
           await client.query(
-            `INSERT INTO user_subscriptions(user_id,expires_at,granted_by,reason)
-        VALUES($1,$2,$3,$4) ON CONFLICT(user_id) DO UPDATE SET expires_at=EXCLUDED.expires_at,granted_by=EXCLUDED.granted_by,reason=EXCLUDED.reason,revoked_at=NULL,updated_at=now()`,
-            [userId, expiry, actor.id, input.reason],
+            `INSERT INTO user_subscriptions(user_id,expires_at,lifetime,granted_by,reason)
+        VALUES($1,$2,$3,$4,$5) ON CONFLICT(user_id) DO UPDATE SET expires_at=EXCLUDED.expires_at,lifetime=EXCLUDED.lifetime,granted_by=EXCLUDED.granted_by,reason=EXCLUDED.reason,revoked_at=NULL,updated_at=now()`,
+            [userId, expiry, lifetime, actor.id, input.reason],
           );
         else
           await client.query(
@@ -104,8 +114,15 @@ export function registerSubscriptions(app: FastifyInstance, requireUser: Require
             [userId],
           );
         await client.query(
-          'INSERT INTO subscription_audit(user_id,actor_id,action,expires_at,reason) VALUES($1,$2,$3,$4,$5)',
-          [userId, actor.id, expiry ? 'grant' : 'revoke', expiry, input.reason],
+          'INSERT INTO subscription_audit(user_id,actor_id,action,expires_at,lifetime,reason) VALUES($1,$2,$3,$4,$5,$6)',
+          [
+            userId,
+            actor.id,
+            input.plan === 'plus' ? 'grant' : 'revoke',
+            expiry,
+            lifetime,
+            input.reason,
+          ],
         );
         return true;
       });

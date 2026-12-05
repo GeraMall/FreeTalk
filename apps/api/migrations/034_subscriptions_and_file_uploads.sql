@@ -2,11 +2,24 @@ BEGIN;
 
 CREATE TABLE user_subscriptions (
   user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-  expires_at timestamptz NOT NULL,
+  expires_at timestamptz,
+  lifetime boolean NOT NULL DEFAULT false,
   granted_by uuid REFERENCES users(id) ON DELETE SET NULL,
   reason varchar(500) NOT NULL,
   revoked_at timestamptz,
-  updated_at timestamptz NOT NULL DEFAULT now()
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CHECK ((lifetime AND expires_at IS NULL) OR (NOT lifetime AND expires_at IS NOT NULL AND isfinite(expires_at)))
+);
+
+CREATE TABLE subscription_grant_batches (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  campaign varchar(80) NOT NULL UNIQUE,
+  snapshot_sha256 char(64) NOT NULL UNIQUE,
+  actor_id uuid REFERENCES users(id) ON DELETE SET NULL,
+  cutoff_at timestamptz NOT NULL,
+  user_count integer NOT NULL CHECK (user_count>=0),
+  reason varchar(500) NOT NULL,
+  applied_at timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE TABLE subscription_audit (
@@ -15,10 +28,15 @@ CREATE TABLE subscription_audit (
   actor_id uuid REFERENCES users(id) ON DELETE SET NULL,
   action varchar(16) NOT NULL CHECK (action IN ('grant','revoke')),
   expires_at timestamptz,
+  lifetime boolean NOT NULL DEFAULT false,
+  batch_id uuid REFERENCES subscription_grant_batches(id),
   reason varchar(500) NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now()
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CHECK ((action='revoke' AND NOT lifetime AND expires_at IS NULL) OR
+    (action='grant' AND ((lifetime AND expires_at IS NULL) OR (NOT lifetime AND expires_at IS NOT NULL AND isfinite(expires_at)))))
 );
 CREATE INDEX subscription_audit_user_idx ON subscription_audit(user_id, created_at DESC);
+CREATE UNIQUE INDEX subscription_audit_batch_user_idx ON subscription_audit(batch_id,user_id) WHERE batch_id IS NOT NULL;
 
 CREATE TABLE chat_file_uploads (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

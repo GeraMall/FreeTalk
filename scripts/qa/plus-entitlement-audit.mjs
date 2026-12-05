@@ -38,6 +38,7 @@ function run(file, args, env = envBase) {
   });
   if (result.error) throw result.error;
   assert.equal(result.status, 0, result.stderr || result.stdout);
+  return result.stdout;
 }
 function start(name, file, args, env) {
   const fd = openSync(join(work, name + '.log'), 'w');
@@ -118,6 +119,7 @@ try {
     CAPTCHA_BYPASS_LOCAL: 'true',
     ALLOWED_ORIGIN: 'http://127.0.0.1:1420',
     CHAT_UPLOAD_STORAGE_DIR: join(work, 'private-files'),
+    CHAT_UPLOAD_STORAGE_MAX_BYTES: String(2 * 1024 ** 3),
   };
   run(process.execPath, ['--import', tsx, 'apps/api/dist/migrate.js'], env);
   db = new Pool({ connectionString: databaseUrl });
@@ -213,7 +215,7 @@ try {
     (
       await call('admin', grantPath, {
         method: 'PUT',
-        body: { plan: 'plus', expiresAt: expiry, reason: 'local QA trial' },
+        body: { plan: 'plus', lifetime: true, reason: 'local QA lifetime gift' },
       })
     ).status,
     200,
@@ -221,7 +223,9 @@ try {
   const plus = await call('sender', '/v1/me/subscription');
   assert.equal(plus.data.limits.maxFileBytes, 1024 ** 3);
   assert.equal(plus.data.offer.checkoutAvailable, false);
-  checks.push('Admin trial, exact Plus limits, audit');
+  assert.equal(plus.data.subscription.lifetime, true);
+  assert.equal(plus.data.subscription.expiresAt, null);
+  checks.push('True lifetime grant with NULL expiry, exact Plus limits, audit');
   const fileSize = process.env.PLUS_QA_FULL_GIB === 'true' ? 1024 ** 3 : 8 * 1024 ** 2 + 17;
   const created = await call('sender', `/v1/chats/${chat}/file-uploads`, {
     method: 'POST',
@@ -344,11 +348,146 @@ try {
     audit.rows.map((r) => r.action),
     ['grant', 'revoke'],
   );
+  const unverified = randomUUID(),
+    deleted = randomUUID(),
+    late = randomUUID();
+  await db.query(
+    `INSERT INTO users(id,email,username,display_name,password_hash,email_verified_at) VALUES
+    ($1,'unverified@example.test','qa_unverified','Unverified','fixture',NULL),
+    ($2,'deleted@example.test','qa_deleted','Deleted','fixture',now())`,
+    [unverified, deleted],
+  );
+  await db.query('UPDATE users SET deleted_at=now() WHERE id=$1', [deleted]);
+  const snapshotPath = join(work, 'reviewed-lifetime-snapshot.json');
+  const snapshotResult = JSON.parse(
+    run(
+      process.execPath,
+      [
+        '--import',
+        tsx,
+        'apps/api/dist/grant-existing-plus.js',
+        'snapshot',
+        people.admin.id,
+        snapshotPath,
+      ],
+      env,
+    ),
+  );
+  assert.equal(snapshotResult.count, 5);
+  await db.query(
+    "INSERT INTO users(id,email,username,display_name,password_hash,email_verified_at) VALUES($1,'late@example.test','qa_late_user','Late','fixture',now())",
+    [late],
+  );
+  const grantArgs = [
+    '--import',
+    tsx,
+    'apps/api/dist/grant-existing-plus.js',
+    'apply',
+    snapshotPath,
+    snapshotResult.sha256,
+  ];
+  const granted = JSON.parse(run(process.execPath, grantArgs, env));
+  assert.equal(granted.status, 'applied');
+  assert.equal(granted.granted, 5);
+  const lifetimeRows = await db.query(
+    'SELECT user_id,lifetime,expires_at FROM user_subscriptions WHERE lifetime AND revoked_at IS NULL',
+  );
+  assert.equal(lifetimeRows.rowCount, 5);
+  assert(lifetimeRows.rows.some((row) => row.user_id === unverified));
+  assert(!lifetimeRows.rows.some((row) => [deleted, late].includes(row.user_id)));
+  assert(lifetimeRows.rows.every((row) => row.expires_at === null));
+  const beforeRepeat = await db.query('SELECT count(*)::int count FROM subscription_audit');
+  assert.equal(JSON.parse(run(process.execPath, grantArgs, env)).status, 'already-applied');
+  assert.equal(
+    (await db.query('SELECT count(*)::int count FROM subscription_audit')).rows[0].count,
+    beforeRepeat.rows[0].count,
+  );
+  const secondSnapshot = join(work, 'later-snapshot.json');
+  const laterSnapshot = JSON.parse(
+    run(
+      process.execPath,
+      [
+        '--import',
+        tsx,
+        'apps/api/dist/grant-existing-plus.js',
+        'snapshot',
+        people.admin.id,
+        secondSnapshot,
+      ],
+      env,
+    ),
+  );
+  const forbiddenBatch = spawnSync(
+    process.execPath,
+    [
+      '--import',
+      tsx,
+      'apps/api/dist/grant-existing-plus.js',
+      'apply',
+      secondSnapshot,
+      laterSnapshot.sha256,
+    ],
+    { cwd: root, env, encoding: 'utf8', windowsHide: true },
+  );
+  assert.notEqual(forbiddenBatch.status, 0);
+  assert(forbiddenBatch.stderr.includes('refusing to enroll new accounts'));
+  checks.push(
+    'One-shot reviewed snapshot grants all existing accounts including unverified, excludes deleted and later accounts, and is idempotent',
+  );
+  const reserve = await call('sender', `/v1/chats/${chat}/file-uploads`, {
+    method: 'POST',
+    body: { filename: 'reserved.bin', size: 1024 ** 3 },
+  });
+  assert.equal(reserve.status, 201);
+  const overQuota = await call('sender', `/v1/chats/${chat}/file-uploads`, {
+    method: 'POST',
+    body: { filename: 'over-quota.bin', size: 1024 ** 3 },
+  });
+  assert.equal(overQuota.status, 507);
+  assert.equal(overQuota.data.code, 'UPLOAD_STORAGE_FULL');
+  assert.equal(
+    (
+      await call('sender', `/v1/chats/${chat}/file-uploads/${reserve.data.upload.id}`, {
+        method: 'DELETE',
+      })
+    ).status,
+    204,
+  );
+  checks.push('2 GiB global quota includes completed data and pending reservations');
+  assert.equal(
+    (
+      await call('admin', grantPath, {
+        method: 'PUT',
+        body: { plan: 'basic', reason: 'local QA revoke lifetime' },
+      })
+    ).status,
+    200,
+  );
+  assert.equal(JSON.parse(run(process.execPath, grantArgs, env)).status, 'already-applied');
+  assert.equal((await call('sender', '/v1/me/subscription')).data.subscription.plan, 'basic');
+  checks.push(
+    'Lifetime grant can be revoked explicitly; campaign retry does not resurrect revoked access',
+  );
+  await assert.rejects(
+    db.query(
+      "UPDATE user_subscriptions SET expires_at='infinity',lifetime=false WHERE user_id=$1",
+      [people.sender.id],
+    ),
+    /check constraint/,
+  );
+  checks.push('Database rejects fake infinite finite-term expiry');
   const report = {
     passed: true,
     checks,
     fileSize,
     elapsedMs: Date.now() - started,
+    lifetimeBatch: {
+      snapshotCount: 5,
+      granted: 5,
+      newAccountsIncluded: false,
+      unverifiedIncluded: true,
+      deletedExcluded: true,
+    },
     productionTraffic: false,
     work,
   };

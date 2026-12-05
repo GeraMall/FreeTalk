@@ -31,7 +31,7 @@ const envSchema = z
       .number()
       .int()
       .min(2 * 1024 ** 3)
-      .default(10 * 1024 ** 3),
+      .default(2 * 1024 ** 3),
     IP_HASH_SALT: z.string().min(16),
     KLIPY_API_KEY: z.string().min(1).optional(),
     WEB_PUSH_VAPID_PUBLIC_KEY: z.string().min(40).optional(),

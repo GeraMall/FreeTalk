@@ -192,7 +192,7 @@ export function registerServiceChat(app: FastifyInstance, requireUser: RequireUs
         if (command.type === 'subscription') {
           kind = 'subscription';
           const account = await readSubscription(user.id, client);
-          response = `Ваш тариф: ${account.subscription.displayName}.${account.subscription.expiresAt ? ` Действует до ${new Date(account.subscription.expiresAt).toLocaleDateString('ru-RU')}.` : ''}\n\nBasic: файлы до 20 МБ, демонстрация до 720p / 30 FPS.\nTrlka Plus: файлы до 1 ГБ, демонстрация до 2K / 60 FPS. Предложение — 199 ₽ в месяц.\n\nОплата ещё не подключена. Покупка и автоматические списания сейчас недоступны. Временный доступ Plus может выдать администратор. Крупные файлы доступны в постоянных чатах после настройки хранилища; чат комнаты ограничен 10 МБ.`;
+          response = `Ваш тариф: ${account.subscription.displayName}.${account.subscription.lifetime ? ' Доступ предоставлен навсегда, бесплатно.' : account.subscription.expiresAt ? ` Действует до ${new Date(account.subscription.expiresAt).toLocaleDateString('ru-RU')}.` : ''}\n\nBasic: файлы до 20 МБ, демонстрация до 720p / 30 FPS.\nTrlka Plus: файлы до 1 ГБ, демонстрация до 2K / 60 FPS. Предложение для новых подключений — 199 ₽ в месяц.\n\nОплата ещё не подключена. Покупка и автоматические списания сейчас недоступны. Подаренный постоянный доступ не требует оплаты. Крупные файлы доступны в постоянных чатах после настройки хранилища; чат комнаты ограничен 10 МБ.`;
         } else if (command.type === 'cancel')
           response = 'Ввод обращения отменён. /help — список команд.';
         else if (command.type === 'prompt') {

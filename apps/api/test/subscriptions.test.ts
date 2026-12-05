@@ -23,6 +23,7 @@ describe('server subscription entitlement', () => {
       plan: 'basic',
       displayName: 'Basic',
       expiresAt: null,
+      lifetime: false,
       source: 'none',
       status: 'active',
     });
@@ -39,7 +40,9 @@ describe('server subscription entitlement', () => {
       checkoutAvailable: false,
     });
     expect(result.uploads.resumableAvailable).toBe(false);
-    expect(mocks.query.mock.calls[0]?.[0]).toContain('revoked_at IS NULL AND expires_at>now()');
+    expect(mocks.query.mock.calls[0]?.[0]).toContain(
+      'revoked_at IS NULL AND (lifetime OR expires_at>now())',
+    );
   });
   it('returns the current admin grant with bounded maximums', async () => {
     const expiry = new Date(Date.now() + 86400000);
@@ -111,7 +114,7 @@ describe('server subscription entitlement', () => {
     expect(response.json().subscription.plan).toBe('plus');
     expect(mocks.query.mock.calls[2]).toEqual([
       expect.stringContaining('INSERT INTO subscription_audit'),
-      [id, admin.id, 'grant', expiry, 'support trial'],
+      [id, admin.id, 'grant', expiry, false, 'support trial'],
     ]);
     await app.close();
   });
@@ -136,7 +139,50 @@ describe('server subscription entitlement', () => {
       admin.id,
       'revoke',
       null,
+      false,
       'trial completed',
+    ]);
+    await app.close();
+  });
+  it('grants real lifetime access with no expiry and rejects conflicting expiry input', async () => {
+    const app = Fastify();
+    registerSubscriptions(app, async () => admin);
+    const invalid = await app.inject({
+      method: 'PUT',
+      url: `/v1/admin/users/${id}/subscription`,
+      payload: {
+        plan: 'plus',
+        lifetime: true,
+        expiresAt: new Date(Date.now() + 86400000).toISOString(),
+        reason: 'owner lifetime gift',
+      },
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(mocks.query).not.toHaveBeenCalled();
+    mocks.query
+      .mockResolvedValueOnce(rows([{ id }]))
+      .mockResolvedValueOnce(rows())
+      .mockResolvedValueOnce(rows())
+      .mockResolvedValueOnce(rows([{ expires_at: null, lifetime: true }]));
+    const response = await app.inject({
+      method: 'PUT',
+      url: `/v1/admin/users/${id}/subscription`,
+      payload: { plan: 'plus', lifetime: true, reason: 'owner lifetime gift' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().subscription).toMatchObject({
+      plan: 'plus',
+      expiresAt: null,
+      lifetime: true,
+      source: 'admin',
+    });
+    expect(mocks.query.mock.calls[2]?.[1]).toEqual([
+      id,
+      admin.id,
+      'grant',
+      null,
+      true,
+      'owner lifetime gift',
     ]);
     await app.close();
   });
