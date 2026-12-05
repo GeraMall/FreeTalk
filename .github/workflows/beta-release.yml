@@ -52,6 +52,22 @@ jobs:
           restore-keys: windows-native-v2-
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+      - name: Test native chat download storage and path safety
+        shell: python
+        run: |
+          import os
+          import pathlib
+          import subprocess
+          source = pathlib.Path("apps/desktop/src-tauri/src/chat_downloads.rs").read_text(encoding="utf-8")
+          marker = "// ---- Tauri IPC boundary ----"
+          assert source.count(marker) == 1
+          output = pathlib.Path("outputs/chat-download-storage")
+          output.mkdir(parents=True, exist_ok=False)
+          core = output / "chat-download-core.rs"
+          core.write_text(source.split(marker)[0], encoding="utf-8")
+          binary = output / ("chat-download-storage-tests.exe" if os.name == "nt" else "chat-download-storage-tests")
+          subprocess.run(["rustc", "--edition=2021", "--test", str(core), "-o", str(binary)], check=True)
+          subprocess.run([str(binary.resolve()), "--test-threads=1"], check=True)
       - run: cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --locked
         if: github.event_name != 'workflow_dispatch' || !startsWith(github.ref, 'refs/heads/preview/')
       - name: Build design preview
@@ -91,6 +107,22 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with: { targets: '${{ matrix.target }}' }
       - run: pnpm install --frozen-lockfile
+      - name: Test native chat download storage and path safety
+        shell: python
+        run: |
+          import os
+          import pathlib
+          import subprocess
+          source = pathlib.Path("apps/desktop/src-tauri/src/chat_downloads.rs").read_text(encoding="utf-8")
+          marker = "// ---- Tauri IPC boundary ----"
+          assert source.count(marker) == 1
+          output = pathlib.Path("outputs/chat-download-storage")
+          output.mkdir(parents=True, exist_ok=False)
+          core = output / "chat-download-core.rs"
+          core.write_text(source.split(marker)[0], encoding="utf-8")
+          binary = output / ("chat-download-storage-tests.exe" if os.name == "nt" else "chat-download-storage-tests")
+          subprocess.run(["rustc", "--edition=2021", "--test", str(core), "-o", str(binary)], check=True)
+          subprocess.run([str(binary.resolve()), "--test-threads=1"], check=True)
       - run: cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --target ${{ matrix.target }}
       - run: pnpm --filter @freetalk/desktop tauri build --target ${{ matrix.target }} --bundles app,dmg
         env:
