@@ -1,4 +1,12 @@
 {
+  "Скачивание передано браузеру": {
+    "en": "Download handed over to the browser",
+    "zh-CN": "已交由浏览器下载",
+    "kk": "Жүктеу браузерге берілді",
+    "be": "Спампоўванне перададзена браўзеру",
+    "ka": "ჩამოტვირთვა ბრაუზერს გადაეცა",
+    "es": "Descarga transferida al navegador"
+  },
   "Сервер вернул некорректную ссылку на файл.": {
     "en": "The server returned an invalid file link.",
     "zh-CN": "服务器返回了无效的文件链接。",
