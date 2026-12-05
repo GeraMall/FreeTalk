@@ -141,5 +141,18 @@
       "revoked plan rejected after mirror"
     ],
     "isolatedLinuxIntegration": "Owned by the HA task; still pending at this source commit"
+  },
+  "metadataAdmissionRegression": {
+    "source": "8d5a3acc51328da7a0fa8abc44a8d5847c319e05",
+    "passed": true,
+    "maxRows": 10000,
+    "thresholds": { "9999": 201, "10000": 507, "10001": 507 },
+    "allRowsCountedUnderGlobalAdvisoryLock": true,
+    "rejectedBeforeInsert": true,
+    "targetedUploadAndMirrorTestsPassed": 11,
+    "apiTypecheckLintFormatBuild": "passed",
+    "artifactSha256": "93fd600b20fc05f8e64a0506a77bbeb88e2a53394d92dcbb1ee70aa581a97320",
+    "artifactDiffFromPriorLifetime": ["dist/chat-file-uploads.js", "dist/chat-file-uploads.js.map"],
+    "haIntegrationWithThisSource": "Owned by the HA task; rerun required after admission fix"
   }
 }

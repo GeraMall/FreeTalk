@@ -4,15 +4,15 @@
 
 ## Зафиксированные артефакты
 
-| Компонент                | Ревизия / файл                                                                                                           | SHA256                                                             |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
-| API58                    | source `e47303f3094936b0c64a2bf227630c377c04335f`, `outputs/api58-release/freetalk-api-58-lifetime.tar.gz` (300407 байт) | `22ed7eae37aac138975a44451c0f17344c0216fac19a7098993b10cae7cb7c8f` |
-| Миграция034              | `apps/api/migrations/034_subscriptions_and_file_uploads.sql`                                                             | `9fc8fb3ce1bc3aeb594fff109305f896c75a2ae6f62d41926a6b2467afbc0ed4` |
-| signaling22              | source `6e03ceddba5061026288426451f990324db93b35`, `outputs/signaling58/final/server.bundle.mjs` (1191630 байт)          | `b29d1a11711a78419fa6e2a108540d42dba4325e99a4fa91c8e2a9aa2ba798cf` |
-| Рабочая база signaling21 | весь live bundle, воспроизведённый из `b775f28` побайтно (1181672 байт)                                                  | `4c6228c683ede9be8226f6e20f724080bc4b335bae58a394ff42f8946179f54b` |
-| Приватный snapshot13     | `outputs/api58-release/lifetime-13.reviewed.private.json`, не в Git                                                      | `87e2e0666c18a12cad6d973b47dd242d1d77a3edcbcdd8abff3ec7004a56c539` |
+| Компонент                | Ревизия / файл                                                                                                                  | SHA256                                                             |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| API58                    | source `8d5a3acc51328da7a0fa8abc44a8d5847c319e05`, `outputs/api58-release/freetalk-api-58-lifetime-rowcap.tar.gz` (300519 байт) | `93fd600b20fc05f8e64a0506a77bbeb88e2a53394d92dcbb1ee70aa581a97320` |
+| Миграция034              | `apps/api/migrations/034_subscriptions_and_file_uploads.sql`                                                                    | `9fc8fb3ce1bc3aeb594fff109305f896c75a2ae6f62d41926a6b2467afbc0ed4` |
+| signaling22              | source `6e03ceddba5061026288426451f990324db93b35`, `outputs/signaling58/final/server.bundle.mjs` (1191630 байт)                 | `b29d1a11711a78419fa6e2a108540d42dba4325e99a4fa91c8e2a9aa2ba798cf` |
+| Рабочая база signaling21 | весь live bundle, воспроизведённый из `b775f28` побайтно (1181672 байт)                                                         | `4c6228c683ede9be8226f6e20f724080bc4b335bae58a394ff42f8946179f54b` |
+| Приватный snapshot13     | `outputs/api58-release/lifetime-13.reviewed.private.json`, не в Git                                                             | `87e2e0666c18a12cad6d973b47dd242d1d77a3edcbcdd8abff3ec7004a56c539` |
 
-API metadata — `outputs/api58-release/artifact-lifetime-final.metadata.json`; signaling metadata — `outputs/signaling58/final/metadata.json`. Оба runtime используют именно ws8.23.1. Старый конечносрочный архив API58 не использовать.
+API metadata — `outputs/api58-release/final-rowcap.metadata.json`; signaling metadata — `outputs/signaling58/final/metadata.json`. Оба runtime используют именно ws8.23.1. Старые архивы API58, включая lifetime-архив с SHA22ed7eae…, не использовать: финальный rowcap добавляет общий предел10000 строк метаданных, согласованный с HA. По сравнению с предыдущим lifetime-архивом изменились только `dist/chat-file-uploads.js` и его source map; миграция и защищённые модули сохранены.
 
 Snapshot содержит только 13 проверенных UUID, администратора и cutoff `2026-12-05T11:31:40.451332Z`. Первый read-only запрос зафиксировал число и cutoff; список ID затем восстановлен read-only с условием `created_at <= cutoff` и `deleted_at IS NULL`, число осталось 13. Поздние регистрации не включаются, повторное применение этой кампании не добавляет новых людей и не отменяет более поздний явный revoke. UUID и сам snapshot не публиковать.
 
