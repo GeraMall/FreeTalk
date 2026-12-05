@@ -560,7 +560,13 @@ export class AccountClient {
       if (transfer.signal.aborted) cancel();
       else transfer.signal.addEventListener('abort', cancel, { once: true });
       const timeout = window.setTimeout(
-        () => part.abort(new DOMException('File transfer timed out', 'TimeoutError')),
+        () =>
+          part.abort(
+            new DOMException(
+              'Время ожидания передачи истекло. Повторите отправку.',
+              'TimeoutError',
+            ),
+          ),
         ['POST', 'PUT'].includes(init.method ?? '') ? 180_000 : 30_000,
       );
       try {
@@ -703,10 +709,19 @@ export class AccountClient {
   }
 
   async chatFileDownloadUrl(messageId: string) {
-    const ticket = await this.request<{ url: string; expiresAt: string }>(
-      `/v1/messages/${encodeURIComponent(messageId)}/file-download`,
-      { method: 'POST' },
-    );
+    const controller = new AbortController();
+    this.fileTransfers.add(controller);
+    const timeout = window.setTimeout(() => controller.abort(), 30_000);
+    let ticket: { url: string; expiresAt: string };
+    try {
+      ticket = await this.request(`/v1/messages/${encodeURIComponent(messageId)}/file-download`, {
+        method: 'POST',
+        signal: controller.signal,
+      });
+    } finally {
+      window.clearTimeout(timeout);
+      this.fileTransfers.delete(controller);
+    }
     const base = knownApiBase(ticket.url) ?? serverEndpoints.current;
     const url = new URL(ticket.url, `${base}/`);
     const expected = new URL(`${base}/v1/messages/${encodeURIComponent(messageId)}/file`);
