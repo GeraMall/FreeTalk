@@ -122,4 +122,32 @@ class RoomSignalingRecoveryTest {
             assertEquals("Returning to the same account must reclaim its own identity", original.getString("clientId"), after.sockets.last().handshake().getString("clientId"))
         } finally { main { first.dispose(); restored.dispose() } }
     }
+
+    @Test fun aLostCreateFrameCanRecoverOnceButOrdinaryJoinNeverCreatesARoom() {
+        val transport = Transport()
+        val signal = RoomSignaling(transport, endpoints) {}
+        val missing = JSONObject().put("type", "error").put("code", "ROOM_NOT_FOUND").put("message", "Комната не найдена")
+        try {
+            main { signal.create(code, user, "fixture-token") }
+            transport.sockets.last().open(); instrumentation.waitForIdleSync()
+            val original = transport.sockets.last().handshake()
+            // Model a dropped create frame: transport opened, but server never created the room.
+            transport.sockets.last().fail(); instrumentation.waitForIdleSync()
+            main { signal.create(code, user, "fixture-token") }
+            val retry = transport.sockets.last()
+            retry.open(); instrumentation.waitForIdleSync()
+            assertEquals("join-room", retry.handshake().getString("type"))
+            retry.message(missing); instrumentation.waitForIdleSync()
+            val handshakes = retry.sent.filter { it.optString("type") in setOf("create-room", "join-room") }
+            assertEquals(listOf("join-room", "create-room"), handshakes.map { it.getString("type") })
+            assertTrue(handshakes.all { it.getString("clientId") == original.getString("clientId") && it.getString("sessionId") == original.getString("sessionId") })
+            retry.message(missing); instrumentation.waitForIdleSync()
+            assertEquals("Recovery must be bounded", 2, retry.sent.count { it.optString("type") in setOf("create-room", "join-room") })
+            main { signal.join(code, user, "fixture-token") }
+            val plain = transport.sockets.last()
+            plain.open(); instrumentation.waitForIdleSync()
+            plain.message(missing); instrumentation.waitForIdleSync()
+            assertTrue("Ordinary join must never create a room", plain.sent.none { it.optString("type") == "create-room" })
+        } finally { main { signal.dispose() } }
+    }
 }

@@ -783,24 +783,31 @@ class RoomSignaling internal constructor(
         fileOrigin = socketUrl.substringBefore("/ws").replaceFirst("wss://", "https://")
         val request = Request.Builder().url(socketUrl).build()
         socket = webSockets.newWebSocket(request, object : WebSocketListener() {
+            private var lastJoinAction = ""
+            private var recoveredMissingCreate = false
+            private fun handshake(webSocket: WebSocket, kind: String) {
+                if (socket !== webSocket) return
+                // Persist before sending, so a crash before ACK can reclaim the same participant.
+                call.joined = true
+                if (runCatching { identityStore.save(call) }.isFailure) {
+                    close(); onEvent(RoomEvent.Error("Не удалось подключить медиа")); return
+                }
+                lastJoinAction = kind
+                val queued = webSocket.send(
+                    JSONObject().put("type", kind).put("roomId", roomId)
+                        .put("clientId", call.clientId).put("sessionId", call.sessionId)
+                        .put("authToken", accessToken).put("name", user.displayName).put("avatar", user.avatarUrl)
+                        .put("activityVersion", 2).put("pokerSeats", 8).put("tabletVersion", 3).put("pokerFlow", 2).put("propertyRules", 2).put("propertyRoll", 2).toString(),
+                )
+                if (!queued) connectionLost(webSocket)
+            }
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 main.post {
                     if (socket !== webSocket) return@post
                     onEvent(RoomEvent.Connected)
                     beginHeartbeat(webSocket)
                     // A cancelled connection may open late. Never let it join the room.
-                    val joinAction = if (call.joined) "join-room" else action
-                    // Rejoining must be safe even if the process dies before the first ACK.
-                    call.joined = true
-                    if (runCatching { identityStore.save(call) }.isFailure) {
-                        close(); onEvent(RoomEvent.Error("Не удалось подключить медиа")); return@post
-                    }
-                    webSocket.send(
-                        JSONObject().put("type", joinAction).put("roomId", roomId)
-                            .put("clientId", call.clientId).put("sessionId", call.sessionId)
-                            .put("authToken", accessToken).put("name", user.displayName).put("avatar", user.avatarUrl)
-                            .put("activityVersion", 2).put("pokerSeats", 8).put("tabletVersion", 3).put("pokerFlow", 2).put("propertyRules", 2).put("propertyRoll", 2).toString(),
-                    )
+                    handshake(webSocket, if (call.joined) "join-room" else action)
                 }
             }
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -809,6 +816,13 @@ class RoomSignaling internal constructor(
                     if (socket !== webSocket) return@post
                     if (message.optString("type") == "pong") {
                         heartbeat?.acknowledge(android.os.SystemClock.elapsedRealtime())
+                        return@post
+                    }
+                    if (message.optString("type") == "error" && message.optString("code") == "ROOM_NOT_FOUND" &&
+                        connectedRoomId == null && action == "create-room" && lastJoinAction == "join-room" && !recoveredMissingCreate) {
+                        // The first create frame may have been lost before the room existed.
+                        recoveredMissingCreate = true
+                        handshake(webSocket, "create-room")
                         return@post
                     }
                     if (message.optString("type") == "ice-config") latestIceConfig = message

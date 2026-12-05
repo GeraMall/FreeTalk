@@ -154,6 +154,7 @@ class NativeCallRecoveryTest {
             instrumentation.runOnMainSync {
                 engines.forEachIndexed { index, engine ->
                     assertTrue(engine.ready)
+                    engine.changeMuted(false)
                     assertTrue(track(engine).enabled())
                     assertTrue("Positive control did not pass PCM", pcmPasses(callback(engine)))
                     engine.changeMuted(true)
