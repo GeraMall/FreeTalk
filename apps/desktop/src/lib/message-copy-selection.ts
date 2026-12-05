@@ -20,7 +20,7 @@ export function useMessageCopySelection() {
   const capturePointerSelection = (event: PointerEvent<HTMLElement>) => {
     // Secondary pointerdown precedes the browser's focus/default action and contextmenu.
     pending.current =
-      event.button === 2
+      event.button === 2 || (event.button === 0 && event.ctrlKey)
         ? {
             message: event.currentTarget,
             text: selectedMessageText(event.currentTarget),
