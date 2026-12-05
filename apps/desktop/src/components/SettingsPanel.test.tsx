@@ -10,11 +10,18 @@ import { t } from '../lib/app-language';
 import { NotificationSounds } from '../lib/notification-sounds';
 import { INCOMING_CALL_RINGTONE_URL } from '../lib/incoming-call-ringtone';
 import recordingStartSound from '../assets/recording-start.mp3';
+import { FILE_UPLOAD_CHUNK_BYTES, PLAN_LIMITS, TRLKA_PLUS_PRICE_RUB } from '@freetalk/protocol';
+import { subscriptionState } from '../lib/subscription-state';
 
 afterEach(() => {
   cleanup();
   localStorage.removeItem('trlka.ui-language');
   vi.restoreAllMocks();
+<<<<<<< HEAD
+=======
+  vi.unstubAllGlobals();
+  subscriptionState.set({ status: 'unavailable' });
+>>>>>>> d39afea (feat: explain locked screen quality and open Plus without leaving call)
 });
 
 const user: AccountUser = {
@@ -103,6 +110,65 @@ function renderProfile(
 }
 
 describe('SettingsPanel profile actions', () => {
+<<<<<<< HEAD
+=======
+  it.each(['basic', 'plus', 'legacy'] as const)(
+    'matches the screen quality summary and help to %s plan limits',
+    (plan) => {
+      if (plan !== 'legacy')
+        subscriptionState.set({
+          status: 'ready',
+          value: {
+            subscription: {
+              plan,
+              displayName: plan === 'plus' ? 'Trlka Plus' : 'Basic',
+              expiresAt: null,
+              lifetime: plan === 'plus',
+              source: plan === 'plus' ? 'admin' : 'none',
+              status: 'active',
+            },
+            limits: { ...PLAN_LIMITS[plan] },
+            offer: {
+              name: 'Trlka Plus',
+              priceRub: TRLKA_PLUS_PRICE_RUB,
+              period: 'month',
+              checkoutAvailable: false,
+            },
+            uploads: { chunkBytes: FILE_UPLOAD_CHUNK_BYTES, resumableAvailable: true },
+          },
+        });
+      const view = renderProfile();
+      fireEvent.click(view.getByRole('button', { name: 'Видео и звуки' }));
+      expect(view.container.querySelector('.quality-summary')?.textContent).toBe(
+        plan === 'basic' ? '720p · 30 FPS' : '1080p · 30 FPS',
+      );
+      expect(view.container.querySelector('.video-apply-note')?.textContent).toContain(
+        plan === 'basic' ? 'В базовом тарифе — до 720p/30 FPS.' : 'максимум — 2K/60 FPS.',
+      );
+    },
+  );
+  it('uses grouped phone settings and keeps the QR scanner accessible when its shortcut is hidden', () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn().mockReturnValue({
+        matches: true,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }),
+    );
+    const view = renderProfile();
+    fireEvent.click(view.getByRole('button', { name: 'Вернуться к разделам настроек' }));
+    expect(view.container.querySelectorAll('.mobile-settings-menu-group')).toHaveLength(3);
+    fireEvent.click(view.getByRole('button', { name: 'Интерфейс' }));
+    const toggle = view.getByRole('switch', { name: 'Кнопка QR в нижней панели' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(localStorage.getItem('trlka.showBottomQR')).toBe('false');
+    fireEvent.click(view.getByRole('button', { name: 'Вернуться к разделам настроек' }));
+    expect(view.getByRole('button', { name: /Сканировать QR для входа/ })).toBeTruthy();
+  });
+>>>>>>> d39afea (feat: explain locked screen quality and open Plus without leaving call)
   it('moves language from Chats to Interface directly below Profile', () => {
     const view = renderProfile();
     fireEvent.click(view.getByRole('button', { name: 'Интерфейс' }));

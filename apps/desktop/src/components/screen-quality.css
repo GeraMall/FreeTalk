@@ -1,6 +1,122 @@
 .screen-quality-fields .field-label {
   min-width: 0;
 }
+.screen-plan-context {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.screen-plan-context > .screen-plan-note {
+  display: block;
+}
+.screen-quality-upsell {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 240ms ease,
+    opacity 180ms ease,
+    visibility 0s 240ms;
+}
+.screen-quality-upsell.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows 240ms ease,
+    opacity 180ms ease,
+    visibility 0s;
+}
+.screen-quality-upsell-clip {
+  min-height: 0;
+  overflow: hidden;
+}
+.screen-quality-upsell-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid rgba(227, 181, 94, 0.4);
+  border-radius: 14px;
+  background:
+    linear-gradient(115deg, rgba(227, 181, 94, 0.1), transparent), var(--ui-surface1-100, #101c2a);
+  color: var(--ft-text, #e9f0fa);
+}
+.screen-quality-upsell-copy {
+  display: flex;
+  flex: 1 1 220px;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.screen-quality-upsell-copy > svg {
+  flex: 0 0 20px;
+  width: 20px;
+  color: #e3b55e;
+}
+.screen-quality-upsell-copy > div {
+  flex: 1;
+  min-width: 0;
+}
+.screen-quality-upsell-copy strong {
+  display: block;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.screen-quality-upsell-copy p {
+  margin: 5px 0 0;
+  color: var(--ft-text-secondary, #aab9cc);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+.screen-quality-upsell-close {
+  display: grid;
+  flex: 0 0 28px;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  padding: 5px;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--ft-text-secondary, #aab9cc);
+  box-shadow: none;
+  transform: none;
+}
+.screen-quality-upsell-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid rgba(227, 181, 94, 0.55);
+  border-radius: 10px;
+  background: rgba(227, 181, 94, 0.13);
+  color: var(--ft-text, #f4e5c6);
+  box-shadow: none;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  transform: none;
+}
+.screen-quality-upsell-action:hover {
+  border-color: #e3b55e;
+  background: rgba(227, 181, 94, 0.2);
+  transform: none;
+}
+[data-subscription-draft-hidden='true'] > :is(.messenger-layout, .service-chat) {
+  display: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .screen-quality-upsell {
+    transition: none;
+  }
+}
 .screen-quality-select {
   position: relative;
   min-width: 0;
@@ -40,7 +156,7 @@
   padding: 5px;
   box-shadow: 0 10px 28px var(--ui-shadow-33, #0005);
 }
-.screen-quality-fields > .field-label:last-child .birth-date-options {
+.screen-quality-fields > .field-label:nth-child(3) .birth-date-options {
   inset-inline: auto 0;
 }
 .screen-quality-select .birth-date-options button > span {

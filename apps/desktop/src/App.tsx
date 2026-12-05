@@ -5,6 +5,7 @@ import { clearAccountView } from './lib/account-view-cache';
 import { mergeParticipantAudioState } from '@freetalk/protocol';
 import { useCallAudioControls } from './lib/call-audio-controls';
 import { t } from './lib/app-language';
+import { subscribeSubscriptionStoreRequest } from './lib/subscription-navigation';
 import {
   useCallback,
   useEffect,
@@ -300,6 +301,22 @@ export function App() {
     setSettingsInitialTab(tab);
     setSettingsOpen(true);
   }, []);
+  const subscriptionNavigationAccount = accountUser?.id;
+  useEffect(
+    () =>
+      subscribeSubscriptionStoreRequest(() => {
+        if (!subscriptionNavigationAccount) return;
+        setSettingsOpen(false);
+        setScreenFocusMode(false);
+        if (roomId) {
+          setRoomDestination('store');
+          setMobileCallMinimized(true);
+        }
+        if (document.fullscreenElement && typeof document.exitFullscreen === 'function')
+          void document.exitFullscreen().catch(() => undefined);
+      }),
+    [subscriptionNavigationAccount, roomId],
+  );
   const [roomStartedAt, setRoomStartedAt] = useState(0);
   const [reactions, setReactions] = useState<
     Array<{ id: string; participantId: string; reaction: Reaction }>
