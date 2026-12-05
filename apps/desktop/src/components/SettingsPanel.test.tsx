@@ -17,11 +17,8 @@ afterEach(() => {
   cleanup();
   localStorage.removeItem('trlka.ui-language');
   vi.restoreAllMocks();
-<<<<<<< HEAD
-=======
   vi.unstubAllGlobals();
   subscriptionState.set({ status: 'unavailable' });
->>>>>>> d39afea (feat: explain locked screen quality and open Plus without leaving call)
 });
 
 const user: AccountUser = {
@@ -110,10 +107,6 @@ function renderProfile(
 }
 
 describe('SettingsPanel profile actions', () => {
-<<<<<<< HEAD
-  it('can restore the Mac screen preset without changing the camera or sound choices', () => {
-    vi.spyOn(windowChrome, 'usesMacDesktop').mockReturnValue(true);
-=======
   it.each(['basic', 'plus', 'legacy'] as const)(
     'matches the screen quality summary and help to %s plan limits',
     (plan) => {
@@ -149,16 +142,8 @@ describe('SettingsPanel profile actions', () => {
       );
     },
   );
-  it('uses grouped phone settings and keeps the QR scanner accessible when its shortcut is hidden', () => {
-    vi.stubGlobal(
-      'matchMedia',
-      vi.fn().mockReturnValue({
-        matches: true,
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-      }),
-    );
->>>>>>> d39afea (feat: explain locked screen quality and open Plus without leaving call)
+  it('can restore the Mac screen preset without changing the camera or sound choices', () => {
+    vi.spyOn(windowChrome, 'usesMacDesktop').mockReturnValue(true);
     const view = renderProfile();
     fireEvent.click(view.getByRole('button', { name: 'Видео и звуки' }));
     fireEvent.click(view.getByRole('button', { name: 'Применить профиль' }));
