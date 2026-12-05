@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { limitScreenQuality } from './subscription-state';
 import { selectNativeScreen, type NativeScreenSource } from './native-screen-picker';
 export { cancelNativeScreenSelection } from './native-screen-picker';
 import { screenEncodingProfile, type VideoPreferences, type ScreenQuality } from './video-quality';
@@ -46,13 +47,14 @@ export async function startNativeWindowsScreen(
   await active?.stop();
   const sources = await invoke<NativeScreenSource[]>('windows_screen_sources');
   const source = await selectNativeScreen(sources, audio, preferences);
+  const quality = limitScreenQuality({ ...preferences, ...source.quality });
   const session = new NativeScreenSession(notice);
   try {
-    await session.start(source, { ...preferences, ...source.quality }, source.includeAudio);
+    await session.start(source, quality, source.includeAudio);
     active = session;
     return {
       includeAudio: source.includeAudio,
-      quality: source.quality,
+      quality,
       stream: session.stream,
       stop: () => session.stop(),
     };
