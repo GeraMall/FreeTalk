@@ -5,12 +5,16 @@ import { subscriptionIsPlus } from '../lib/subscription-state';
 import { t, appLanguage } from '../lib/app-language';
 import emblem from '../../src-tauri/icons/app-icon-source.png';
 import './subscription-page.css';
+import { SubscriptionLogo } from './SubscriptionLogo';
 
 export function PlusBadge({ compact = false }: { compact?: boolean }) {
   const { value } = useSubscription();
   if (!subscriptionIsPlus(value)) return null;
   return (
-    <span className={`plus-badge${compact ? ' is-compact' : ''}`} title={t('Подписка активна')}>
+    <span
+      className={`plus-badge${compact ? ' is-compact' : ''}`}
+      title={t(value?.subscription.lifetime ? 'Подписка навсегда' : 'Подписка активна')}
+    >
       <img src={emblem} alt="" aria-hidden="true" />
       {compact ? 'Plus' : 'Trlka Plus'}
       {!compact && <CheckCheck size={15} aria-hidden="true" />}
@@ -29,6 +33,7 @@ const comparison = [
 export function SubscriptionPage() {
   const state = useSubscription();
   const active = subscriptionIsPlus(state.value);
+  const lifetime = active && state.value?.subscription.lifetime === true;
   const expiresAt = active ? state.value?.subscription.expiresAt : undefined;
   const expiry = expiresAt
     ? new Intl.DateTimeFormat(appLanguage(), {
@@ -42,7 +47,11 @@ export function SubscriptionPage() {
       {active && (
         <div className="plus-active-banner" role="status">
           <PlusBadge />
-          <span>{t('Подписка активна до {date}', { date: expiry })}</span>
+          <span>
+            {lifetime
+              ? t('Trlka Plus навсегда')
+              : t('Подписка активна до {date}', { date: expiry })}
+          </span>
         </div>
       )}
       <section className="plus-hero" aria-labelledby="plus-title">
@@ -55,8 +64,8 @@ export function SubscriptionPage() {
             )}
           </p>
           <div className="plus-price">
-            <strong>{TRLKA_PLUS_PRICE_RUB} ₽</strong>
-            <span>{t('/ месяц')}</span>
+            <strong>{lifetime ? t('Бесплатно') : `${TRLKA_PLUS_PRICE_RUB} ₽`}</strong>
+            <span>{t(lifetime ? 'навсегда' : '/ месяц')}</span>
           </div>
           {active ? (
             <span className="plus-current-plan">
@@ -80,19 +89,7 @@ export function SubscriptionPage() {
         </div>
         <div className="plus-visual" aria-hidden="true">
           <div className="plus-logo-light" />
-          <span className="plus-logo-float">
-            <img src={emblem} alt="" draggable={false} />
-            <svg className="plus-logo-smile" viewBox="0 0 256 256" fill="none">
-              <ellipse cx="131" cy="128" rx="9" ry="15" fill="#090e1b" />
-              <ellipse cx="165.5" cy="117.5" rx="7.5" ry="14" fill="#090e1b" />
-              <path
-                d="M125 130Q130 119 137 127M160.5 119Q165 110 170 116"
-                stroke="#f3f6fd"
-                strokeWidth="4.5"
-                strokeLinecap="round"
-              />
-            </svg>
-          </span>
+          <SubscriptionLogo />
           <span className="plus-visual-caption">
             Trlka <b>Plus</b>
           </span>

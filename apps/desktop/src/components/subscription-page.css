@@ -210,30 +210,10 @@
   filter: drop-shadow(0 16px 24px #0003);
   animation: plus-flight 8s ease-in-out infinite;
 }
-.plus-logo-float > img {
+.plus-logo-float > svg {
   display: block;
   width: 100%;
   height: auto;
-}
-.plus-logo-smile {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  animation: plus-smile 19s ease-in-out infinite;
-}
-@keyframes plus-smile {
-  0%,
-  70%,
-  84%,
-  100% {
-    opacity: 0;
-  }
-  73%,
-  81% {
-    opacity: 1;
-  }
 }
 .plus-logo-light {
   position: absolute;
@@ -468,7 +448,6 @@
 @media (prefers-reduced-motion: reduce) {
   .subscription-page,
   .plus-logo-float,
-  .plus-logo-smile,
   .plus-logo-light,
   .plus-kicker,
   .store-ambient i {

@@ -25,8 +25,8 @@ export const subscriptionState = {
 export function subscriptionIsPlus(value?: AccountSubscription, now = Date.now()) {
   return Boolean(
     value?.subscription.plan === 'plus' &&
-    value.subscription.expiresAt &&
-    Date.parse(value.subscription.expiresAt) > now,
+    (value.subscription.lifetime === true ||
+      (value.subscription.expiresAt && Date.parse(value.subscription.expiresAt) > now)),
   );
 }
 
