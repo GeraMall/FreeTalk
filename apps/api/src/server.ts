@@ -1,5 +1,6 @@
 import { registerAppearance } from './appearance.js';
 import { apiRequestLogSerializer } from './request-log.js';
+import { anonymizeDeletedAccount } from './account-deletion.js';
 import { activePlusBadgeSQL } from './plus-badge.js';
 import { readSubscription, registerSubscriptions } from './subscriptions.js';
 import { pruneChatFileUploads } from './chat-file-uploads.js';
@@ -628,12 +629,7 @@ app.delete('/v1/me', async (request, reply) => {
       user.id,
     ]);
     await client.query('DELETE FROM blocks WHERE blocker_id=$1 OR blocked_id=$1', [user.id]);
-    await client.query(
-      `UPDATE users SET email=$1,username=$2,display_name='Удалённый пользователь',avatar_data=NULL,
-       avatar_mime=NULL,cover_data=NULL,cover_mime=NULL,bio=NULL,password_hash='deleted',
-       birth_date=NULL,deleted_at=now(),updated_at=now() WHERE id=$3`,
-      [`deleted-${user.id}@invalid.local`, `deleted-${user.id}`, user.id],
-    );
+    await anonymizeDeletedAccount(client, user.id);
   });
   return reply.code(204).send();
 });
