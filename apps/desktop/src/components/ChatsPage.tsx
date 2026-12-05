@@ -3503,12 +3503,10 @@ function mediaKindLabel(kind: string) {
 }
 
 function formatFileSize(bytes: number) {
-  if (!Number.isFinite(bytes) || bytes < 1) return 'Файл';
-  if (bytes < 1024) return `${bytes} Б`;
-  if (bytes < 1024 * 1024) return `${Math.ceil(bytes / 1024)} КБ`;
-  return `${(bytes / (1024 * 1024)).toLocaleString('ru-RU', {
-    maximumFractionDigits: 1,
-  })} МБ`;
+  if (!Number.isFinite(bytes) || bytes < 1) return t('Файл');
+  const units = ['Б', 'КБ', 'МБ', 'ГБ'];
+  const level = Math.min(3, Math.floor(Math.log(bytes) / Math.log(1024)));
+  return `${(bytes / 1024 ** level).toLocaleString(appLanguage(), { maximumFractionDigits: level ? 1 : 0 })} ${t(units[level])}`;
 }
 
 function reactionMine(reaction: MessageReaction, userId: string) {
@@ -4162,6 +4160,7 @@ const downloadedChatFiles = new Set<string>();
 function ChatFileMessage({ message, accountId }: { message: MessageItem; accountId: string }) {
   const receiptKey = `${accountId}:${message.id}`;
   const [downloaded, setDownloaded] = useState(() => downloadedChatFiles.has(receiptKey));
+  const [delegatedDownload, setDelegatedDownload] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const downloadBusy = useRef(false);
   const mounted = useRef(true);
@@ -4187,9 +4186,27 @@ function ChatFileMessage({ message, accountId }: { message: MessageItem; account
     setDownloading(true);
     setFailed(false);
     try {
+      if (size > 30 * 1024 * 1024) {
+        const url = await accountClient.chatFileDownloadUrl(message.id);
+        if (!mounted.current || accountClient.user?.id !== accountId) return;
+        if (isTauri()) await invoke('open_chat_link', { url });
+        else {
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = filename;
+          link.rel = 'noopener noreferrer';
+          link.referrerPolicy = 'no-referrer';
+          document.body.append(link);
+          link.click();
+          link.remove();
+        }
+        if (mounted.current) setDelegatedDownload(true);
+        return;
+      }
       const blob = await accountClient.chatFileBlob(message.id, (next) => {
         if (mounted.current) setProgress({ ...next, total: next.total });
       });
+      if (!mounted.current || accountClient.user?.id !== accountId) return;
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -4232,9 +4249,11 @@ function ChatFileMessage({ message, accountId }: { message: MessageItem; account
           <small>
             {failed
               ? t('Не удалось скачать — попробуйте ещё раз')
-              : downloading
-                ? `${formatFileSize(progress.received)} / ${formatFileSize(total)} · ${formatFileSize(progress.bytesPerSecond)}/${t('с')}`
-                : formatFileSize(size)}
+              : delegatedDownload && !downloading
+                ? t('Скачивание передано браузеру')
+                : downloading
+                  ? `${formatFileSize(progress.received)} / ${formatFileSize(total)} · ${formatFileSize(progress.bytesPerSecond)}/${t('с')}`
+                  : formatFileSize(size)}
           </small>
         </span>
         {downloading ? (
@@ -5031,7 +5050,7 @@ function MessageComposer({
           </button>
         </div>
       )}
-      {imageError && <p className="composer-image-error">{imageError}</p>}
+      {imageError && <p className="composer-image-error">{t(imageError)}</p>}
       {sending && attachmentFile && (
         <div
           className="composer-upload-progress"
@@ -5062,7 +5081,9 @@ function MessageComposer({
       <button
         type="button"
         className="composer-add-button"
-        data-tooltip={t('Отправить файл или фотографию (до 30 МБ)')}
+        data-tooltip={t('Отправить файл или фотографию (до {limit})', {
+          limit: t(fileLimitLabel(currentFileLimit())),
+        })}
         aria-label={t('Добавить файл или фотографию')}
         disabled={disabled || sending || processingImage}
         onClick={() => imageInputRef.current?.click()}

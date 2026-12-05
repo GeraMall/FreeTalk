@@ -167,6 +167,7 @@ export interface FileDownloadProgress {
   bytesPerSecond: number;
 }
 export class AccountClient {
+  private readonly fileTransfers = new Set<AbortController>();
   private sessionGeneration = 0;
   private refreshInFlight?: Promise<void>;
   private restoreInFlight?: Promise<AccountUser | null>;
@@ -537,31 +538,67 @@ export class AccountClient {
     return response.blob();
   }
 
-  async uploadChatFile<T>(chatId: string, file: File, caption = '', replyToMessageId?: string, onProgress?: (sent: number, total: number) => void) {
-    if (file.size > 30 * 1024 * 1024) {
-      const generation = this.sessionGeneration;
-      const policy = accountSubscriptionSchema.parse(await this.request('/v1/me/subscription'));
+  async uploadChatFile<T>(
+    chatId: string,
+    file: File,
+    caption = '',
+    replyToMessageId?: string,
+    onProgress?: (sent: number, total: number) => void,
+  ) {
+    const generation = this.sessionGeneration;
+    const transfer = new AbortController();
+    this.fileTransfers.add(transfer);
+    const request = async <Result>(path: string, init: RequestInit = {}): Promise<Result> => {
       this.assertSession(generation);
-      if (file.size > policy.limits.maxFileBytes) throw new Error('Размер файла превышает лимит вашего тарифа.');
-      if (!policy.uploads.resumableAvailable) throw new Error('Загрузка больших файлов пока недоступна. Попробуйте позже.');
-      return uploadFileResumable<T>(
-        (path, init) => this.request(path, init), chatId, file, caption, replyToMessageId,
-        () => this.assertSession(generation), onProgress,
+      const part = new AbortController();
+      const cancel = () => part.abort(transfer.signal.reason);
+      if (transfer.signal.aborted) cancel();
+      else transfer.signal.addEventListener('abort', cancel, { once: true });
+      const timeout = window.setTimeout(
+        () => part.abort(new DOMException('File transfer timed out', 'TimeoutError')),
+        ['POST', 'PUT'].includes(init.method ?? '') ? 180_000 : 30_000,
       );
+      try {
+        return await this.request<Result>(path, { ...init, signal: part.signal });
+      } finally {
+        window.clearTimeout(timeout);
+        transfer.signal.removeEventListener('abort', cancel);
+      }
+    };
+    try {
+      if (file.size > 30 * 1024 * 1024) {
+        const policy = accountSubscriptionSchema.parse(await request('/v1/me/subscription'));
+        this.assertSession(generation);
+        if (file.size > policy.limits.maxFileBytes)
+          throw new Error('Размер файла превышает лимит вашего тарифа.');
+        if (!policy.uploads.resumableAvailable)
+          throw new Error('Загрузка больших файлов пока недоступна. Попробуйте позже.');
+        return await uploadFileResumable<T>(
+          request,
+          chatId,
+          file,
+          caption,
+          replyToMessageId,
+          () => this.assertSession(generation),
+          onProgress,
+        );
+      }
+      const form = new FormData();
+      form.append('file', file, file.name);
+      const query = new URLSearchParams();
+      if (caption.trim()) query.set('caption', caption.trim());
+      if (replyToMessageId) query.set('replyToMessageId', replyToMessageId);
+      const serializedQuery = query.toString();
+      const suffix = serializedQuery ? `?${serializedQuery}` : '';
+      const result = await request<{ message: T }>(`/v1/chats/${chatId}/files${suffix}`, {
+        method: 'POST',
+        body: form,
+      });
+      onProgress?.(file.size, file.size);
+      return result;
+    } finally {
+      this.fileTransfers.delete(transfer);
     }
-    const form = new FormData();
-    form.append('file', file, file.name);
-    const query = new URLSearchParams();
-    if (caption.trim()) query.set('caption', caption.trim());
-    if (replyToMessageId) query.set('replyToMessageId', replyToMessageId);
-    const serializedQuery = query.toString();
-    const suffix = serializedQuery ? `?${serializedQuery}` : '';
-    const result = await this.request<{ message: T }>(`/v1/chats/${chatId}/files${suffix}`, {
-      method: 'POST',
-      body: form,
-    });
-    onProgress?.(file.size, file.size);
-    return result;
   }
 
   async linkPreviewImage(key: string) {
@@ -572,6 +609,7 @@ export class AccountClient {
   }
 
   async chatFileBlob(messageId: string, onProgress?: (progress: FileDownloadProgress) => void) {
+    const generation = this.sessionGeneration;
     const key = `${this.user?.id ?? 'session'}:${messageId}`;
     const existing = this.fileDownloads.get(key);
     if (existing) {
@@ -592,11 +630,19 @@ export class AccountClient {
       progress: undefined as FileDownloadProgress | undefined,
       promise: Promise.resolve(new Blob()),
     };
+    const controller = new AbortController();
+    this.fileTransfers.add(controller);
     this.fileDownloads.set(key, transfer);
     transfer.promise = (async () => {
-      const response = await this.authenticatedFetch(`/v1/messages/${messageId}/file`);
+      const response = await this.authenticatedFetch(`/v1/messages/${messageId}/file`, {
+        signal: controller.signal,
+      });
       if (!response.ok) return decode<never>(response);
       const total = Number(response.headers.get('content-length')) || undefined;
+      if (total && total > 32 * 1024 * 1024) {
+        controller.abort();
+        throw new Error('Use the streamed file download');
+      }
       const started = performance.now();
       let received = 0;
       let reported = -Infinity;
@@ -614,6 +660,8 @@ export class AccountClient {
       publish(true);
       if (!response.body) {
         const blob = await response.blob();
+        this.assertSession(generation);
+        if (blob.size > 32 * 1024 * 1024) throw new Error('Use the streamed file download');
         received = blob.size;
         publish(true);
         return blob;
@@ -623,7 +671,12 @@ export class AccountClient {
       try {
         for (;;) {
           const { done, value } = await reader.read();
+          this.assertSession(generation);
           if (done) break;
+          if (received + value.byteLength > 32 * 1024 * 1024) {
+            controller.abort();
+            throw new Error('Use the streamed file download');
+          }
           chunks.push(new Uint8Array(value));
           received += value.byteLength;
           publish();
@@ -631,15 +684,39 @@ export class AccountClient {
       } finally {
         reader.releaseLock();
       }
+      this.assertSession(generation);
       publish(true);
       return new Blob(chunks, {
         type: response.headers.get('content-type') ?? 'application/octet-stream',
       });
     })().finally(() => {
+      this.fileTransfers.delete(controller);
       if (this.fileDownloads.get(key) === transfer) this.fileDownloads.delete(key);
       listeners.clear();
     });
     return transfer.promise;
+  }
+
+  async chatFileDownloadUrl(messageId: string) {
+    const ticket = await this.request<{ url: string; expiresAt: string }>(
+      `/v1/messages/${encodeURIComponent(messageId)}/file-download`,
+      { method: 'POST' },
+    );
+    const base = knownApiBase(ticket.url) ?? serverEndpoints.current;
+    const url = new URL(ticket.url, `${base}/`);
+    const expected = new URL(`${base}/v1/messages/${encodeURIComponent(messageId)}/file`);
+    if (
+      url.origin !== expected.origin ||
+      url.pathname !== expected.pathname ||
+      url.username ||
+      url.password ||
+      url.hash ||
+      [...url.searchParams.keys()].some((key) => key !== 'download') ||
+      !url.searchParams.get('download') ||
+      !(Date.parse(ticket.expiresAt) > Date.now())
+    )
+      throw new Error('Сервер вернул некорректную ссылку на файл.');
+    return url.toString();
   }
 
   async chatHistory<T>(chatId: string): Promise<T> {
@@ -776,6 +853,8 @@ export class AccountClient {
   }
 
   private beginSession() {
+    for (const transfer of this.fileTransfers) transfer.abort();
+    this.fileTransfers.clear();
     this.refreshInFlight = undefined;
     this.restoreInFlight = undefined;
     this.chatHistoryRequests.clear();

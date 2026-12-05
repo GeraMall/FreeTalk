@@ -79,9 +79,11 @@ export function SubscriptionPage() {
           )}
         </div>
         <div className="plus-visual" aria-hidden="true">
-          <div className="plus-orbit plus-orbit-one" />
-          <div className="plus-orbit plus-orbit-two" />
-          <img src={emblem} alt="" draggable={false} />
+          <div className="plus-logo-light" />
+          <span className="plus-logo-float">
+            <img src={emblem} alt="" draggable={false} />
+            <i className="plus-logo-wink" />
+          </span>
           <span className="plus-visual-caption">
             Trlka <b>Plus</b>
           </span>
