@@ -4210,6 +4210,7 @@ function ChatFileMessage({ message, accountId }: { message: MessageItem; account
     setProgress({ received: 0, total: undefined, bytesPerSecond: 0 });
     setDownloading(true);
     setFailed(false);
+    setRevealFailed(false);
     try {
       if (supportsDesktopChatDownloads()) {
         await saveChatDownload({
