@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { AppWindow, Monitor, X } from 'lucide-react';
 import { screenPickerStore } from '../lib/native-screen-picker';
+import { requestSubscriptionStore } from '../lib/subscription-navigation';
 import './native-screen-picker.css';
 import { ScreenQualityFields } from './ScreenQualityFields';
 import { DEFAULT_VIDEO_PREFERENCES, type ScreenQuality } from '../lib/video-quality';
@@ -134,6 +135,10 @@ export function NativeScreenSourcePicker() {
         compact
         value={quality}
         onChange={(patch) => setQuality((current) => ({ ...current, ...patch }))}
+        onViewPlus={() => {
+          request.complete(null);
+          requestSubscriptionStore();
+        }}
       />
       <footer>
         <span>

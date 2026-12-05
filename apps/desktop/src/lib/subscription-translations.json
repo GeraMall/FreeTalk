@@ -1,4 +1,44 @@
 {
+  "Разрешение и FPS применятся при следующем запуске демонстрации. В базовом тарифе — до 720p/30 FPS.": {
+    "en": "Resolution and FPS take effect the next time you share your screen. Basic supports up to 720p/30 FPS.",
+    "zh-CN": "分辨率和帧率将在下次共享屏幕时生效。基础套餐最高支持 720p/30 FPS。",
+    "kk": "Ажыратымдылық пен FPS экранды келесі рет көрсеткенде қолданылады. Негізгі тарифте — 720p/30 FPS дейін.",
+    "be": "Раздзяляльнасць і FPS ужывуцца пры наступным запуску дэманстрацыі. У базавым тарыфе — да 720p/30 FPS.",
+    "ka": "გარჩევადობა და FPS ეკრანის შემდეგი გაზიარებისას ამოქმედდება. საბაზისო გეგმა მხარს უჭერს მაქსიმუმ 720p/30 FPS-ს.",
+    "es": "La resolución y los FPS se aplicarán la próxima vez que compartas pantalla. El plan Básico admite hasta 720p/30 FPS."
+  },
+  "Больше качества с Trlka Plus": {
+    "en": "More quality with Trlka Plus",
+    "zh-CN": "Trlka Plus 带来更高画质",
+    "kk": "Trlka Plus арқылы жоғары сапа",
+    "be": "Больш якасці з Trlka Plus",
+    "ka": "მეტი ხარისხი Trlka Plus-ით",
+    "es": "Más calidad con Trlka Plus"
+  },
+  "В базовом тарифе доступно 720p и 30 FPS. Trlka Plus открывает до 2K и 60 FPS.": {
+    "en": "Basic includes 720p at 30 FPS. Trlka Plus unlocks up to 2K at 60 FPS.",
+    "zh-CN": "基础套餐支持 720p、30 FPS。Trlka Plus 可解锁最高 2K、60 FPS。",
+    "kk": "Негізгі тарифте 720p және 30 FPS қолжетімді. Trlka Plus 2K және 60 FPS дейін ашады.",
+    "be": "Базавы тарыф уключае 720p і 30 FPS. Trlka Plus адкрывае да 2K і 60 FPS.",
+    "ka": "ძირითადი გეგმა მოიცავს 720p-ს და 30 FPS-ს. Trlka Plus ხსნის 2K-მდე და 60 FPS-მდე ხარისხს.",
+    "es": "Básico incluye 720p a 30 FPS. Trlka Plus permite hasta 2K a 60 FPS."
+  },
+  "Посмотреть Trlka Plus": {
+    "en": "Explore Trlka Plus",
+    "zh-CN": "了解 Trlka Plus",
+    "kk": "Trlka Plus туралы білу",
+    "be": "Паглядзець Trlka Plus",
+    "ka": "Trlka Plus-ის ნახვა",
+    "es": "Ver Trlka Plus"
+  },
+  "Скрыть предложение Trlka Plus": {
+    "en": "Dismiss the Trlka Plus offer",
+    "zh-CN": "关闭 Trlka Plus 提示",
+    "kk": "Trlka Plus ұсынысын жасыру",
+    "be": "Схаваць прапанову Trlka Plus",
+    "ka": "Trlka Plus-ის შეთავაზების დამალვა",
+    "es": "Ocultar la oferta de Trlka Plus"
+  },
   "Не включено": {
     "en": "Not included",
     "zh-CN": "未包含",

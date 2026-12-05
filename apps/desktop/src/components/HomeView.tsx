@@ -26,6 +26,7 @@ import { ChatRealtimeClient } from '../lib/chat-realtime';
 import { RetainedRequest } from '../lib/retained-request';
 import { uploadPrivateGif } from '../lib/gif-library';
 import { clearChatImageCache, seedChatImageCache } from '../lib/chat-image-cache';
+import { subscribeSubscriptionStoreRequest } from '../lib/subscription-navigation';
 import { collectAccountMediaUrls, warmAccountMediaCache } from '../lib/account-media-cache';
 import { dataUrlToBlob } from '../lib/profile';
 import {
@@ -178,6 +179,7 @@ export function HomeView({
     initialChatId ? 'chats' : (restored?.page ?? 'home'),
   );
   const page = controlledPage ?? internalPage;
+  const [retainSubscriptionDraft, setRetainSubscriptionDraft] = useState(false);
   const [roomCode, setRoomCode] = useState('');
   const [friends, setFriends] = useState<FriendItem[]>(restored?.friends ?? []);
   const [pending, setPending] = useState<PendingItem[]>(restored?.pending ?? []);
@@ -656,11 +658,21 @@ export function HomeView({
   const navigatePage = useCallback(
     (next: AccountPage) => {
       if (next === page) return;
+      if (next !== 'store') setRetainSubscriptionDraft(false);
       window.history.pushState({ ...window.history.state, [NAVIGATION_STATE_KEY]: next }, '');
       setInternalPage(next);
       onPageChange?.(next);
     },
     [page, onPageChange],
+  );
+
+  useEffect(
+    () =>
+      subscribeSubscriptionStoreRequest(() => {
+        if (page === 'chats') setRetainSubscriptionDraft(true);
+        navigatePage('store');
+      }),
+    [page, navigatePage],
   );
 
   const loadPage = useCallback(
@@ -1653,6 +1665,9 @@ export function HomeView({
         </header>
       ) : null}
       <section
+        data-subscription-draft-hidden={
+          retainSubscriptionDraft && page !== 'chats' ? true : undefined
+        }
         className={`account-content ${
           (
             page === 'home' || page === 'history'
@@ -1817,7 +1832,7 @@ export function HomeView({
             }}
           />
         )}
-        {page === 'chats' && activeChat === SERVICE_CHAT_ID && (
+        {(page === 'chats' || retainSubscriptionDraft) && activeChat === SERVICE_CHAT_ID && (
           <ServiceChat
             cache={serviceChatCache.current}
             user={user}
@@ -1827,7 +1842,7 @@ export function HomeView({
             }}
           />
         )}
-        {page === 'chats' && activeChat !== SERVICE_CHAT_ID && (
+        {(page === 'chats' || retainSubscriptionDraft) && activeChat !== SERVICE_CHAT_ID && (
           <ChatsPage
             joinedChatId={joinedChatId}
             callToolbarTarget={callToolbarTarget}
