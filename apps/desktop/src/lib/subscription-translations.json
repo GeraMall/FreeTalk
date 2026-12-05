@@ -15,6 +15,38 @@
     "ka": "გადაცემის ლოდინის დრო ამოიწურა. ხელახლა გაგზავნეთ.",
     "es": "La transferencia agotó el tiempo de espera. Vuelve a enviarla."
   },
+  "Бесплатно": {
+    "en": "Free",
+    "zh-CN": "免费",
+    "kk": "Тегін",
+    "be": "Бясплатна",
+    "ka": "უფასოდ",
+    "es": "Gratis"
+  },
+  "навсегда": {
+    "en": "forever",
+    "zh-CN": "永久",
+    "kk": "мәңгі",
+    "be": "назаўсёды",
+    "ka": "სამუდამოდ",
+    "es": "para siempre"
+  },
+  "Подписка навсегда": {
+    "en": "Lifetime subscription",
+    "zh-CN": "永久订阅",
+    "kk": "Мерзімсіз жазылым",
+    "be": "Падпіска назаўсёды",
+    "ka": "უვადო გამოწერა",
+    "es": "Suscripción vitalicia"
+  },
+  "Trlka Plus навсегда": {
+    "en": "Lifetime Trlka Plus",
+    "zh-CN": "永久 Trlka Plus",
+    "kk": "Мерзімсіз Trlka Plus",
+    "be": "Trlka Plus назаўсёды",
+    "ka": "Trlka Plus სამუდამოდ",
+    "es": "Trlka Plus para siempre"
+  },
   "Скачивание передано браузеру": {
     "en": "Download handed over to the browser",
     "zh-CN": "已交由浏览器下载",
