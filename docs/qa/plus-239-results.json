@@ -97,7 +97,8 @@
     "count": 13,
     "cutoffAt": "2026-12-05T11:31:40.451332Z",
     "snapshotSHA256": "87e2e0666c18a12cad6d973b47dd242d1d77a3edcbcdd8abff3ec7004a56c539",
-    "grantExecuted": false,
+    "grantExecuted": true,
+    "grantVerifiedBy": "Root coordinator, exact reviewed13 lifetime cohort",
     "provenance": "Read-only exact-cutoff reconstruction; UUIDs stay private"
   },
   "publicBadgeIntegration": {
@@ -198,7 +199,21 @@
     "healthDuringResumeMs": 11,
     "firstCompletion503WithoutPublication": true,
     "sameUploadResumedAfterWorkerBindMountFix": true,
-    "independentReserveWholeHash": "pending HA operator verification",
-    "syntheticCleanup": "held until independent reserve proof"
+    "independentReserveWholeHash": "passed after actual ordinary systemd export and sync, five verified chunks with freetalk0700/0600",
+    "syntheticCleanup": "passed through normal API after account-deletion fix; two QA accounts deleted, zero active QA sessions/entitlements, non-QA identities unchanged"
+  },
+  "accountDeletion59": {
+    "source": "2f760719b701e5dcdd5b1b48b0efc998622a7956",
+    "liveVersion": "0.4.0-beta.59",
+    "patchSha256": "41395351be70373a0e5fade67ec520316564ce01932cdb6ed38b6d7c57524c53",
+    "patchFiles": 6,
+    "apiTestsFiles": 41,
+    "apiTestsPassed": 237,
+    "realPostgresAndHttpRegressionPassed": true,
+    "realUniqueCollisionAndOuterRollbackPassed": true,
+    "wrongPassword403AndNormalDelete204": true,
+    "otherAccountUnchangedAndOldSession401": true,
+    "productionOwnQaCleanupPassed": true,
+    "liveEnvironmentSchemaStorageSignalingUnchanged": true
   }
 }
