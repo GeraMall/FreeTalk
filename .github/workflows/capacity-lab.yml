@@ -1,4 +1,4 @@
-name: Isolated 10000-user capacity lab
+name: Isolated 20000-user capacity lab
 
 on:
   workflow_dispatch:
@@ -19,7 +19,10 @@ jobs:
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter '@freetalk/api...' build
+      - run: node --test scripts/load/capacity/fixture-trust.test.mjs
       - run: node scripts/load/capacity/build.mjs
+        env:
+          TRLKA_CAPACITY_LAB: isolated-ci
       - name: Prepare disposable PostgreSQL and constrained application group
         shell: bash
         run: |

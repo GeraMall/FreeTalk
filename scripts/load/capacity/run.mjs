@@ -8,15 +8,21 @@ requireLab();
 const { WebSocket } = requireSignal('ws');
 const fixture = JSON.parse(await readFile(`${process.env.CAPACITY_STATE}/clients.json`, 'utf8'));
 const base = 'http://127.0.0.1:18890';
+// One explicitly budgeted API58 run; compare with the earlier API56/512MiB
+// result without attributing differences solely to API version or memory.
 const stages = [
-  [100, 30],
-  [500, 30],
-  [1000, 45],
-  [2500, 45],
-  [5000, 60],
-  [10000, 180],
+  [100, 15],
+  [500, 15],
+  [1000, 30],
+  [2500, 30],
+  [5000, 30],
+  [10000, 60],
+  [15000, 30],
+  [20000, 180],
 ];
 const ready = new Set();
+const readySockets = new Set();
+const socketsPerUser = 3;
 const sockets = new Map();
 const authLatencies = [];
 const deliveryLatencies = [];
@@ -31,10 +37,16 @@ const failures = {
   http: 0,
   deliveryTimeouts: 0,
 };
+const socketErrorSamples = [];
+const socketCloseSamples = [];
+const reconnects = new Map();
+const reconnectTimers = new Set();
+let reconnectReady = 0;
 const loopDelay = monitorEventLoopDelay({ resolution: 20 });
 loopDelay.enable();
 let stopping = false;
 let maxOnline = 0;
+let maxPhysicalSockets = 0;
 let badHealth = 0;
 let aborted;
 let sequence = 0;
@@ -52,12 +64,37 @@ const errorTotal = () => Object.values(failures).reduce((a, b) => a + b, 0);
 const generator = { cpu: process.cpuUsage(), time: performance.now() };
 const cgroup = '/sys/fs/cgroup/system.slice/trlka-capacity-lab.service';
 
-async function resourceSnapshot() {
+async function readResourceSnapshot() {
   const [memory, cpu, memoryEvents] = await Promise.all([
     readFile(`${cgroup}/memory.current`, 'utf8'),
     readFile(`${cgroup}/cpu.stat`, 'utf8'),
     readFile(`${cgroup}/memory.events`, 'utf8'),
   ]);
+  const processIds = (
+    await Promise.all(
+      ['api', 'infrastructure'].map((child) => readFile(`${cgroup}/${child}/cgroup.procs`, 'utf8')),
+    )
+  )
+    .join('\n')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  const processSamples = await Promise.allSettled(
+    processIds.map(async (pid) => {
+      const [command, status] = await Promise.all([
+        readFile(`/proc/${pid}/cmdline`, 'utf8'),
+        readFile(`/proc/${pid}/status`, 'utf8'),
+      ]);
+      const role = command.includes('capacity-server.mjs')
+        ? 'api'
+        : command.includes('capacity/gateway.mjs')
+          ? 'gateway'
+          : command.includes('postgres')
+            ? 'postgres'
+            : 'launcher';
+      return { role, rssBytes: Number(status.match(/^VmRSS:\s+(\d+)/m)?.[1] ?? 0) * 1024 };
+    }),
+  );
   const numeric = (text) =>
     Object.fromEntries(
       text
@@ -71,9 +108,26 @@ async function resourceSnapshot() {
   const row = {
     elapsedSeconds: Math.round((now - start) / 1000),
     online: ready.size,
+    physicalSockets: readySockets.size,
     serverMemoryBytes: Number(memory),
     serverCpu: numeric(cpu),
     serverMemoryEvents: numeric(memoryEvents),
+    apiMemoryBytes: Number(await readFile(`${cgroup}/api/memory.current`, 'utf8')),
+    apiPeakMemoryBytes: Number(await readFile(`${cgroup}/api/memory.peak`, 'utf8')),
+    apiMemoryEvents: numeric(await readFile(`${cgroup}/api/memory.events`, 'utf8')),
+    processRssBytes: Object.fromEntries(
+      ['api', 'gateway', 'postgres', 'launcher'].map((role) => [
+        role,
+        processSamples.reduce(
+          (total, sample) =>
+            total +
+            (sample.status === 'fulfilled' && sample.value.role === role
+              ? sample.value.rssBytes
+              : 0),
+          0,
+        ),
+      ]),
+    ),
     generatorCpuPercent: Math.round(
       (100 * (cpuNow.user - generator.cpu.user + cpuNow.system - generator.cpu.system)) /
         ((now - generator.time) * 1000),
@@ -82,26 +136,47 @@ async function resourceSnapshot() {
     generatorEventLoopP99Ms: loopDelay.percentile(99) / 1e6,
     outstandingHttp: operations,
   };
+  const previous = resources.at(-1);
+  row.serverCpuPercent = previous
+    ? ((row.serverCpu.usage_usec - previous.serverCpu.usage_usec) * 100) /
+      ((now - start - previous.elapsedMs) * 1000)
+    : null;
+  row.elapsedMs = now - start;
   generator.cpu = cpuNow;
   generator.time = now;
   resources.push(row);
   loopDelay.reset();
   if (row.serverMemoryBytes > 3.8 * 1024 ** 3 || row.serverMemoryEvents.oom_kill > 0)
     aborted = 'Server memory threshold';
+  if (row.apiMemoryEvents.oom_kill > 0) aborted = 'API 1536 MiB memory limit OOM kill';
   if (row.generatorEventLoopP99Ms > 2000 || operations > 500)
     aborted = 'Load generator saturation; capacity result is inconclusive';
 }
 
-function connect(index) {
+async function resourceSnapshot() {
+  try {
+    await readResourceSnapshot();
+  } catch (error) {
+    aborted ??= `Application group metrics unavailable: ${error.message}`;
+  }
+}
+
+function connectSocket(index, slot) {
+  const socketKey = `${index}:${slot}`;
   const user = fixture[index];
   const began = performance.now();
   let authenticated = false;
   const socket = new WebSocket(base.replace('http:', 'ws:') + '/v1/chats/realtime', {
-    headers: { 'x-capacity-client': String(index), origin: 'http://127.0.0.1:1420' },
+    headers: {
+      'x-capacity-client': String(index),
+      'x-capacity-socket': String(slot),
+      origin: 'http://127.0.0.1:1420',
+    },
+    localAddress: `127.0.0.${slot + 2}`,
     handshakeTimeout: 7000,
     perMessageDeflate: false,
   });
-  sockets.set(index, socket);
+  sockets.set(socketKey, socket);
   const deadline = setTimeout(() => {
     if (!authenticated && !stopping) {
       failures.authentication++;
@@ -119,14 +194,22 @@ function connect(index) {
     if (event.type === 'ready' && !authenticated) {
       authenticated = true;
       clearTimeout(deadline);
-      ready.add(index);
+      readySockets.add(socketKey);
+      if ((reconnects.get(socketKey) ?? 0) > 0) reconnectReady++;
+      maxPhysicalSockets = Math.max(maxPhysicalSockets, readySockets.size);
+      if (
+        Array.from({ length: socketsPerUser }, (_, sibling) => `${index}:${sibling}`).every((key) =>
+          readySockets.has(key),
+        )
+      )
+        ready.add(index);
       maxOnline = Math.max(maxOnline, ready.size);
       authLatencies.push(performance.now() - began);
     }
     if (event.type === 'message-created') {
       const pending = pendingDeliveries.get(event.message?.body);
-      if (pending && pending.expected.has(index)) {
-        pending.received.add(index);
+      if (pending && pending.expected.has(socketKey)) {
+        pending.received.add(socketKey);
         if (pending.received.size === pending.expected.size) {
           deliveryLatencies.push(performance.now() - pending.began);
           deliveryCount++;
@@ -135,14 +218,42 @@ function connect(index) {
       }
     }
   });
-  socket.on('error', () => {
-    if (!stopping) failures.socketErrors++;
+  socket.on('error', (error) => {
+    if (!stopping) {
+      failures.socketErrors++;
+      if (socketErrorSamples.length < 12)
+        socketErrorSamples.push({ code: error.code, message: error.message });
+    }
   });
-  socket.on('close', () => {
+  socket.on('close', (code, reason) => {
     clearTimeout(deadline);
+    if (!stopping && socketCloseSamples.length < 20)
+      socketCloseSamples.push({
+        code,
+        reason: reason.toString().slice(0, 80),
+        previouslyAuthenticated: authenticated,
+        elapsedSeconds: Math.round((performance.now() - start) / 1000),
+      });
     if (authenticated && !stopping) failures.unexpectedCloses++;
     ready.delete(index);
+    readySockets.delete(socketKey);
+    // Actual ChatRealtimeClient reconnects transport losses. Keep the diagnostic
+    // bounded and all original failures counted: recovery cannot turn an errored
+    // stage green, but lets later stages expose the real memory/CPU ceiling.
+    const attempts = reconnects.get(socketKey) ?? 0;
+    if (!stopping && !aborted && ![4401, 4403, 1008].includes(code) && attempts < 3) {
+      reconnects.set(socketKey, attempts + 1);
+      const retry = setTimeout(() => {
+        reconnectTimers.delete(retry);
+        if (!stopping && !aborted) connectSocket(index, slot);
+      }, 1000 * 2 ** attempts);
+      reconnectTimers.add(retry);
+    }
   });
+}
+
+function connect(index) {
+  for (let slot = 0; slot < socketsPerUser; slot++) connectSocket(index, slot);
 }
 
 function pick(cursor, count, target) {
@@ -158,7 +269,9 @@ async function http(index, kind) {
   if (body) {
     const groupStart = Math.floor(index / 10) * 10;
     const expected = new Set(
-      Array.from({ length: 10 }, (_, i) => groupStart + i).filter((id) => ready.has(id)),
+      Array.from({ length: 10 }, (_, i) => groupStart + i)
+        .filter((id) => ready.has(id))
+        .flatMap((id) => Array.from({ length: socketsPerUser }, (_, slot) => `${id}:${slot}`)),
     );
     pendingDeliveries.set(body, { expected, received: new Set(), began: performance.now() });
   }
@@ -238,6 +351,8 @@ try {
     const offset = requests.length;
     const deliveryOffset = deliveryLatencies.length;
     const resourceOffset = resources.length;
+    const stageBegan = performance.now();
+    const authenticationOffset = authLatencies.length;
     // Open at most 100 sessions/second. This is not a login/password-hashing storm test.
     while (sequence < target && !aborted) {
       for (let i = 0; i < 100 && sequence < target; i++) connect(sequence++);
@@ -250,9 +365,12 @@ try {
     while (ready.size < target && performance.now() < waitUntil && !aborted) await sleep(100);
     if (ready.size < target) aborted ??= 'Could not reach requested simultaneous online count';
     const onlineAtStart = ready.size;
+    let minOnlineDuringHold = ready.size;
+    const holdBegan = performance.now();
     for (let tick = 0; tick < seconds && !aborted; tick++) {
       const began = performance.now();
       workload(target);
+      minOnlineDuringHold = Math.min(minOnlineDuringHold, ready.size);
       expireDeliveries();
       if (tick % 5 === 0) {
         await resourceSnapshot();
@@ -279,14 +397,28 @@ try {
     const stage = {
       target,
       holdSeconds: seconds,
+      actualStageSeconds: (performance.now() - stageBegan) / 1000,
+      actualHoldSeconds: (performance.now() - holdBegan) / 1000,
       onlineAtStart,
       onlineAtEnd: ready.size,
+      physicalSocketsAtEnd: readySockets.size,
+      minOnlineDuringHold,
       passed:
         !aborted &&
         Object.values(deltas).every((value) => value === 0) &&
         (summary(sample.map((r) => r.ms)).p95 ?? Infinity) < 1000,
       failures: deltas,
       requestLatencyMs: summary(sample.map((r) => r.ms)),
+      authenticationLatencyMs: summary(authLatencies.slice(authenticationOffset)),
+      httpByOperation: Object.fromEntries(
+        ['send', 'history', 'list'].map((kind) => [
+          kind,
+          {
+            count: sample.filter((r) => r.kind === kind).length,
+            latencyMs: summary(sample.filter((r) => r.kind === kind).map((r) => r.ms)),
+          },
+        ]),
+      ),
       deliveryToAllOnlineGroupMembersMs: summary(deliveryLatencies.slice(deliveryOffset)),
       httpStatuses: Object.fromEntries(
         [...new Set(sample.map((r) => r.status))].map((s) => [
@@ -298,6 +430,18 @@ try {
         0,
         ...resources.slice(resourceOffset).map((r) => r.serverMemoryBytes),
       ),
+      peakSampledServerCpuPercent: Math.max(
+        0,
+        ...resources.slice(resourceOffset).map((r) => r.serverCpuPercent ?? 0),
+      ),
+      peakApiRssBytes: Math.max(
+        0,
+        ...resources.slice(resourceOffset).map((r) => r.processRssBytes.api),
+      ),
+      peakApiCgroupMemoryBytes: Math.max(
+        0,
+        ...resources.slice(resourceOffset).map((r) => r.apiPeakMemoryBytes),
+      ),
     };
     results.push(stage);
     console.log(JSON.stringify(stage));
@@ -307,11 +451,12 @@ try {
   aborted = String(error.message);
 } finally {
   stopping = true;
+  for (const timer of reconnectTimers) clearTimeout(timer);
   for (const socket of sockets.values()) socket.terminate();
   loopDelay.disable();
   const report = {
     scope:
-      'Isolated authenticated chat API + realtime. Synthetic users in 10-person groups; 20 history messages/group; 10% active. Not a production VPS capacity certificate.',
+      'Isolated authenticated chat API + realtime. Three actual authenticated physical sockets per account/session, matching App/HomeView/AccountSidebar. Up to 20,000 accounts/60,000 sockets, 10-person groups, all 30 recipient sockets must receive each send; 10% active. API58 with measured 1536 MiB API cap and explicit 1024 MiB V8 heap; parent2CPU/4GiB/no-swap unchanged. Not a production VPS capacity certificate.',
     excluded: [
       'password hashing/login bursts',
       'TLS/Caddy/DDoS protection',
@@ -329,6 +474,8 @@ try {
     serverLimits: {
       cpuCores: 2,
       memoryBytes: 4 * 1024 ** 3,
+      apiMemoryBytes: 1536 * 1024 ** 2,
+      apiV8OldSpaceMiB: 1024,
       swapBytes: 0,
       postgresVersion: 16,
       sharedBuffersMB: 128,
@@ -339,24 +486,43 @@ try {
       totalMemory: totalmem(),
     },
     maxAuthenticatedSimultaneously: maxOnline,
+    socketsPerUser,
+    maxPhysicalSockets,
     completedDeliveryFanouts: deliveryCount,
     peakOutstandingHttp: peakOperations,
     failures,
+    socketErrorSamples,
+    socketCloseSamples,
+    reconnectAttempts: [...reconnects.values()].reduce((sum, count) => sum + count, 0),
+    reconnectReady,
+    fixtureEvidence: 'capacity-fixture.json',
+    apiFinalMemoryEvents: await readFile(
+      `${process.env.CAPACITY_STATE}/api-final-memory.events`,
+      'utf8',
+    ).catch(() => null),
+    apiExitStatus: await readFile(`${process.env.CAPACITY_STATE}/api-exit-status`, 'utf8')
+      .then((value) => Number(value.trim()))
+      .catch(() => null),
+    apiFatalErrors: await readFile(`${process.env.CAPACITY_STATE}/api.log`, 'utf8')
+      .then((value) => [...new Set(value.match(/FATAL ERROR:[^\r\n]+/g) ?? [])].slice(0, 3))
+      .catch(() => []),
     aborted: aborted ?? null,
     passed10000: results.some((stage) => stage.target === 10000 && stage.passed),
+    passed20000: results.some((stage) => stage.target === 20000 && stage.passed),
     authenticationLatencyMs: summary(authLatencies),
     stages: results,
     resources,
   };
   await mkdir('output/load', { recursive: true });
-  await writeFile('output/load/capacity-10000.json', JSON.stringify(report, null, 2) + '\n');
+  await writeFile('output/load/capacity-20000.json', JSON.stringify(report, null, 2) + '\n');
   console.log(
     JSON.stringify({
       maxOnline,
       passed10000: report.passed10000,
+      passed20000: report.passed20000,
       errors: errorTotal(),
       aborted: report.aborted,
     }),
   );
-  if (!report.passed10000) process.exitCode = 1;
+  if (!report.passed20000) process.exitCode = 1;
 }
