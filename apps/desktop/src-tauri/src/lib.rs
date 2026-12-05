@@ -1,4 +1,6 @@
 #[cfg(desktop)]
+mod chat_downloads;
+#[cfg(desktop)]
 mod diagnostics;
 #[cfg(desktop)]
 mod food_webview;
@@ -470,7 +472,13 @@ pub fn run() {
         .manage(macos_screen_audio::MacosScreenAudioState::default())
         .manage(windows_screen::State::default())
         .manage(CallPopoutTransitionState::default())
+        .manage(chat_downloads::DownloadState::default())
         .invoke_handler(tauri::generate_handler![
+            chat_downloads::chat_download_begin,
+            chat_downloads::chat_download_append,
+            chat_downloads::chat_download_finish,
+            chat_downloads::chat_download_abort,
+            chat_downloads::chat_download_reveal,
             video_player::prepare_video_player,
             open_chat_link,
             open_passkey_browser,
