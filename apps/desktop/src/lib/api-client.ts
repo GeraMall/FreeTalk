@@ -41,6 +41,7 @@ export function accountRealtimeUrl() {
 
 export interface AccountUser {
   id: string;
+  hasPlus?: boolean;
   email: string;
   username: string;
   displayName: string;

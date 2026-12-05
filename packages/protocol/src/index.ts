@@ -86,6 +86,7 @@ export const participantCardDecorationSchema = z.enum([
 export const participantSchema = z.object({
   id: z.string().uuid(),
   accountId: z.string().uuid().optional(),
+  hasPlus: z.boolean().optional(),
   name: z.string().regex(DISPLAY_NAME_PATTERN),
   avatar: avatarSchema.optional(),
   cardStyle: participantCardStyleSchema.optional(),

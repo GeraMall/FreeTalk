@@ -19,12 +19,14 @@ import type { PresenceStatus } from '@freetalk/protocol';
 import { accountClient } from '../lib/api-client';
 import { collectAccountMediaUrls, warmAccountMediaCache } from '../lib/account-media-cache';
 import { CachedMediaImage } from './CachedMedia';
+import { PublicPlusMark } from './PublicPlusMark';
 
 type ProfileRelationship = 'self' | 'friend' | 'incoming' | 'outgoing' | 'none';
 type ProfileTab = 'profile' | 'activity' | 'common';
 
 export interface UserProfileData {
   id: string;
+  hasPlus?: boolean;
   username: string;
   displayName: string;
   bio: string | null;
@@ -36,6 +38,7 @@ export interface UserProfileData {
   mutualFriendsCount: number;
   mutualFriends: Array<{
     id: string;
+    hasPlus?: boolean;
     username?: string;
     displayName: string;
     avatarUrl: string | null;
@@ -58,6 +61,7 @@ export interface UserProfileData {
 
 export interface UserProfileTarget {
   id: string;
+  hasPlus?: boolean;
   displayName: string;
   username?: string;
   avatarUrl?: string | null;
@@ -318,7 +322,10 @@ export function FullProfileView({
           <i className={presence} aria-label={presenceLabel(presence)} />
         </div>
         <div className="full-profile-name">
-          <h2>{displayName}</h2>
+          <h2>
+            {displayName}
+            <PublicPlusMark active={profile?.hasPlus ?? target.hasPlus} />
+          </h2>
           {username ? <p>@{username}</p> : null}
           <span className={presence}>
             <i />
@@ -518,7 +525,10 @@ function ProfileTabContent({
               <button type="button" key={friend.id} onClick={() => onOpenMutual(friend)}>
                 <ProfileMedia avatarUrl={friend.avatarUrl} name={friend.displayName} />
                 <span>
-                  <strong>{friend.displayName}</strong>
+                  <strong>
+                    {friend.displayName}
+                    <PublicPlusMark active={friend.hasPlus} />
+                  </strong>
                   <small>
                     {friend.username ? `@${friend.username}` : presenceLabel(friend.presence)}
                   </small>
