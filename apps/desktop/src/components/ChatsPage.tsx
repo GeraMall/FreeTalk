@@ -2602,10 +2602,11 @@ export function MessageList({
   };
 
   const copyMessages = async (items: MessageItem[], selectedText?: string) => {
+    const available = items.filter((message) => !message.metadata?.deleted && !message.deleted_at);
+    if (!available.length) return;
     const text =
       selectedText ??
-      items
-        .filter((message) => !message.metadata?.deleted && !message.deleted_at)
+      available
         .map((message) => message.body)
         .filter(Boolean)
         .join('\n');
