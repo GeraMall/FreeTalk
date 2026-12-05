@@ -36,6 +36,7 @@
       "main.cjs",
       "preload.cjs",
       "desktop-bridge.cjs",
+      "download-store.cjs",
       "linux-updater.cjs",
       "update-config.json",
       "capture-picker.*",

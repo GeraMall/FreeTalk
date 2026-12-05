@@ -2,6 +2,19 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('trlkaLinuxDesktop', {
   version: () => ipcRenderer.invoke('trlka:version'),
+  downloads: {
+    begin: (downloadId, filename, expectedBytes) =>
+      ipcRenderer.invoke('trlka:download-begin', downloadId, filename, expectedBytes),
+    append: (downloadId, bytes) => {
+      if (!(bytes instanceof Uint8Array) || !bytes.byteLength || bytes.byteLength > 256 * 1024) {
+        return Promise.reject(new Error('DOWNLOAD_CHUNK_INVALID'));
+      }
+      return ipcRenderer.invoke('trlka:download-append', downloadId, bytes);
+    },
+    finish: (downloadId) => ipcRenderer.invoke('trlka:download-finish', downloadId),
+    abort: (downloadId) => ipcRenderer.invoke('trlka:download-abort', downloadId),
+    reveal: (downloadId) => ipcRenderer.invoke('trlka:download-reveal', downloadId),
+  },
   updates: {
     check: () => ipcRenderer.invoke('trlka:update-check'),
     prepare: () => ipcRenderer.invoke('trlka:update-prepare'),

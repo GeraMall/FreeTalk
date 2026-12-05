@@ -1,8 +1,9 @@
-const { app, BrowserWindow, ipcMain, Notification, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, Notification, safeStorage, shell } = require('electron');
 const { Buffer } = require('node:buffer');
 const { randomUUID } = require('node:crypto');
 const { mkdir, readFile, rename, rm, writeFile } = require('node:fs/promises');
 const { dirname, join } = require('node:path');
+const { createDownloadStore, registerDownloadHandlers } = require('./download-store.cjs');
 
 function encryptionAvailable() {
   const backend = safeStorage.getSelectedStorageBackend();
@@ -10,6 +11,14 @@ function encryptionAvailable() {
 }
 
 function registerDesktopBridge(isTrusted) {
+  registerDownloadHandlers({
+    ipcMain,
+    isTrusted,
+    store: createDownloadStore({
+      downloadsPath: app.getPath('downloads'),
+      showItemInFolder: (path) => shell.showItemInFolder(path),
+    }),
+  });
   const tokenFile = join(app.getPath('userData'), 'session', 'refresh-token.encrypted');
   let sessionToken;
   let pending = Promise.resolve();
