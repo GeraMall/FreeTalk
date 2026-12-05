@@ -21,6 +21,12 @@ jobs:
         working-directory: api-source
       - run: pnpm --filter '@freetalk/api...' build
         working-directory: api-source
+      - name: Private filesystem and same-key trust guards
+        run: |
+          python3 scripts/ha/private_uploads_test.py
+          python3 scripts/ha/upload_mirror_test.py
+      - name: Scoped Caddy logging on actual primary and reserve versions
+        run: node scripts/ha/private-caddy-qa.mjs
       - name: Prepare isolated PostgreSQL clusters and private fixture
         run: |
           test -x /usr/lib/postgresql/16/bin/initdb || { sudo apt-get update -qq && sudo apt-get install -y postgresql-16; }
@@ -42,5 +48,5 @@ jobs:
         if: always()
         with:
           name: private-upload-ha-report
-          path: output/ha-private-review/ha-integration-report.json
+          path: output/ha-private-review/*report.json
           if-no-files-found: warn

@@ -29,7 +29,7 @@ async function healthy(url,child){for(let i=0;i<100;i++){if(child.exitCode!==nul
 function privateCommand(action,port,expectSuccess=true,extra=[]){let out,error;try{out=run('python3',['scripts/ha/private_fixture.py',action,...extra],{...baseEnv,PGHOST:'127.0.0.1',PGPORT:String(port)});}catch(e){error=e;}if(expectSuccess){if(error)throw error;return JSON.parse(out);}assert(error,'Expected private consistency check to refuse missing data');return true;}
 function pg(args){return run('runuser',['-u','postgres','--','/usr/lib/postgresql/16/bin/'+args[0],...args.slice(1)]);}
 async function request(port,token,path,{method='GET',body,raw,headers={}}={}){
- const r=await fetch(`http://127.0.0.1:${port}${path}`,{method,headers:{authorization:`Bearer ${token}`,...(body?{'content-type':'application/json'}:{}),...headers},body:body?JSON.stringify(body):raw,signal:AbortSignal.timeout(15000)});
+ const r=await fetch(`http://127.0.0.1:${port}${path}`,{method,headers:{authorization:`Bearer ${token}`,...(body?{'content-type':'application/json'}:{}),...headers},body:body?JSON.stringify(body):raw,signal:AbortSignal.timeout(path.endsWith('/complete')?150000:15000)});
  return {status:r.status,headers:r.headers,bytes:Buffer.from(await r.arrayBuffer())};
 }
 function payload(r){return JSON.parse(r.bytes.toString());}
@@ -45,7 +45,7 @@ try{
  pg(['pg_basebackup','-h','127.0.0.1','-p','54329','-U','postgres','-D','/var/tmp/trlka-private-pg-reserve','-X','stream','-R','--checkpoint=fast','--no-password']);
  pg(['pg_ctl','-D','/var/tmp/trlka-private-pg-reserve','-l','/var/tmp/trlka-private-pg-reserve/server.log','-o','-h 127.0.0.1 -p 54330 -k /var/run/postgresql','-w','start']);
  const source=start('source-api',process.execPath,['--import',tsx,'apps/api/dist/server.js'],env,apiSource);await healthy('http://127.0.0.1:18892',source);
- const CHUNK=8*1024**2, first=Buffer.alloc(CHUNK,0x5a),last=Buffer.alloc(37,0x6b),size=CHUNK+last.length;
+ const CHUNK=8*1024**2, partCount=128,first=Buffer.alloc(CHUNK,0x5a),last=Buffer.alloc(CHUNK,0x6b),size=CHUNK*partCount;
  const created=await request(18892,people.sender.token,`/v1/chats/${chat}/file-uploads`,{method:'POST',body:{filename:'ha-fixture.bin',mime:'application/octet-stream',size}});assert.equal(created.status,201);const upload=payload(created).upload.id;
  const uploadPath=`/v1/chats/${chat}/file-uploads/${upload}`;
  assert.equal((await request(18892,people.sender.token,uploadPath+'?offset=0',{method:'PUT',raw:first,headers:{'content-type':'application/octet-stream'}})).status,200);
@@ -53,7 +53,7 @@ try{
  run('rsync',['-a','--delete',join(fixture,'export/'),join(fixture,'standby/')]);privateCommand('import',54330);privateCommand('promotion-check',54330);
  checks.push('Incomplete retryable pending upload is excluded from snapshots and does not block voice promotion gate');
  const originalInode=statSync(join(fixture,'source',upload,'0.part')).ino;
- assert.equal((await request(18892,people.sender.token,uploadPath+'?offset='+CHUNK,{method:'PUT',raw:last,headers:{'content-type':'application/octet-stream'}})).status,200);
+ for(let offset=CHUNK;offset<size;offset+=CHUNK)assert.equal((await request(18892,people.sender.token,uploadPath+'?offset='+offset,{method:'PUT',raw:last,headers:{'content-type':'application/octet-stream'}})).status,200);
  assert.equal((await request(18892,people.sender.token,uploadPath+'?offset=0',{method:'PUT',raw:first,headers:{'content-type':'application/octet-stream'}})).status,409);
  assert.equal(statSync(join(fixture,'source',upload,'0.part')).ino,originalInode);
  privateCommand('export',54329);assert.equal(originalInode,statSync(join(fixture,'export/private/chat-uploads',upload,'0.part')).ino);
@@ -66,7 +66,7 @@ try{
  mkdirSync(join(fixture,'mirror-stage',upload),{recursive:true});run('rsync',['-a',join(fixture,'export/upload-mirror',upload) + '/',join(fixture,'mirror-stage',upload) + '/']);
  privateCommand('mirror-receive',54330,true,[upload]);
  const mirrorManifest=JSON.parse(readFileSync(join(fixture,'mirror-stage',upload,'manifest.json'),'utf8'));
- assert.equal(mirrorManifest.sha256,createHash('sha256').update(first).update(last).digest('hex'));
+ const expectedHash=createHash('sha256').update(first);for(let i=1;i<partCount;i++)expectedHash.update(last);assert.equal(mirrorManifest.sha256,expectedHash.digest('hex'));
  assert.equal((await db.query('SELECT count(*)::int n FROM message_files WHERE storage_key=$1',[upload])).rows[0].n,0,'File committed before ACK');
  privateCommand('mirror-ack',54329,true,[upload,mirrorManifest.sha256]);
  const completed=await completion;assert.equal(completed.status,201);const message=payload(completed).message.id;
@@ -83,7 +83,7 @@ try{
  privateCommand('mirror-receive',54330,true,[upload]);
  checks.push('A missing published chunk refuses final pre-promotion gate; repaired verified copy restores readiness');
  privateCommand('export',54329);run('rsync',['-a','--delete',join(fixture,'export/'),join(fixture,'standby/')]);privateCommand('import',54330);privateCommand('promotion-check',54330);
- const state=JSON.parse(readFileSync(join(fixture,'private-published.json'),'utf8'));assert.equal(state.parts.length,2);
+ const state=JSON.parse(readFileSync(join(fixture,'private-published.json'),'utf8'));assert.equal(state.parts.length,partCount);
  const uid=Number(run('id',['-u','freetalk']).trim());
  for(const path of [join(fixture,'reserve'),join(fixture,'reserve',upload)]){const s=statSync(path);assert.equal(s.mode&0o777,0o700);assert.equal(s.uid,uid);}
  for(const part of state.parts){const path=join(fixture,'reserve',part.path),s=statSync(path);assert.equal(s.mode&0o777,0o600);assert.equal(s.uid,uid);assert.equal(createHash('sha256').update(readFileSync(path)).digest('hex'),part.sha256);}
@@ -94,7 +94,7 @@ try{
  const restored=start('reserve-api',process.execPath,['--import',tsx,'apps/api/dist/server.js'],reserveEnv,apiSource);await healthy('http://127.0.0.1:18893',restored);
  const startByte=CHUNK-5,endByte=CHUNK+11;const range=await request(18893,people.viewer.token,`/v1/messages/${message}/file`,{headers:{range:`bytes=${startByte}-${endByte}`}});assert.equal(range.status,206);assert.equal(range.headers.get('content-range'),`bytes ${startByte}-${endByte}/${size}`);assert(range.bytes.equals(Buffer.concat([first.subarray(CHUNK-5),last.subarray(0,12)])));
  checks.push('Actual API Range206 download spans the chunk boundary after isolated DB promotion and private-file restore');
- report.passed=true;report.fileBytes=size;report.parts=2;report.realPhysicalReplication=true;report.realProviderFencing=false;
+ report.passed=true;report.fileBytes=size;report.parts=partCount;report.realPhysicalReplication=true;report.realProviderFencing=false;
 }catch(error){report.error=String(error.message);process.exitCode=1;console.error(error);}finally{
  for(const child of children.reverse())child.kill();if(db)await db.end();mkdirSync('output/ha-private-review',{recursive:true});writeFileSync('output/ha-private-review/ha-integration-report.json',JSON.stringify(report,null,2)+'\n');console.log(JSON.stringify(report));
 }
