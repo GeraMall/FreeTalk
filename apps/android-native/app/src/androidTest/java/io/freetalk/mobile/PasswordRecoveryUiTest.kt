@@ -41,7 +41,7 @@ class PasswordRecoveryUiTest {
         val click = compose.onNodeWithText("Отправить код").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
         compose.runOnIdle { click(); click() }
         compose.waitUntil { emails.size == 1 }
-        compose.onAllNodes(hasSetTextAction()).onFirst().assertIsNotEnabled()
+        compose.onNodeWithText(" Test@example.test ").assertIsNotEnabled()
         compose.onNodeWithText("У меня уже есть код").assertIsNotEnabled()
         assertEquals(listOf("test@example.test"), emails)
         compose.runOnIdle { pending.complete(Unit) }
