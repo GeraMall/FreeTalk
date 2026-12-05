@@ -36,7 +36,7 @@ internal fun PasswordRecoveryContent(
         var sent by rememberSaveable { mutableStateOf(false) }; var busy by remember { mutableStateOf(false) }
         var sendBlockedUntil by rememberSaveable { mutableLongStateOf(0L) }
         var resetBlockedUntil by rememberSaveable { mutableLongStateOf(0L) }
-        val gate = remember { RecoveryRequestGate(sendBlockedUntil, resetBlockedUntil) }
+        val gate = remember { RecoveryRequestGate(sendBlockedUntil, resetBlockedUntil, now = { android.os.SystemClock.elapsedRealtime() }) }
         var cooldownVersion by remember { mutableIntStateOf(0) }
         var tick by remember { mutableIntStateOf(0) }
         val sendWait = remember(cooldownVersion, tick) { gate.remainingSeconds(RecoveryAction.SEND) }
@@ -62,7 +62,10 @@ internal fun PasswordRecoveryContent(
         Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF060C14)).safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             WebTextButton(onClick = onBack) { MobileText("Назад ко входу") }
             MobileText("Восстановление пароля", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            WebTextField(email, { email = it; message = "" }, enabled = !busy, label = { MobileText("Почта") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp))
+            WebTextField(email, {
+                if (it.trim().lowercase() != email.trim().lowercase()) { token = ""; sent = false }
+                email = it; message = ""
+            }, enabled = !busy, label = { MobileText("Почта") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp))
             WebButton(onClick = {
                 if (!AuthValidation.email(email) || !gate.tryStart(RecoveryAction.SEND)) return@WebButton
                 val requestedEmail = email.trim().lowercase()

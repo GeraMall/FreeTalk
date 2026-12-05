@@ -80,4 +80,22 @@ class PasswordRecoveryUiTest {
         compose.onAllNodesWithText("Слишком много", substring = true).assertCountEquals(0)
         compose.onNodeWithText("Сохранить пароль").assertIsEnabled()
     }
+
+    @Test fun changingTheCanonicalEmailClearsItsCodeWithoutResettingTheSendCooldown() {
+        show()
+        enterExistingCode()
+        compose.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement(" test@EXAMPLE.test ")
+        compose.onAllNodes(hasSetTextAction())[1].assertTextEquals("001234")
+        androidx.test.espresso.Espresso.closeSoftKeyboard()
+        compose.onNodeWithText("Отправить новый код").performClick()
+        compose.onNodeWithText("Если аккаунт существует, код отправлен на почту.").assertIsDisplayed()
+        compose.onAllNodes(hasSetTextAction())[1].performTextInput("001234")
+        compose.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement("another@example.test")
+        androidx.test.espresso.Espresso.closeSoftKeyboard()
+        compose.onAllNodes(hasSetTextAction()).assertCountEquals(1)
+        compose.onNodeWithText("Новый код через", substring = true).assertIsNotEnabled()
+        compose.onNodeWithText("У меня уже есть код").performClick()
+        compose.onAllNodes(hasSetTextAction())[1].assertTextEquals("")
+        compose.onNodeWithText("Сохранить пароль").assertIsNotEnabled()
+    }
 }
