@@ -217,6 +217,7 @@
 
 /* Keep every profile usable when a window is narrowed or turned sideways. */
 .full-profile-dialog:not(.full-profile-preview) {
+  min-height: min(520px, calc(100vh - 48px));
   min-height: min(520px, calc(100dvh - 48px));
 }
 
@@ -232,6 +233,7 @@
     width: min(460px, 100%);
     height: auto;
     min-height: 0;
+    max-height: calc(100vh - 32px);
     max-height: calc(100dvh - 32px);
     overflow-y: auto;
   }
@@ -241,6 +243,9 @@
   }
   .full-profile-dialog:not(.full-profile-preview) .full-profile-identity-card {
     border-right: 0;
+  }
+  .full-profile-close + .full-profile-identity-card .profile-plus-tag {
+    right: 64px;
   }
 }
 
