@@ -81,6 +81,8 @@ import {
 import { getChatImageCacheStats } from '../lib/chat-image-cache';
 import { getAccountMediaCacheStats } from '../lib/account-media-cache';
 import { useCachedMediaUrl } from '../lib/use-cached-media';
+import { useSubscription } from '../lib/subscription';
+import { currentPlanLimits, limitScreenQuality } from '../lib/subscription-state';
 
 export type SettingsTab =
   'audio' | 'profile' | 'interface' | 'video' | 'devices' | 'recording' | 'chats' | 'about';
@@ -1396,6 +1398,9 @@ function VideoTab({
   onVideoSetting(patch: Partial<LocalSettings>): void;
   locked: boolean;
 }) {
+  useSubscription();
+  const quality = limitScreenQuality(settings);
+  const basicQuality = currentPlanLimits()?.maxScreenHeight === 720;
   const participantSounds = useRef<NotificationSounds | null>(null);
   const previewParticipant = async (joined: boolean) => {
     participantSounds.current ??= new NotificationSounds();
@@ -1427,7 +1432,7 @@ function VideoTab({
             </div>
           </div>
           <span className="quality-summary">
-            {settings.screenResolution} · {settings.screenFrameRate} FPS
+            {quality.screenResolution} · {quality.screenFrameRate} FPS
           </span>
         </div>
         <ScreenQualityFields value={settings} onChange={onVideoSetting} />
@@ -1457,7 +1462,9 @@ function VideoTab({
         </div>
         <small className="video-apply-note">
           {t(
-            'Разрешение и FPS применятся при следующем запуске демонстрации. По умолчанию — 1080p/30 FPS; максимум — 2K/60 FPS.',
+            basicQuality
+              ? 'Разрешение и FPS применятся при следующем запуске демонстрации. В базовом тарифе — до 720p/30 FPS.'
+              : 'Разрешение и FPS применятся при следующем запуске демонстрации. По умолчанию — 1080p/30 FPS; максимум — 2K/60 FPS.',
           )}
         </small>
       </section>

@@ -9,6 +9,7 @@ import type {
 } from '@freetalk/protocol';
 import { App } from './App';
 import type { HomeSidebarState } from './components/HomeView';
+import { requestSubscriptionStore } from './lib/subscription-navigation';
 
 const harness = vi.hoisted(() => ({
   mobile: false,
@@ -16,6 +17,7 @@ const harness = vi.hoisted(() => ({
     | undefined
     | {
         onJoinRoom(code: string, chatId?: string): void;
+        page?: string;
         onActiveChatChange?(id: string): void;
         onSidebarStateChange?(state: HomeSidebarState): void;
       },
@@ -277,6 +279,26 @@ afterEach(() => {
 });
 
 describe('application call ownership', () => {
+  it('opens Plus from the call without stopping audio or replacing its signaling session', async () => {
+    harness.mobile = true;
+    const page = render(<App />);
+    await page.findByTestId('home');
+    act(() => harness.home!.onJoinRoom('ABCDEFGH2345', 'actual-chat'));
+    await page.findByTestId('call');
+    await waitFor(() => expect(harness.clients).toHaveLength(1));
+    const before = {
+      client: harness.clients[0],
+      stopped: harness.stop.mock.calls.length,
+      started: harness.start.mock.calls.length,
+    };
+    act(() => requestSubscriptionStore());
+    expect(harness.home!.page).toBe('store');
+    expect(page.container.querySelector('.account-page-slot.is-hidden')).toBeNull();
+    expect(page.getAllByTestId('call')).toHaveLength(1);
+    expect(harness.clients).toEqual([before.client]);
+    expect(harness.stop).toHaveBeenCalledTimes(before.stopped);
+    expect(harness.start).toHaveBeenCalledTimes(before.started);
+  });
   it('opens the phone conversation while retaining the active audio and signaling session', async () => {
     harness.mobile = true;
     harness.request.mockImplementation(async (path: string) =>

@@ -13,6 +13,7 @@ import {
 } from '../lib/call-history';
 import { HomeView, RecentRooms, TransientNotice } from './HomeView';
 import { SERVICE_CHAT_UPDATED, SERVICE_CHAT_ID } from '../lib/service-chat';
+import { requestSubscriptionStore } from '../lib/subscription-navigation';
 
 const homeViewHarness = vi.hoisted(() => ({
   request: vi.fn(),
@@ -122,6 +123,32 @@ describe('retained account navigation', () => {
     if (path.endsWith('/messages')) return { messages: [message], hasMore: false };
     throw Error(`Unexpected request ${path}`);
   };
+
+  it('keeps a message draft mounted while the Plus offer opens and restores it on return', async () => {
+    homeViewHarness.request.mockImplementation(async (path: string) => baseResponse(path));
+    const page = render(
+      <HomeView
+        user={user}
+        busy={false}
+        error=""
+        initialChatId="chat-0"
+        onCreateRoom={vi.fn()}
+        onJoinRoom={vi.fn()}
+        onSettings={vi.fn()}
+        onLogout={vi.fn()}
+      />,
+    );
+    await page.findByText(message.body);
+    const composer = page.getByRole('textbox', { name: 'Сообщение' }) as HTMLTextAreaElement;
+    fireEvent.change(composer, { target: { value: 'Неотправленный черновик' } });
+    act(() => requestSubscriptionStore());
+    expect(page.getByText('Больше деталей. Больше возможностей.')).toBeTruthy();
+    expect(composer.isConnected).toBe(true);
+    expect(page.container.querySelector('[data-subscription-draft-hidden="true"]')).toBeTruthy();
+    fireEvent.click(page.getByRole('button', { name: 'Чат А' }));
+    expect(page.getByRole('textbox', { name: 'Сообщение' })).toBe(composer);
+    expect(composer.value).toBe('Неотправленный черновик');
+  });
 
   it('counts bot notices while a remembered service chat is hidden by another section and clears on return', async () => {
     homeViewHarness.request.mockImplementation(async (path: string) => baseResponse(path));
