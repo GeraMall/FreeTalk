@@ -490,5 +490,53 @@
     "Уваход па QR застанецца даступны ў наладах.",
     "QR-ით შესვლა პარამეტრებში კვლავ ხელმისაწვდომია.",
     "El acceso por QR sigue disponible en Ajustes."
+  ],
+  "Новый код через {seconds} с": [
+    "New code in {seconds}s",
+    "{seconds}秒后可获取新验证码",
+    "Жаңа код {seconds} с кейін",
+    "Новы код праз {seconds} с",
+    "ახალი კოდი {seconds} წამში",
+    "Nuevo código en {seconds} s"
+  ],
+  "Повторить через {seconds} с": [
+    "Retry in {seconds}s",
+    "{seconds}秒后重试",
+    "{seconds} с кейін қайталау",
+    "Паўтарыць праз {seconds} с",
+    "ცდა {seconds} წამში",
+    "Reintentar en {seconds} s"
+  ],
+  "Слишком много запросов. Попробуйте позже.": [
+    "Too many requests. Try again later.",
+    "请求过多，请稍后重试。",
+    "Сұрау тым көп. Кейінірек қайталаңыз.",
+    "Занадта шмат запытаў. Паспрабуйце пазней.",
+    "ძალიან ბევრი მოთხოვნაა. მოგვიანებით სცადეთ.",
+    "Demasiadas solicitudes. Inténtalo más tarde."
+  ],
+  "Код не подошёл. Проверьте код из последнего письма.": [
+    "The code was not accepted. Check the code in the latest email.",
+    "验证码未通过，请检查最新邮件中的验证码。",
+    "Код қабылданбады. Соңғы хаттағы кодты тексеріңіз.",
+    "Код не падышоў. Праверце код з апошняга ліста.",
+    "კოდი არ იქნა მიღებული. გადაამოწმეთ ბოლო წერილის კოდი.",
+    "El código no se aceptó. Comprueba el código del último correo."
+  ],
+  "Не удалось отправить код. Проверьте соединение и повторите попытку.": [
+    "Could not send the code. Check your connection and try again.",
+    "无法发送验证码，请检查网络连接后重试。",
+    "Код жіберілмеді. Байланысты тексеріп, қайталаңыз.",
+    "Не ўдалося адправіць код. Праверце злучэнне і паспрабуйце зноў.",
+    "კოდის გაგზავნა ვერ მოხერხდა. შეამოწმეთ კავშირი და სცადეთ ხელახლა.",
+    "No se pudo enviar el código. Comprueba la conexión y vuelve a intentarlo."
+  ],
+  "Не удалось изменить пароль. Повторите попытку.": [
+    "Could not change the password. Try again.",
+    "无法更改密码，请重试。",
+    "Құпиясөз өзгертілмеді. Қайталап көріңіз.",
+    "Не ўдалося змяніць пароль. Паспрабуйце зноў.",
+    "პაროლის შეცვლა ვერ მოხერხდა. სცადეთ ხელახლა.",
+    "No se pudo cambiar la contraseña. Inténtalo de nuevo."
   ]
 }

@@ -177,4 +177,71 @@ class FreeTalkApiFlowTest {
         }
         assertEquals(2, requests)
     }
+
+    @Test fun recoveryRateErrorsKeepTheActualRetryAfterWithoutReplayingThePost() {
+        for ((header, body, expected) in listOf(
+            Triple("123", "{}", 123),
+            Triple(null, "\"retryAfterSeconds\":75", 75),
+            Triple(null, "\"retryAfterSeconds\":null,\"retryAfter\":90", 90),
+        )) {
+            var requests = 0
+            withApi({ request ->
+                requests++
+                assertEquals("/api/v1/auth/forgot-password", request.path)
+                val response = json("""{"code":"RATE_LIMITED","message":"Too many requests"${if (body == "{}") "" else ",$body"}}""").setResponseCode(429)
+                if (header != null) response.setHeader("Retry-After", header)
+                response
+            }) { api, _, _ ->
+                val error = runCatching { api.forgotPassword("test@example.test") }.exceptionOrNull() as ApiException
+                assertEquals(429, error.status)
+                assertEquals(expected, error.retryAfterSeconds)
+            }
+            assertEquals(1, requests)
+        }
+    }
+
+    @Test fun synchronousRecoveryAdmissionIssuesOneHttpPostForTwoImmediateCallbacks() {
+        val started = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        var requests = 0
+        withApi({ request ->
+            requests++
+            val payload = JSONObject(request.body.readUtf8())
+            assertEquals("numeric", payload.getString("codeFormat"))
+            started.countDown()
+            check(release.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            json("{}")
+        }) { api, _, _ ->
+            kotlinx.coroutines.coroutineScope {
+                val gate = RecoveryRequestGate()
+                fun send() = if (!gate.tryStart(RecoveryAction.SEND)) null else async(kotlinx.coroutines.Dispatchers.Default) {
+                    try { api.forgotPassword("test@example.test") }
+                    finally { gate.finish(RecoveryAction.SEND) }
+                }
+                val first = send()
+                assertNotNull(first)
+                assertNull(send())
+                assertFalse(gate.tryStart(RecoveryAction.RESET))
+                try { assertTrue(started.await(5, java.util.concurrent.TimeUnit.SECONDS)) }
+                finally { release.countDown() }
+                first!!.await()
+            }
+        }
+        assertEquals(1, requests)
+    }
+
+    @Test fun passwordResetKeepsTheLeadingZeroAndDoesNotMislabelInvalidCodeAsRateLimited() {
+        withApi({ request ->
+            assertEquals("/api/v1/auth/reset-password", request.path)
+            val payload = JSONObject(request.body.readUtf8())
+            assertEquals("001234", payload.getString("token"))
+            assertEquals("test@example.test", payload.getString("email"))
+            json("""{"code":"INVALID_TOKEN","message":"Invalid code"}""").setResponseCode(400)
+        }) { api, _, _ ->
+            val error = runCatching { api.resetPassword(" Test@example.test ", " 001234 ", "Password1234") }.exceptionOrNull() as ApiException
+            assertEquals(400, error.status)
+            assertEquals("INVALID_TOKEN", error.code)
+            assertNull(error.retryAfterSeconds)
+        }
+    }
 }
