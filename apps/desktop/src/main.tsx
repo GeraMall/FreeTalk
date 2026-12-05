@@ -4,6 +4,7 @@ import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { appLanguage } from './lib/app-language';
+import { AppLanguageBoundary } from './components/AppLanguageBoundary';
 import { AppTooltips } from './components/AppTooltips';
 import { NativeScreenSourcePicker } from './components/NativeScreenSourcePicker';
 import { BrowserPlatformGate } from './components/BrowserPlatformGate';
@@ -67,7 +68,7 @@ if (notificationOverlay) document.documentElement.classList.add('notification-ov
 const passkeyChallenge = new URLSearchParams(location.hash.slice(1)).get('passkey');
 const customWindowChrome =
   usesCustomWindowChrome() && !(callPreview && themeSurface.has('call-preview-frame'));
-const content =
+const applicationContent = () =>
   passkeyChallenge && /^[A-Za-z0-9_-]{43}$/.test(passkeyChallenge) ? (
     <PasskeyDesktopApproval challenge={passkeyChallenge} />
   ) : notificationOverlay ? (
@@ -86,16 +87,20 @@ const content =
     </BrowserPlatformGate>
   );
 createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <NativeScreenSourcePicker />
-    <AppTooltips />
-    {customWindowChrome && !notificationOverlay ? (
-      <div className="desktop-app-frame">
-        <CustomTitleBar />
-        <div className="desktop-app-content">{content}</div>
-      </div>
-    ) : (
-      content
+  <AppLanguageBoundary>
+    {() => (
+      <StrictMode>
+        <NativeScreenSourcePicker />
+        <AppTooltips />
+        {customWindowChrome && !notificationOverlay ? (
+          <div className="desktop-app-frame">
+            <CustomTitleBar />
+            <div className="desktop-app-content">{applicationContent()}</div>
+          </div>
+        ) : (
+          applicationContent()
+        )}
+      </StrictMode>
     )}
-  </StrictMode>,
+  </AppLanguageBoundary>,
 );
