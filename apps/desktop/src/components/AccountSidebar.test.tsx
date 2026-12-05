@@ -70,6 +70,20 @@ beforeEach(() => {
 });
 
 describe('sidebar chat collections', () => {
+  it('shows a server-backed Plus mark beside the account name in the bottom panel', () => {
+    const page = render(
+      <AccountSidebar
+        user={{ ...user, hasPlus: true }}
+        activePage="home"
+        chats={[]}
+        onNavigate={vi.fn()}
+        onOpenChat={vi.fn()}
+        onSettings={vi.fn()}
+        onLogout={vi.fn()}
+      />,
+    );
+    expect(page.getByLabelText('Trlka Plus').closest('.account-profile-identity')).toBeTruthy();
+  });
   it('opens saved messages from the compact control and keeps them out of the chat list', () => {
     const onOpenSavedChat = vi.fn();
     const { getByRole, queryByRole } = render(

@@ -155,6 +155,7 @@ import { ChatCallWaiting } from './ChatCallWaiting';
 
 export interface ChatMember {
   id: string;
+  hasPlus?: boolean;
   username: string;
   displayName: string;
   avatarUrl?: string | null;
