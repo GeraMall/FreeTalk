@@ -73,10 +73,11 @@ function select(start: Node, startOffset: number, end = start, endOffset = start
   selection.addRange(range);
 }
 
-function rightPointerDown(target: Element) {
+function rightPointerDown(target: Element, controlClick = false) {
   const event = new Event('pointerdown', { bubbles: true, cancelable: true });
   Object.defineProperties(event, {
-    button: { value: 2 },
+    button: { value: controlClick ? 0 : 2 },
+    ctrlKey: { value: controlClick },
     pointerType: { value: 'mouse' },
   });
   fireEvent(target, event);
@@ -129,6 +130,16 @@ describe.each(['direct', 'group', 'room', 'legacy-room'] as const)('%s message c
     screen.copy();
     expect(screen.writeText).toHaveBeenCalledExactlyOnceWith('нужный');
   });
+});
+
+it('preserves the selection before a Mac Control-click moves focus', () => {
+  const screen = mountChat('direct');
+  select(screen.text.firstChild!, 4, screen.text.firstChild!, 10);
+  rightPointerDown(screen.text, true);
+  document.getSelection()!.removeAllRanges();
+  fireEvent.contextMenu(screen.text, { button: 0, ctrlKey: true });
+  screen.copy();
+  expect(screen.writeText).toHaveBeenCalledExactlyOnceWith('нужный');
 });
 
 it('copies a selection across rich-text link nodes as visible text', () => {
