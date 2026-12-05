@@ -6,6 +6,7 @@ import {
 import { accountClient, accountRealtimeUrl } from './api-client';
 import { selfPresence } from './self-presence';
 import { emitChatInteraction } from './chat-interactions';
+import { signalSubscriptionRefresh } from './subscription-events';
 import {
   createAccountSocket,
   type SignalSocket,
@@ -122,12 +123,14 @@ export class ChatRealtimeClient {
             this.authenticated = true;
             window.clearTimeout(connectTimeout);
             this.sendPresence(this.resolvedPresence());
+            signalSubscriptionRefresh();
             this.onReady?.();
             return;
           }
           if (message.type === 'presence-updated')
             window.dispatchEvent(new CustomEvent(ACCOUNT_PRESENCE_EVENT, { detail: message }));
           this.onEvent(message);
+          if (message.type === 'subscription-changed') signalSubscriptionRefresh();
           if (message.type === 'chat-typing' || message.type === 'chat-reads')
             emitChatInteraction(message);
           else if (message.type === 'message-created' && message.message.sender_id)

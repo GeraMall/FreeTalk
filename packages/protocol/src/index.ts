@@ -569,6 +569,7 @@ export const chatRealtimeServerMessageSchema = z.discriminatedUnion('type', [
     messageIds: z.array(z.string().uuid()).max(50),
   }),
   z.object({ type: z.literal('ready') }),
+  z.object({ type: z.literal('subscription-changed') }),
   z.object({
     type: z.literal('incoming-call'),
     invitationId: z.string().uuid(),
