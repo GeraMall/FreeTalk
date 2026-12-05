@@ -7,6 +7,8 @@ import type {
 import { invoke } from '@tauri-apps/api/core';
 import { dataUrlToBlob } from './profile';
 import { currentApiAsset, knownApiBase, serverEndpoints } from './server-endpoints';
+import { accountSubscriptionSchema } from '@freetalk/protocol';
+import { uploadFileResumable } from './resumable-file-upload';
 
 export function protectedGifAssetId(sourceUrl: string) {
   try {
@@ -540,7 +542,18 @@ export class AccountClient {
     return response.blob();
   }
 
-  async uploadChatFile<T>(chatId: string, file: File, caption = '', replyToMessageId?: string) {
+  async uploadChatFile<T>(chatId: string, file: File, caption = '', replyToMessageId?: string, onProgress?: (sent: number, total: number) => void) {
+    if (file.size > 30 * 1024 * 1024) {
+      const generation = this.sessionGeneration;
+      const policy = accountSubscriptionSchema.parse(await this.request('/v1/me/subscription'));
+      this.assertSession(generation);
+      if (file.size > policy.limits.maxFileBytes) throw new Error('Размер файла превышает лимит вашего тарифа.');
+      if (!policy.uploads.resumableAvailable) throw new Error('Загрузка больших файлов пока недоступна. Попробуйте позже.');
+      return uploadFileResumable<T>(
+        (path, init) => this.request(path, init), chatId, file, caption, replyToMessageId,
+        () => this.assertSession(generation), onProgress,
+      );
+    }
     const form = new FormData();
     form.append('file', file, file.name);
     const query = new URLSearchParams();
@@ -548,10 +561,12 @@ export class AccountClient {
     if (replyToMessageId) query.set('replyToMessageId', replyToMessageId);
     const serializedQuery = query.toString();
     const suffix = serializedQuery ? `?${serializedQuery}` : '';
-    return this.request<{ message: T }>(`/v1/chats/${chatId}/files${suffix}`, {
+    const result = await this.request<{ message: T }>(`/v1/chats/${chatId}/files${suffix}`, {
       method: 'POST',
       body: form,
     });
+    onProgress?.(file.size, file.size);
+    return result;
   }
 
   async linkPreviewImage(key: string) {
