@@ -362,6 +362,7 @@ export async function sendStoredChatFile(
   }
 }
 
+let orphanScanAfter = '';
 export async function pruneChatFileUploads() {
   if (!storage) return;
   // Bounded batches. Completed files remain until their message is removed/expired.
@@ -370,7 +371,7 @@ export async function pruneChatFileUploads() {
       const candidate = await client.query<{
         id: string;
       }>(`SELECT upload.id FROM chat_file_uploads upload WHERE
-        (upload.status='active' AND upload.expires_at<now()) OR
+        (upload.status='active' AND (upload.expires_at<now() OR NOT EXISTS(SELECT 1 FROM users owner WHERE owner.id=upload.user_id AND owner.deleted_at IS NULL))) OR
         (upload.status='complete' AND NOT EXISTS(SELECT 1 FROM message_files file JOIN messages message ON message.id=file.message_id WHERE file.storage_key=upload.id AND (message.expires_at IS NULL OR message.expires_at>now())))
         ORDER BY upload.created_at LIMIT 1 FOR UPDATE OF upload SKIP LOCKED`);
       const id = candidate.rows[0]?.id;
@@ -383,4 +384,19 @@ export async function pruneChatFileUploads() {
     });
     if (!removed) break;
   }
+  // Cascading deletion of a chat/account can remove its metadata before the file cleaner sees it.
+  // Serialize against upload creation, whose uncommitted DB row must never look like an orphan.
+  await transaction(async (client) => {
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('trlka-chat-file-storage'))");
+    const ids = await storage.listUploadIds(orphanScanAfter, 50);
+    if (!ids.length) {
+      orphanScanAfter = '';
+      return;
+    }
+    for (const id of ids) {
+      const row = await client.query('SELECT 1 FROM chat_file_uploads WHERE id=$1', [id]);
+      if (!row.rowCount) await storage.remove(id);
+      orphanScanAfter = id;
+    }
+  });
 }

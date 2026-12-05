@@ -150,6 +150,19 @@ export class ChatFileStorage {
     for (const name of await readdir(directory))
       if (/^\d+-[0-9a-f-]+\.tmp$/.test(name)) await rm(join(directory, name), { force: true });
   }
+  async listUploadIds(after = '', limit = 50) {
+    await this.initialize();
+    return (await readdir(this.root, { withFileTypes: true }))
+      .filter(
+        (entry) =>
+          entry.isDirectory() &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(entry.name) &&
+          entry.name > after,
+      )
+      .map((entry) => entry.name)
+      .sort()
+      .slice(0, limit);
+  }
 }
 
 export function parseDownloadRange(header: string | undefined, size: number) {

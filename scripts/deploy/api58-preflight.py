@@ -46,6 +46,10 @@ result = {
 }
 assert result['role'] == 'primary' and result['databaseInRecovery'] == 'f'
 assert result['version'] in ['0.4.0-beta.56', '0.4.0-beta.57']
-assert result['schema'] == '033_apple_voip_push'
+assert result['schema'] in ['033_apple_voip_push','034_subscriptions_and_file_uploads']
+if result['schema']=='034_subscriptions_and_file_uploads':
+    ready=command(['runuser','-u','postgres','--','psql','-d','freetalk','-Atc',
+        "SELECT to_regclass('subscription_grant_batches') IS NOT NULL AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='user_subscriptions' AND column_name='lifetime' AND data_type='boolean') AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='subscription_audit' AND column_name='lifetime' AND data_type='boolean') AND NOT EXISTS(SELECT 1 FROM message_files WHERE storage_key IS NOT NULL)"])
+    assert ready=='t','A previous migration requires manual compatibility review before retry'
 assert result['sha256']['dist/call-room-access.js'] == 'dd718995906dc7b3ccdab12c05a11a2ba3f71d9f600dd5ae167b1a4cb91d7b53'
 print(json.dumps(result))

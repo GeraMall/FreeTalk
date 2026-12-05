@@ -2,6 +2,8 @@
 # Prepared only. API56/57 -> API58, private storage remains disabled, signaling stays running.
 set -Eeuo pipefail
 umask 077
+exec 9>/run/lock/trlka-api-deployment.lock
+flock -n 9 || { echo 'Another API deployment is running' >&2; exit 1; }
 archive=${1:?archive required}
 archive_sha=${2:?archive SHA256 required}
 baseline=${3:?fresh baseline JSON required}
@@ -26,7 +28,11 @@ assert before['role']=='primary' and before['version'] in ['0.4.0-beta.56','0.4.
 assert Path('/etc/trlka-ha/role').read_text().strip()=='primary'
 assert json.loads((root/'package.json').read_bytes())['version']==before['version']
 assert subprocess.check_output(['runuser','-u','postgres','--','psql','-d','freetalk','-Atc','SELECT pg_is_in_recovery()']).strip()==b'f'
-assert subprocess.check_output(['runuser','-u','postgres','--','psql','-d','freetalk','-Atc','SELECT name FROM schema_migrations ORDER BY name DESC LIMIT 1']).strip()==b'033_apple_voip_push'
+assert before['schema'] in ['033_apple_voip_push','034_subscriptions_and_file_uploads']
+assert subprocess.check_output(['runuser','-u','postgres','--','psql','-d','freetalk','-Atc','SELECT name FROM schema_migrations ORDER BY name DESC LIMIT 1']).decode().strip()==before['schema']
+if before['schema']=='034_subscriptions_and_file_uploads':
+    ready=subprocess.check_output(['runuser','-u','postgres','--','psql','-d','freetalk','-Atc',"SELECT to_regclass('subscription_grant_batches') IS NOT NULL AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='user_subscriptions' AND column_name='lifetime' AND data_type='boolean') AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='subscription_audit' AND column_name='lifetime' AND data_type='boolean') AND NOT EXISTS(SELECT 1 FROM message_files WHERE storage_key IS NOT NULL)"]).strip()
+    assert ready==b't','Prior additive migration is not compatible with this retry'
 for name,digest in before['sha256'].items():
     path=root/name
     assert (sha256(path.read_bytes()).hexdigest() if path.is_file() else None)==digest,f'Live source changed: {name}'
@@ -55,6 +61,13 @@ restore_on_error() {
     fi
     # Migration034 is additive; first rollout cannot have created disk-backed files.
     systemctl start freetalk-api
+    restored=false
+    expected_version=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["version"])' "$baseline")
+    for _ in $(seq 1 20); do
+      if curl -fsS --connect-timeout 1 --max-time 1 http://127.0.0.1:8790/health | grep -Fq "\"version\":\"${expected_version}\""; then restored=true; break; fi
+      sleep 0.5
+    done
+    if [[ "$restored" != true ]]; then echo 'CRITICAL: rollback health was not confirmed; manual recovery required' >&2; fi
     echo 'API58 failed; previous API restored. Do not roll back user data.' >&2
   else
     echo 'API58 preflight/staging failed; live API was not swapped.' >&2
@@ -102,6 +115,8 @@ test ! -e "$rollback"
 test ! -e "$failed"
 install -d "$stage"
 tar -xzf "$archive" -C "$stage"
+find "$stage" -type d -exec chmod 0755 {} +
+find "$stage" -type f -exec chmod 0644 {} +
 (cd "$stage" && PATH="/opt/node-v22/bin:$PATH" npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
 python3 - "$stage" "$metadata" "$current" <<'PY'
 from pathlib import Path
@@ -124,6 +139,8 @@ assert set(new_migrations)-set(old_migrations)=={'034_subscriptions_and_file_upl
 assert json.loads((stage/'node_modules/ws/package.json').read_bytes())['version']=='8.23.1'
 PY
 chown -R freetalk:freetalk "$stage"
+find "$stage" -type d -exec chmod 0755 {} +
+find "$stage" -type f -exec chmod 0644 {} +
 for name in server social-routes chat-file-uploads chat-file-storage file-download-tickets subscriptions call-room-access; do
   /opt/node-v22/bin/node --check "$stage/dist/$name.js"
 done
@@ -139,8 +156,12 @@ from pathlib import Path
 import subprocess,sys
 sql=Path(sys.argv[1]).read_text().strip()
 assert sql.startswith('BEGIN;') and sql.endswith('COMMIT;')
-sql=sql[:-len('COMMIT;')]+"INSERT INTO schema_migrations(name) VALUES('034_subscriptions_and_file_uploads');\nCOMMIT;\n"
-subprocess.run(['runuser','-u','postgres','--','psql','-X','-v','ON_ERROR_STOP=1','-d','freetalk'],input=sql,text=True,check=True)
+sql="SET lock_timeout='5s'; SET statement_timeout='60s';\n"+sql[:-len('COMMIT;')]+"INSERT INTO schema_migrations(name) VALUES('034_subscriptions_and_file_uploads');\nCOMMIT;\n"
+current=subprocess.check_output(['runuser','-u','postgres','--','psql','-d','freetalk','-Atc','SELECT name FROM schema_migrations ORDER BY name DESC LIMIT 1']).strip()
+if current==b'033_apple_voip_push':
+    subprocess.run(['runuser','-u','postgres','--','psql','-X','-v','ON_ERROR_STOP=1','-d','freetalk'],input=sql,text=True,check=True)
+else:
+    assert current==b'034_subscriptions_and_file_uploads','Migration changed during deployment'
 PY
 mv "$current" "$rollback"
 mv "$stage" "$current"

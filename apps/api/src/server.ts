@@ -1,4 +1,5 @@
 import { registerAppearance } from './appearance.js';
+import { apiRequestLogSerializer } from './request-log.js';
 import { readSubscription, registerSubscriptions } from './subscriptions.js';
 import { pruneChatFileUploads } from './chat-file-uploads.js';
 import { registerChatInteractions } from './chat-interactions.js';
@@ -69,6 +70,7 @@ import {
 
 const app = Fastify({
   logger: {
+    serializers: { req: apiRequestLogSerializer },
     redact: {
       paths: [
         'req.remoteAddress',

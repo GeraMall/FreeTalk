@@ -9,9 +9,18 @@
     "protocolTypecheck": "passed",
     "apiBuild": "passed",
     "changedFilesLint": "passed",
-    "apiTests": { "files": 35, "passed": 210 },
-    "signalingTests": { "files": 9, "passed": 52 },
-    "protocolTests": { "files": 11, "passed": 82 }
+    "apiTests": {
+      "files": 37,
+      "passed": 221
+    },
+    "signalingTests": {
+      "files": 9,
+      "passed": 52
+    },
+    "protocolTests": {
+      "files": 11,
+      "passed": 82
+    }
   },
   "fullFileIntegration": {
     "passed": true,
@@ -51,5 +60,43 @@
     "Production private storage, backup/failover and proxy query-log masking still require configuration before deployment",
     "Checkout is disabled; no payment provider or real payment was tested",
     "P2P server supplies trusted plan policy but cannot decode and enforce resolution against modified peers"
-  ]
+  ],
+  "lifetimeIntegration": {
+    "passed": true,
+    "checks": [
+      "Basic defaults and truthful unavailable checkout",
+      "No self-grant and Basic size bound",
+      "Legacy multipart enforces the actual Basic byte limit",
+      "True lifetime grant with NULL expiry, exact Plus limits, audit",
+      "Bounded chunks, exact offsets, account/chat binding, idempotent finalize",
+      "1073741824 bytes streamed and SHA256 verified without whole-file buffering",
+      "Authorized cross-chunk Range response",
+      "Already-issued ticket respects membership revocation",
+      "Already-issued ticket respects session revocation",
+      "Expired ticket cannot authorize a download",
+      "Revoke/expiry cannot continue oversized upload; cancellation",
+      "One-shot reviewed snapshot grants all existing accounts including unverified, excludes deleted and later accounts, and is idempotent",
+      "2 GiB global quota includes completed data and pending reservations",
+      "Lifetime grant can be revoked explicitly; campaign retry does not resurrect revoked access",
+      "Database rejects fake infinite finite-term expiry"
+    ],
+    "fileSize": 1073741824,
+    "elapsedMs": 35280,
+    "lifetimeBatch": {
+      "snapshotCount": 5,
+      "granted": 5,
+      "newAccountsIncluded": false,
+      "unverifiedIncluded": true,
+      "deletedExcluded": true
+    },
+    "productionTraffic": false,
+    "scope": "Disposable local accounts only; no production grants"
+  },
+  "frozenProductionScope": {
+    "count": 13,
+    "cutoffAt": "2026-12-05T11:31:40.451332Z",
+    "snapshotSHA256": "87e2e0666c18a12cad6d973b47dd242d1d77a3edcbcdd8abff3ec7004a56c539",
+    "grantExecuted": false,
+    "provenance": "Read-only exact-cutoff reconstruction; UUIDs stay private"
+  }
 }

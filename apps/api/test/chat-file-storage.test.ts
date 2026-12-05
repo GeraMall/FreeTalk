@@ -70,6 +70,13 @@ describe('bounded private chat file chunks', () => {
     await storage.remove(id);
     expect(await readdir(root)).toEqual([]);
   });
+  it('lists only upload directories in bounded cursor order for orphan cleanup', async () => {
+    const second = '20000000-0000-4000-8000-000000000001';
+    await storage.reserve(second, 3);
+    await mkdir(join(root, 'unrelated-directory'));
+    expect(await storage.listUploadIds('', 1)).toEqual([id]);
+    expect(await storage.listUploadIds(id, 50)).toEqual([second]);
+  });
 });
 describe('single range downloads', () => {
   it('supports complete, open-ended and suffix ranges', () => {
