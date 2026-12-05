@@ -124,10 +124,7 @@ export function SubscriptionPage() {
                 <th scope="col">{t('Возможности')}</th>
                 <th scope="col">{t('Базовый')}</th>
                 <th scope="col">
-                  <span className="plus-table-title">
-                    <img src={emblem} alt="" aria-hidden="true" />
-                    Trlka Plus
-                  </span>
+                  <span className="plus-table-title">Trlka Plus</span>
                 </th>
               </tr>
             </thead>

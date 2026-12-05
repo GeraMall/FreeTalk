@@ -5,14 +5,18 @@ import { subscriptionState } from './subscription-state';
 
 let generation = 0;
 let request: Promise<void> | undefined;
+let requestController: AbortController | undefined;
 
 export function refreshSubscription() {
   const before = subscriptionState.get();
   if (!before.accountId) return Promise.resolve();
   if (request) return request;
   const revision = generation;
+  const controller = new AbortController();
+  requestController = controller;
+  const timeout = window.setTimeout(() => controller.abort(), 15_000);
   const pending = accountClient
-    .request<unknown>('/v1/me/subscription')
+    .request<unknown>('/v1/me/subscription', { signal: controller.signal })
     .then((result) => {
       const value = accountSubscriptionSchema.parse(result);
       if (revision === generation)
@@ -27,6 +31,8 @@ export function refreshSubscription() {
         );
     })
     .finally(() => {
+      window.clearTimeout(timeout);
+      if (requestController === controller) requestController = undefined;
       if (request === pending) request = undefined;
     });
   request = pending;
@@ -36,6 +42,7 @@ export function refreshSubscription() {
 export function useAccountSubscription(accountId?: string) {
   useEffect(() => {
     generation++;
+    requestController?.abort();
     request = undefined;
     subscriptionState.set({ accountId, status: accountId ? 'loading' : 'unavailable' });
     if (!accountId) return;
@@ -49,6 +56,7 @@ export function useAccountSubscription(accountId?: string) {
     const timer = window.setInterval(refresh, 60_000);
     return () => {
       generation++;
+      requestController?.abort();
       request = undefined;
       subscriptionState.set({ status: 'unavailable' });
       window.clearInterval(timer);
