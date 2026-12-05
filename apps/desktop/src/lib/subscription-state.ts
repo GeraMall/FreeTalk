@@ -1,10 +1,11 @@
-import { PLAN_LIMITS, type AccountSubscription } from '@freetalk/protocol';
+import { PLAN_LIMITS, type AccountSubscription, type PlanLimits } from '@freetalk/protocol';
 import type { ScreenQuality } from './video-quality';
 
 export interface SubscriptionState {
   accountId?: string;
   status: 'loading' | 'ready' | 'unavailable';
   value?: AccountSubscription;
+  roomLimits?: PlanLimits;
 }
 
 let state: SubscriptionState = { status: 'unavailable' };
@@ -31,9 +32,13 @@ export function subscriptionIsPlus(value?: AccountSubscription, now = Date.now()
 
 export function currentPlanLimits() {
   const value = state.value;
-  if (state.status !== 'ready' || !value) return undefined;
+  if (state.status !== 'ready' || !value) return state.roomLimits;
   // Expiry is checked at use time, even if a background tab has not refreshed yet.
   return subscriptionIsPlus(value) ? PLAN_LIMITS.plus : PLAN_LIMITS.basic;
+}
+
+export function setRoomPlanLimits(roomLimits?: PlanLimits) {
+  subscriptionState.set({ ...state, roomLimits });
 }
 
 export function limitScreenQuality<T extends ScreenQuality>(quality: T): T {
