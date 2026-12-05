@@ -1921,6 +1921,78 @@ describe('Message interactions', () => {
 });
 
 describe('download receipts', () => {
+  it('shows a separate folder action only after a native file is fully saved and retains it on remount', async () => {
+    const previousUser = accountClient.user;
+    const originalBridge = Object.getOwnPropertyDescriptor(window, 'trlkaLinuxDesktop');
+    accountClient.user = {
+      id: 'self',
+      email: 'self@example.test',
+      username: 'self',
+      displayName: 'Self',
+      emailVerified: true,
+      avatarUrl: null,
+      registeredAt: new Date().toISOString(),
+    };
+    const bridge = {
+      begin: vi.fn().mockResolvedValue(undefined),
+      append: vi.fn().mockResolvedValue(undefined),
+      finish: vi.fn().mockResolvedValue(undefined),
+      abort: vi.fn().mockResolvedValue(undefined),
+      reveal: vi.fn().mockResolvedValue(undefined),
+    };
+    Object.defineProperty(window, 'trlkaLinuxDesktop', {
+      configurable: true,
+      value: { downloads: bridge },
+    });
+    let finish!: () => void;
+    const wait = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    vi.spyOn(accountClient, 'streamChatFile').mockImplementation(async (_id, _size, write) => {
+      await write(new Uint8Array([1, 2, 3]));
+      await wait;
+    });
+    const file = {
+      ...message('1', 'self', ''),
+      id: 'native-download-location-1',
+      expires_at: null,
+      kind: 'file',
+      metadata: { filename: 'report.pdf', size: 3 },
+    };
+    try {
+      const page = render(view('native-download-chat', [file]));
+      expect(page.queryByRole('button', { name: 'Показать в папке: report.pdf' })).toBeNull();
+      fireEvent.click(page.getByRole('button', { name: 'Скачать: report.pdf' }));
+      await waitFor(() => expect(bridge.append).toHaveBeenCalledOnce());
+      expect(page.queryByLabelText('Файл скачан')).toBeNull();
+      expect(page.queryByRole('button', { name: 'Показать в папке: report.pdf' })).toBeNull();
+      finish();
+      await page.findByLabelText('Файл скачан');
+      const folder = page.getByRole('button', { name: 'Показать в папке: report.pdf' });
+      expect(folder.closest('.chat-file-message')).toBeTruthy();
+      expect(folder.parentElement?.closest('button')).toBeNull();
+      fireEvent.click(folder);
+      await waitFor(() =>
+        expect(bridge.reveal).toHaveBeenCalledExactlyOnceWith(bridge.begin.mock.calls[0]![0]),
+      );
+      expect(accountClient.streamChatFile).toHaveBeenCalledOnce();
+      page.unmount();
+      const again = render(view('native-download-chat', [file]));
+      expect(again.getByRole('button', { name: 'Показать в папке: report.pdf' })).toBeTruthy();
+      bridge.reveal.mockRejectedValueOnce(new Error('File moved'));
+      fireEvent.click(again.getByRole('button', { name: 'Показать в папке: report.pdf' }));
+      expect(await again.findByRole('alert')).toHaveProperty(
+        'textContent',
+        'Не удалось найти скачанный файл. Возможно, он перемещён или удалён.',
+      );
+      expect(accountClient.streamChatFile).toHaveBeenCalledOnce();
+    } finally {
+      accountClient.user = previousUser;
+      if (originalBridge) Object.defineProperty(window, 'trlkaLinuxDesktop', originalBridge);
+      else Reflect.deleteProperty(window, 'trlkaLinuxDesktop');
+    }
+  });
+
   it('shows a check after downloading, retains it across chat remounts, and downloads again on click', async () => {
     const previousUser = accountClient.user;
     accountClient.user = {

@@ -1,5 +1,12 @@
 import { clipboardPng } from '../lib/clipboard-image';
 import { useMessageCopySelection } from '../lib/message-copy-selection';
+import {
+  revealChatDownload,
+  saveChatDownload,
+  supportsDesktopChatDownloads,
+  useChatDownloadReceipt,
+} from '../lib/chat-downloads';
+import './chat-file-location.css';
 import { currentFileLimit, fileLimitLabel } from '../lib/subscription-state';
 import { useSubscription } from '../lib/subscription';
 import { appLanguage, formatChatCallLabel, t } from '../lib/app-language';
@@ -39,6 +46,7 @@ import {
   Crown,
   Download,
   FileText,
+  FolderOpen,
   Forward,
   ImagePlus,
   Link2,
@@ -4172,7 +4180,11 @@ function InviteMessageCard({
 const downloadedChatFiles = new Set<string>();
 function ChatFileMessage({ message, accountId }: { message: MessageItem; accountId: string }) {
   const receiptKey = `${accountId}:${message.id}`;
-  const [downloaded, setDownloaded] = useState(() => downloadedChatFiles.has(receiptKey));
+  const nativeReceipt = useChatDownloadReceipt(accountId, message.id);
+  const [browserDownloaded, setDownloaded] = useState(() => downloadedChatFiles.has(receiptKey));
+  const downloaded = browserDownloaded || Boolean(nativeReceipt);
+  const [revealing, setRevealing] = useState(false);
+  const [revealFailed, setRevealFailed] = useState(false);
   const [delegatedDownload, setDelegatedDownload] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const downloadBusy = useRef(false);
@@ -4199,6 +4211,18 @@ function ChatFileMessage({ message, accountId }: { message: MessageItem; account
     setDownloading(true);
     setFailed(false);
     try {
+      if (supportsDesktopChatDownloads()) {
+        await saveChatDownload({
+          accountId,
+          messageId: message.id,
+          filename,
+          size,
+          onProgress: (next) => {
+            if (mounted.current) setProgress({ ...next, total: next.total });
+          },
+        });
+        return;
+      }
       if (size > 30 * 1024 * 1024) {
         const url = await accountClient.chatFileDownloadUrl(message.id);
         if (!mounted.current || accountClient.user?.id !== accountId) return;
@@ -4245,7 +4269,7 @@ function ChatFileMessage({ message, accountId }: { message: MessageItem; account
   const percent =
     total > 0 ? Math.min(100, Math.round((progress.received * 100) / total)) : undefined;
   return (
-    <div className="chat-file-message">
+    <div className={`chat-file-message${nativeReceipt ? ' has-location' : ''}`}>
       <button
         type="button"
         onClick={() => void download()}
@@ -4287,6 +4311,35 @@ function ChatFileMessage({ message, accountId }: { message: MessageItem; account
           <Download className="chat-file-download" aria-hidden="true" />
         )}
       </button>
+      {nativeReceipt && (
+        <button
+          type="button"
+          className="chat-file-reveal"
+          aria-label={t('Показать в папке: {name}', { name: filename })}
+          data-tooltip={t('Показать в папке')}
+          disabled={revealing}
+          onClick={(event) => {
+            event.stopPropagation();
+            if (revealing) return;
+            setRevealing(true);
+            setRevealFailed(false);
+            void revealChatDownload(accountId, message.id)
+              .catch(() => {
+                if (mounted.current) setRevealFailed(true);
+              })
+              .finally(() => {
+                if (mounted.current) setRevealing(false);
+              });
+          }}
+        >
+          <FolderOpen aria-hidden="true" />
+        </button>
+      )}
+      {revealFailed && (
+        <p className="chat-file-location-error" role="alert">
+          {t('Не удалось найти скачанный файл. Возможно, он перемещён или удалён.')}
+        </p>
+      )}
       {message.body && <p>{message.body}</p>}
     </div>
   );
