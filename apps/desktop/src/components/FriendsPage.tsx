@@ -1,4 +1,5 @@
 import { t } from '../lib/app-language';
+import { PublicPlusMark } from './PublicPlusMark';
 import { useRef, useState, type CSSProperties } from 'react';
 import type { PresenceStatus } from '@freetalk/protocol';
 import {
@@ -21,6 +22,7 @@ import { UserProfileDialog, type UserProfileTarget } from './UserProfileDialog';
 
 export interface FriendItem {
   id: string;
+  hasPlus?: boolean;
   username: string;
   display_name: string;
   displayName?: string;
@@ -213,6 +215,7 @@ export function FriendsPage({
                         setFullProfileTarget({
                           id: friend.id,
                           displayName: friend.displayName ?? friend.display_name,
+                          hasPlus: friend.hasPlus,
                           username: friend.username,
                           avatarUrl: friend.avatarUrl,
                           presence: friend.presence,
@@ -426,7 +429,10 @@ function FriendCard({
     <article className="friend-card" style={{ '--friend-index': index } as CSSProperties}>
       <FriendAvatar friend={friend} onOpenProfile={onOpenProfile} />
       <div className="friend-identity">
-        <strong>{name}</strong>
+        <strong>
+          {name}
+          <PublicPlusMark active={friend.hasPlus} />
+        </strong>
         <small>@{friend.username}</small>
         <span className={`friend-status ${friend.presence ?? 'offline'}`}>
           <i />

@@ -1,0 +1,50 @@
+span.plus-user-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: fit-content;
+  min-height: 18px;
+  padding: 2px 6px 2px 4px;
+  border: 1px solid #b58c4066;
+  border-radius: 6px;
+  color: #edce8c;
+  background: linear-gradient(110deg, #b3842824, #ead09118);
+  vertical-align: middle;
+  font-size: 10px;
+  line-height: 1;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+span.plus-user-mark > b {
+  color: inherit;
+  font-size: inherit;
+  font-weight: 650;
+}
+.profile-name-with-plus {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+}
+.profile-name-with-plus > strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.full-profile-name h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.friend-identity > strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+:root[data-ui-theme='light'] span.plus-user-mark {
+  color: #79551a;
+}
