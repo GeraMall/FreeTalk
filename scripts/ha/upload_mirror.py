@@ -194,7 +194,7 @@ def pull():
 def ssh_command():
     private.require(os.geteuid()==0,'Mirror SSH endpoint requires root')
     command=os.environ.get('SSH_ORIGINAL_COMMAND','')
-    private.require(not any(c in command for c in '\n\r\0'),'Invalid SSH command')
+    private.require(len(command)<=4096 and not any(c in command for c in '\n\r\0;&|`$<>'),'Invalid SSH command')
     if command.startswith('rsync --server --sender '):
         # Preserve the original key's read-only rsync semantics and original command.
         os.execv('/usr/bin/rrsync',['rrsync','-ro',str(private.EXPORT)])
