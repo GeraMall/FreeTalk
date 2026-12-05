@@ -18,6 +18,7 @@ m.LIVE = root / ('source' if os.environ['PGPORT'] == '54329' else 'reserve')
 m.EXPORT = root / 'export'
 m.STANDBY = root / 'standby'
 m.PUBLISHED = root / 'private-published.json'
+m.REPLAY_ATTEMPTS = 3
 
 
 def fixture_role(expected):

@@ -74,6 +74,7 @@ def manifest(path,allow_stale=False):
     private.require(type(value.get('preparedAt')) in (int,float) and time.time()>=value['preparedAt'] and
                     (allow_stale or time.time()-value['preparedAt']<600),'Mirror candidate is stale')
     private.require(re.fullmatch(r'[0-9a-f]{64}',value.get('sha256','')),'Invalid file digest')
+    private.require(private.LSN.fullmatch(value.get('lsn','')),'Invalid candidate WAL barrier')
     expected=private.expected_parts([{'id':key,'size':value['size'],'received_size':value['size'],'status':'active'}])
     private.require(len(value['parts'])==len(expected),'Mirror part count differs')
     for offset,part in zip(range(0,value['size'],private.CHUNK),value['parts']):
@@ -102,7 +103,12 @@ def cleanup_candidates():
     for path in CANDIDATES.iterdir():
         if re.fullmatch(r'\.[0-9a-f-]{36}\.preparing-[0-9a-f]{32}',path.name):
             owner_path=path/'owner.json'
-            if not owner_path.exists():continue
+            if not owner_path.exists():
+                full=path/'manifest.json'
+                if full.exists():
+                    value=manifest(full,allow_stale=True)
+                    if time.time()-value['preparedAt']>=120:retire_copy(path,value)
+                continue
             private.require(private.regular(owner_path).st_uid==0,'Unowned partial candidate')
             owner=json.loads(owner_path.read_text())
             if time.time()-owner.get('createdAt',time.time())<120:continue
@@ -150,6 +156,9 @@ def cleanup_published():
         if not re.fullmatch(r'[0-9a-f-]{36}\.json',record.name):continue
         value=manifest(record,allow_stale=True);key=identifier(record.name[:-5])
         private.require(value['uploadId']==key,'Wrong published mirror record')
+        # DB absence is not cancellation until the candidate's committed row WAL
+        # has replayed. Otherwise a lagging standby could delete acknowledged bytes.
+        private.wait_replay(value['lsn'])
         unused=private.sql("""SELECT NOT EXISTS(SELECT 1 FROM chat_file_uploads WHERE id='%s'::uuid AND status='active' AND expires_at>now())
           AND NOT EXISTS(SELECT 1 FROM message_files file JOIN messages message ON message.id=file.message_id WHERE file.storage_key='%s'::uuid AND (message.expires_at IS NULL OR message.expires_at>now()))"""%(key,key))=='t'
         if not unused:continue
@@ -198,7 +207,8 @@ def prepare():
                 finally:os.close(source_fd)
             parts=[{'name':Path(name).name,'size':size,'sha256':private.digest(preparing/Path(name).name)}
                    for name,size in private.expected_parts([row]).items()]
-            value={'version':1,'uploadId':key,'size':row['size'],'preparedAt':time.time(),'parts':parts}
+            value={'version':1,'uploadId':key,'size':row['size'],'preparedAt':time.time(),'parts':parts,
+                   'lsn':private.sql('SELECT pg_current_wal_insert_lsn()')}
             value['sha256']=whole_digest(preparing,parts)
             private.atomic_json(preparing/'manifest.json',value)
             (preparing/'owner.json').unlink()
@@ -233,6 +243,7 @@ def receive_candidate(root,key,existing_only=False):
     private.role('reserve')
     value=manifest(root/'manifest.json')
     private.require(value['uploadId']==identifier(key),'Wrong mirror upload')
+    private.wait_replay(value['lsn'])
     if not existing_only:
         private.require({p.name for p in root.iterdir()}=={p['name'] for p in value['parts']}|{'manifest.json'},'Unexpected mirror contents')
         private.require(whole_digest(root,value['parts'])==value['sha256'],'Whole-file mirror hash mismatch')

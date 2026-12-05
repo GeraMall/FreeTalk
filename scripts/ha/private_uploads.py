@@ -22,6 +22,7 @@ RESERVE = 1536 * 1024**2
 CHUNK = 8 * 1024**2
 MAX_ROWS = 10000
 MAX_PARTS = 65536
+REPLAY_ATTEMPTS = 30
 LIVE = Path('/var/lib/freetalk/chat-uploads')
 EXPORT = Path('/var/lib/trlka-ha-export')
 STANDBY = Path('/var/lib/trlka-ha-standby-files')
@@ -271,7 +272,7 @@ def export_private():
 
 def wait_replay(lsn):
     require(LSN.fullmatch(lsn), 'Invalid replay requirement')
-    for _ in range(30):
+    for _ in range(REPLAY_ATTEMPTS):
         if sql("SELECT pg_is_in_recovery() AND NOT pg_is_wal_replay_paused() AND "
                "COALESCE(pg_last_wal_replay_lsn()>='%s'::pg_lsn,false)" % lsn) == 't':
             return

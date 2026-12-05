@@ -1,4 +1,4 @@
-# Private upload HA patch — review only
+# Private upload HA — mirror before publication
 
 No production HA script, Caddy configuration, environment, grant or service was changed by this work. This is a concrete draft for root/backend review, not a claim that private storage is enabled.
 
@@ -6,15 +6,20 @@ No production HA script, Caddy configuration, environment, grant or service was 
 
 Private live data: `/var/lib/freetalk/chat-uploads`, owned by `freetalk:freetalk`, directories0700 and chunks0600. This is under the API unit's existing `ReadWritePaths=/var/lib/freetalk`; no new security drop-in is needed. The directory must be a real directory, not a symlink, and must never be inside public WWW roots.
 
-Backend configuration on the active primary, only after reviewed provisioning: `CHAT_UPLOAD_STORAGE_DIR=/var/lib/freetalk/chat-uploads` and `CHAT_UPLOAD_STORAGE_MAX_BYTES=2147483648`. Keep these values unset while preparing. API58's source has an8MiB chunk size, exclusive per-chunk temporary files, `fsync`, and rename to `<offset>.part`. The DB offset commits only after that rename. A repeated committed offset returns409, so an exported committed inode is never overwritten in place. Deleting or replacing a source filename does not change an existing snapshot hard link.
+Enable only after reviewed HA provisioning: `CHAT_UPLOAD_STORAGE_DIR=/var/lib/freetalk/chat-uploads`, `CHAT_UPLOAD_STORAGE_MAX_BYTES=2147483648`, `CHAT_UPLOAD_REQUIRE_MIRROR=true`, `CHAT_UPLOAD_MIRROR_REQUEST_DIR=/var/lib/freetalk/upload-mirror-requests`, and `CHAT_UPLOAD_MIRROR_RECEIPT_DIR=/var/lib/trlka-upload-mirror/receipts`. Keep storage unset during the first API58 rollout. The API receives bounded8MiB chunks, fsyncs each and atomically renames it to a committed offset. A repeated committed offset returns409; snapshots never depend on an inode overwritten in place.
 
-The helper `scripts/ha/private_uploads.py` enforces a2GiB reservation/payload quota and bounded metadata (10,000 rows /65,536 parts). Full hashes and exact committed offsets are recorded in `private-uploads.json`; temporary/uncommitted files are excluded. Exported parts are hard-linked while short `FOR SHARE` upload-row locks prevent concurrent chunk/prune updates, then hashed outside the DB transaction. A fresh WAL flush LSN is captured before releasing the transaction. Lock wait is3s, SQL deadline30s. A stalled upload causes a failed export, not an unbounded application pause.
+Completion verifies identity, membership, plan and offsets, releases its row lock, writes `<UUID>.request`, and waits at most110 seconds for a root-owned receipt before rechecking authorization and committing the message. No receipt means no published file. The source root worker freezes fully received immutable chunks and hashes all bytes; the inactive reserve verifies, fsyncs and atomically publishes the complete UUID directory before ACK. Receipt JSON is `{version:1,uploadId,size,sha256:whole-file-SHA256,mirroredAt:ISO}`. Receipt directory/parent are root-owned0755; files root-owned0644, outside the API's writable state. The API receives no SSH key or root privilege.
+
+`private_uploads.py` enforces a2GiB reservation/payload quota and bounded metadata (10,000 rows /65,536 parts). Periodic exports select only fully received uploads, excluding incomplete network chunks. Short row-share locks protect hard-link capture; hashing happens after release. Full hashes and WAL metadata are recorded. Lock wait is3s and SQL deadline30s; incomplete pending transfers cannot starve ordinary HA exports.
 
 Export payload is extended with `private/` and `private-uploads.json`; the global manifest becomes version2. Verification still accepts old version1 snapshots during staged installation. All existing API, signaling, environment, WWW, Caddy, role, freshness and final-files-ready checks are preserved. The reserve remains inactive and in PostgreSQL recovery while import happens. Exact path/hash pruning applies only to previously manifest-owned HA copies; unknown files are preserved and no recursive deletion of a live upload root is used.
 
 ## Review files and generation
 
 - Helper: `scripts/ha/private_uploads.py`.
+- Root mirror: `scripts/ha/upload_mirror.py`; forced-command entry point `scripts/ha/upload_mirror_ssh`.
+- Whole-file guarded same-key replacement: `scripts/ha/patch_mirror_ssh_key.py`.
+- Separate workers: `scripts/ha/trlka-upload-{prepare,pull}.{service,timer}`.
 - Filesystem regression checks: `scripts/ha/private_uploads_test.py`.
 - Patch generator: `scripts/ha/prepare_private_upload_patch.py`.
 - Scoped Caddy patch generator: `scripts/ha/prepare_private_caddy_patch.py`.
@@ -37,9 +42,11 @@ There must be no third full private-data backup generation on the small reserve.
 
 ## Failover durability and availability
 
-A periodic export is not synchronous file replication. PostgreSQL can contain a newly acknowledged chunk/message before its file reaches the reserve. The patch therefore checks current DB offsets against private files before marking a reserve snapshot ready. It repeats the completeness gate **after source fencing and WAL receive/replay catch-up, before `pg_promote`**. The received LSN must remain stable across two checks. Missing chunks refuse promotion; they are not silently replaced with empty files.
+A periodic export is a recovery/fallback copy, not the publication durability barrier. Every published disk-backed message requires a durable reserve mirror and root receipt **before** its DB message commit. The promotion gate checks only published non-expired file references. It repeats that check after fencing and WAL receive/replay catch-up, before `pg_promote`; the received LSN must be stable across two checks. Pending/unpublished uploads are retryable and do not block voice failover. Missing published chunks indicate actual missing durable state and refuse unsafe promotion.
 
-This deliberately trades availability for file durability: if the primary dies after acknowledging a chunk but before its next export, automatic promotion can remain blocked until a valid file copy is recovered. Existing fencing, witness ownership, sync eligibility and no-automatic-failback rules remain unchanged. Immediate failover with zero lost acknowledged file bytes would require synchronous file replication integrated into chunk commit; this patch does not claim that property. The owner must accept this explicit tradeoff before enabling large uploads. A refusal after fencing must be resolved by the existing manual recovery procedure, not by powering on the old primary automatically.
+Existing fencing, witness ownership, sync eligibility and no-automatic-failback rules remain unchanged. Mirror pull and ordinary private publication share a lock; failover quiesces the mirror worker before promotion. An unavailable peer causes finite large-file completion failure/retry while voice and ordinary chat continue. It does not require a new availability exception or permission to block voice because of pending uploads.
+
+The existing reserve key can only read the primary export today. The narrow extension preserves the same key bytes/fingerprint/restrict options and every unrelated owner SSH line. A root-owned forced-command wrapper delegates original read-only rrsync unchanged and accepts exactly `trlka-upload-ack UUID 64hex`. No shell/eval/user path is accepted. ACK validates a fresh root-generated candidate and still fully received unpublished DB row, then atomically writes only that UUID's receipt. Installation must guard the entire authorized_keys hash and retain a0600 root backup.
 
 ## Scoped logging
 
@@ -49,6 +56,6 @@ The primary's generated failover Caddyfile inherits the new API snippet. The res
 
 ## Validation and deployment conditions
 
-Local checks passed: Python syntax, shell syntax for generated exporter/importer, and five filesystem tests covering committed offsets/quota, full hash corruption, unknown files/traversal, hard-link publication and preserving unknown/changed data during pruning. Test fixtures are confined to this worktree's ignored output directory. No production helpers were executed.
+Local checks passed: Python/shell syntax, five filesystem tests and six root-command/key-preservation tests. Real Linux/PG16 physical-replica CI47519095618 passed the full8MiB boundary flow: responsive API wait before receipt/commit, durable mirror/ACK, pending exclusion, missing-published-data refusal, repaired hash/ownership import and actual Range206 after isolated DB promotion. No HA provider or production SSH/fencing action was performed. Exact1GiB/128-chunk and runtime Caddy checks are tracked by the latest isolated CI run; report its actual outcome before clearance.
 
-Required before apply: independent code review, real PostgreSQL/Linux integration of row-lock capture and rollback, isolated export/import/promotion tests including a missing post-fence chunk, exact Caddy validation/redaction proof, fresh baseline hashes and space checks. Gift activation is a separate reviewed snapshot operation. Neither large uploads nor lifetime grants should be described as deployed based only on this draft.
+Required before apply: final peer review of cleanup/root command grammar/installation diffs, successful exact1GiB and Caddy checks, fresh baseline hashes and free-space checks. Gift activation is a separate reviewed13-account snapshot operation after storage/HA verification. Neither large uploads nor lifetime grants are deployed by this draft. Preserve all bytes and current DB on rollback; old API code must not be started against already-published disk-backed files without explicit recovery review.

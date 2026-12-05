@@ -52,6 +52,17 @@ try{
  privateCommand('export',54329);const firstState=JSON.parse(readFileSync(join(fixture,'export/private-uploads.json'),'utf8'));assert.equal(firstState.uploads.length,0);assert.equal(firstState.parts.length,0);
  run('rsync',['-a','--delete',join(fixture,'export/'),join(fixture,'standby/')]);privateCommand('import',54330);privateCommand('promotion-check',54330);
  checks.push('Incomplete retryable pending upload is excluded from snapshots and does not block voice promotion gate');
+ const replica=new Pool({connectionString:'postgresql://postgres@127.0.0.1:54330/freetalk'});
+ await replica.query('SELECT pg_wal_replay_pause()');
+ const tinyCreated=await request(18892,people.sender.token,`/v1/chats/${chat}/file-uploads`,{method:'POST',body:{filename:'lag-fixture.bin',size:64}});assert.equal(tinyCreated.status,201);const tiny=payload(tinyCreated).upload.id;
+ const tinyPath=`/v1/chats/${chat}/file-uploads/${tiny}`;assert.equal((await request(18892,people.sender.token,tinyPath+'?offset=0',{method:'PUT',raw:Buffer.alloc(64,0x33),headers:{'content-type':'application/octet-stream'}})).status,200);
+ const tinyCompletion=request(18892,people.sender.token,tinyPath+'/complete',{method:'POST'});
+ for(let i=0;i<100&&!existsSync(join(fixture,'queue',tiny+'.request'));i++)await delay(50);
+ privateCommand('mirror-prepare',54329);mkdirSync(join(fixture,'mirror-stage',tiny),{recursive:true});run('rsync',['-a',join(fixture,'export/upload-mirror',tiny)+'/',join(fixture,'mirror-stage',tiny)+'/']);
+ privateCommand('mirror-receive',54330,false,[tiny]);
+ assert(!existsSync(join(fixture,'mirror-control/receipts',tiny+'.json')));assert.equal((await db.query('SELECT count(*)::int n FROM message_files WHERE storage_key=$1',[tiny])).rows[0].n,0);
+ await replica.query('SELECT pg_wal_replay_resume()');privateCommand('mirror-receive',54330,true,[tiny]);const tinyManifest=JSON.parse(readFileSync(join(fixture,'mirror-stage',tiny,'manifest.json'),'utf8'));privateCommand('mirror-ack',54329,true,[tiny,tinyManifest.sha256]);assert.equal((await tinyCompletion).status,201);
+ checks.push('Real replica replay paused before upload creation: candidate WAL barrier refuses ACK/publication until committed row replays, then completion succeeds');
  const originalInode=statSync(join(fixture,'source',upload,'0.part')).ino;
  for(let offset=CHUNK;offset<size;offset+=CHUNK)assert.equal((await request(18892,people.sender.token,uploadPath+'?offset='+offset,{method:'PUT',raw:last,headers:{'content-type':'application/octet-stream'}})).status,200);
  assert.equal((await request(18892,people.sender.token,uploadPath+'?offset=0',{method:'PUT',raw:first,headers:{'content-type':'application/octet-stream'}})).status,409);
@@ -73,7 +84,6 @@ try{
  checks.push('API waits outside DB row lock; root mirror verifies full bytes and atomically publishes reserve directory before root ACK allows message commit');
  checks.push('Real migration034, valid sessions, Plus upload, committed hard-link inode and repeated-offset rejection');
  // Keep the reserve's original empty snapshot to prove published-file loss is refused.
- const replica=new Pool({connectionString:'postgresql://postgres@127.0.0.1:54330/freetalk'});
  for(let i=0;i<100;i++){const q=await replica.query('SELECT received_size,status FROM chat_file_uploads WHERE id=$1',[upload]);if(q.rows[0]?.status==='complete')break;await delay(100);}
  assert.equal((await replica.query('SELECT status FROM chat_file_uploads WHERE id=$1',[upload])).rows[0].status,'complete');await replica.end();
  privateCommand('import',54330);privateCommand('promotion-check',54330);
@@ -83,7 +93,7 @@ try{
  privateCommand('mirror-receive',54330,true,[upload]);
  checks.push('A missing published chunk refuses final pre-promotion gate; repaired verified copy restores readiness');
  privateCommand('export',54329);run('rsync',['-a','--delete',join(fixture,'export/'),join(fixture,'standby/')]);privateCommand('import',54330);privateCommand('promotion-check',54330);
- const state=JSON.parse(readFileSync(join(fixture,'private-published.json'),'utf8'));assert.equal(state.parts.length,partCount);
+ const state=JSON.parse(readFileSync(join(fixture,'private-published.json'),'utf8'));assert.equal(state.parts.filter(p=>p.path.startsWith(upload+'/')).length,partCount);
  const uid=Number(run('id',['-u','freetalk']).trim());
  for(const path of [join(fixture,'reserve'),join(fixture,'reserve',upload)]){const s=statSync(path);assert.equal(s.mode&0o777,0o700);assert.equal(s.uid,uid);}
  for(const part of state.parts){const path=join(fixture,'reserve',part.path),s=statSync(path);assert.equal(s.mode&0o777,0o600);assert.equal(s.uid,uid);assert.equal(createHash('sha256').update(readFileSync(path)).digest('hex'),part.sha256);}
