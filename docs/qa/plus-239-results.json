@@ -1,7 +1,7 @@
 {
   "date": "2026-12-05",
-  "productionTraffic": false,
-  "deploymentPerformed": false,
+  "productionTraffic": true,
+  "deploymentPerformed": true,
   "database": "PostgreSQL 17.6, disposable loopback fixture",
   "checks": {
     "apiTypecheck": "passed",
@@ -58,7 +58,7 @@
   },
   "limitsOfEvidence": [
     "Functional loopback transfer, not a production bandwidth or capacity benchmark",
-    "Production private storage, backup/failover and proxy query-log masking still require configuration before deployment",
+    "Production private mirror and scoped logging are configured; 40 MiB live WAN smoke is separate from the isolated 1 GiB test and is not a capacity/chaos benchmark",
     "Checkout is disabled; no payment provider or real payment was tested",
     "P2P server supplies trusted plan policy but cannot decode and enforce resolution against modified peers"
   ],
@@ -168,5 +168,37 @@
     "artifactSha256": "93fd600b20fc05f8e64a0506a77bbeb88e2a53394d92dcbb1ee70aa581a97320",
     "artifactDiffFromPriorLifetime": ["dist/chat-file-uploads.js", "dist/chat-file-uploads.js.map"],
     "haIntegrationWithThisSource": "passed in isolated CI47521056959"
+  },
+  "runtimeDatabasePrivilegeRegression": {
+    "passed": true,
+    "realIsolatedPostgres": true,
+    "differentMigrationOwnerAndApplicationRole": true,
+    "beforeGrantPermissionDenied42501": true,
+    "fiveTablesCrudAfterScopedGrant": true,
+    "auditSequenceInsertAfterScopedGrant": true,
+    "unrelatedUsersInsertStillDenied": true,
+    "applicationRoleRemainsNonSuperuser": true,
+    "productionScopedRepairVerifiedAsActualRuntime": true,
+    "unknownValidLengthDownloadTicketReturns401": true
+  },
+  "liveStorageSmoke": {
+    "passed": true,
+    "productionTraffic": true,
+    "onlyTwoNewSyntheticAccounts": true,
+    "noEmailOrPayment": true,
+    "bytes": 41943040,
+    "chunks": 5,
+    "basicOversizeDenied": true,
+    "plus1GiBReservationAdmittedAndCancelled": true,
+    "repeatedCommittedOffset409": true,
+    "rootMirrorReceiptBeforeMessage": true,
+    "returnedPublicTicketFullDownloadSha256Matches": true,
+    "crossChunkRange206": true,
+    "revokedSessionInvalidatesTicket": true,
+    "healthDuringResumeMs": 11,
+    "firstCompletion503WithoutPublication": true,
+    "sameUploadResumedAfterWorkerBindMountFix": true,
+    "independentReserveWholeHash": "pending HA operator verification",
+    "syntheticCleanup": "held until independent reserve proof"
   }
 }
