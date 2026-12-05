@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import emblem from '../../src-tauri/icons/app-icon-source.png';
 
 const eyes = [
@@ -17,6 +17,7 @@ const eyes = [
 ];
 
 export function SubscriptionLogo() {
+  const eyeShade = useId().replace(/:/g, '');
   const [reduced, setReduced] = useState(
     () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
   );
@@ -30,11 +31,22 @@ export function SubscriptionLogo() {
   return (
     <span className="plus-logo-float">
       <svg viewBox="0 0 256 256" fill="none" aria-hidden="true">
+        <defs>
+          <radialGradient id={eyeShade}>
+            <stop offset=".78" stopColor="#0c1121" />
+            <stop offset="1" stopColor="#0c1121" stopOpacity="0" />
+          </radialGradient>
+        </defs>
         <image href={emblem} width="256" height="256" />
-        <ellipse cx="131" cy="128" rx="10" ry="17" fill="#0b1020" />
-        <ellipse cx="165.5" cy="117.5" rx="8.8" ry="15.5" fill="#0b1020" />
+        <ellipse cx="133.8" cy="130.3" rx="15" ry="23" fill={`url(#${eyeShade})`} />
+        <ellipse cx="168.6" cy="119.5" rx="14" ry="22" fill={`url(#${eyeShade})`} />
         {eyes.map(({ normal, happy }, index) => (
-          <path key={index} d={normal} fill="#f3f6fd">
+          <path
+            key={index}
+            d={normal}
+            fill="#f3f6fd"
+            transform={index ? 'translate(3.1 2)' : 'translate(2.8 2.3)'}
+          >
             {!reduced && (
               <animate
                 attributeName="d"
