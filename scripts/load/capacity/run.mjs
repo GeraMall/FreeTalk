@@ -436,6 +436,12 @@ try {
       `${process.env.CAPACITY_STATE}/api-final-memory.events`,
       'utf8',
     ).catch(() => null),
+    apiExitStatus: await readFile(`${process.env.CAPACITY_STATE}/api-exit-status`, 'utf8')
+      .then((value) => Number(value.trim()))
+      .catch(() => null),
+    apiFatalErrors: await readFile(`${process.env.CAPACITY_STATE}/api.log`, 'utf8')
+      .then((value) => [...new Set(value.match(/FATAL ERROR:[^\r\n]+/g) ?? [])].slice(0, 3))
+      .catch(() => []),
     aborted: aborted ?? null,
     passed10000: results.some((stage) => stage.target === 10000 && stage.passed),
     passed20000: results.some((stage) => stage.target === 20000 && stage.passed),

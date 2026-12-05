@@ -44,6 +44,8 @@ set +e
 wait -n "$api_pid" "$gateway_pid"
 child_status=$?
 set -e
+printf '%s\n' "$child_status" > "$CAPACITY_STATE/api-exit-status"
+chmod 644 "$CAPACITY_STATE/api-exit-status"
 cat "$lab_cgroup/api/memory.events" > "$CAPACITY_STATE/api-final-memory.events"
 chmod 644 "$CAPACITY_STATE/api-final-memory.events"
 # Let the independent generator record a failed stage and the actual OOM counter.
