@@ -1,0 +1,35 @@
+.chat-file-message.has-location {
+  grid-template-columns: minmax(0, 1fr) 32px;
+}
+
+.chat-file-message.has-location > button:first-of-type {
+  min-width: 0;
+}
+
+.chat-file-message > button.chat-file-reveal {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  align-self: center;
+  display: grid;
+  grid-template-columns: 1fr;
+  place-items: center;
+  padding: 0;
+  border-radius: 9px;
+  color: var(--ft-text-muted);
+  background: var(--ui-surface1-84, rgba(7, 25, 41, 0.84));
+}
+
+.chat-file-reveal svg {
+  width: 17px;
+  height: 17px;
+}
+
+.chat-file-message.has-location > p {
+  grid-column: 1 / -1;
+}
+
+.chat-file-location-error {
+  color: var(--ft-text-muted);
+  font-size: 10px;
+}
