@@ -1,0 +1,306 @@
+{
+  "Подписка": {
+    "en": "Subscription",
+    "zh-CN": "订阅",
+    "kk": "Жазылым",
+    "be": "Падпіска",
+    "ka": "გამოწერა",
+    "es": "Suscripción"
+  },
+  "Подписка активна": {
+    "en": "Subscription active",
+    "zh-CN": "订阅已生效",
+    "kk": "Жазылым белсенді",
+    "be": "Падпіска актыўная",
+    "ka": "გამოწერა აქტიურია",
+    "es": "Suscripción activa"
+  },
+  "Подписка активна до {date}": {
+    "en": "Subscription active until {date}",
+    "zh-CN": "订阅有效期至 {date}",
+    "kk": "Жазылым {date} дейін белсенді",
+    "be": "Падпіска актыўная да {date}",
+    "ka": "გამოწერა აქტიურია {date}-მდე",
+    "es": "Suscripción activa hasta {date}"
+  },
+  "Больше деталей. Больше возможностей.": {
+    "en": "More detail. More possibilities.",
+    "zh-CN": "更多细节，更多可能。",
+    "kk": "Көбірек айқындық. Көбірек мүмкіндік.",
+    "be": "Больш дэталяў. Больш магчымасцей.",
+    "ka": "მეტი დეტალი. მეტი შესაძლებლობა.",
+    "es": "Más detalle. Más posibilidades."
+  },
+  "Показывайте больше в эфире и делитесь большими файлами. Всё важное для общения уже есть бесплатно.": {
+    "en": "Show more on stream and share larger files. Everything essential for communication is already free.",
+    "zh-CN": "分享更清晰的画面，发送更大的文件。日常交流所需的基本功能始终免费。",
+    "kk": "Эфирде көбірек көрсетіп, үлкен файлдармен бөлісіңіз. Қарым-қатынасқа қажетті негізгі мүмкіндіктер тегін.",
+    "be": "Паказвайце больш у эфіры і дзяліцеся вялікімі файламі. Усё неабходнае для зносін ужо даступна бясплатна.",
+    "ka": "აჩვენეთ მეტი ტრანსლაციაში და გააზიარეთ უფრო დიდი ფაილები. ურთიერთობისთვის ყველა ძირითადი ფუნქცია უკვე უფასოა.",
+    "es": "Muestra más en tus transmisiones y comparte archivos más grandes. Todo lo esencial para comunicarte ya es gratis."
+  },
+  "/ месяц": {
+    "en": "/ month",
+    "zh-CN": "/ 月",
+    "kk": "/ ай",
+    "be": "/ месяц",
+    "ka": "/ თვე",
+    "es": "/ mes"
+  },
+  "Ваш тариф": {
+    "en": "Your plan",
+    "zh-CN": "你的套餐",
+    "kk": "Сіздің тарифіңіз",
+    "be": "Ваш тарыф",
+    "ka": "თქვენი გეგმა",
+    "es": "Tu plan"
+  },
+  "Приём платежей ещё не подключён": {
+    "en": "Payments are not enabled yet",
+    "zh-CN": "支付功能尚未开通",
+    "kk": "Төлем қабылдау әлі қосылмаған",
+    "be": "Прыём плацяжоў яшчэ не падключаны",
+    "ka": "გადახდები ჯერ არ არის ჩართული",
+    "es": "Los pagos aún no están habilitados"
+  },
+  "Оформление скоро откроется": {
+    "en": "Subscriptions open soon",
+    "zh-CN": "即将开放订阅",
+    "kk": "Жазылым рәсімдеу жақында ашылады",
+    "be": "Афармленне хутка адкрыецца",
+    "ka": "გამოწერა მალე გახდება ხელმისაწვდომი",
+    "es": "Las suscripciones estarán disponibles pronto"
+  },
+  "Пока оплата недоступна. Деньги не списываются.": {
+    "en": "Payments are unavailable for now. You will not be charged.",
+    "zh-CN": "支付功能暂不可用，不会扣款。",
+    "kk": "Төлем әзірге қолжетімсіз. Ақша алынбайды.",
+    "be": "Аплата пакуль недаступная. Грошы не спісваюцца.",
+    "ka": "გადახდა ჯერ მიუწვდომელია. თანხა არ ჩამოგეჭრებათ.",
+    "es": "Los pagos aún no están disponibles. No se realizará ningún cargo."
+  },
+  "Преимущества Trlka Plus": {
+    "en": "Trlka Plus benefits",
+    "zh-CN": "Trlka Plus 权益",
+    "kk": "Trlka Plus артықшылықтары",
+    "be": "Перавагі Trlka Plus",
+    "ka": "Trlka Plus-ის უპირატესობები",
+    "es": "Ventajas de Trlka Plus"
+  },
+  "Демонстрация до 2K": {
+    "en": "Screen sharing up to 2K",
+    "zh-CN": "最高 2K 屏幕共享",
+    "kk": "Экранды 2K дейін көрсету",
+    "be": "Дэманстрацыя да 2K",
+    "ka": "ეკრანის გაზიარება 2K-მდე",
+    "es": "Pantalla compartida hasta 2K"
+  },
+  "До 2560×1440 и 60 FPS для игр, встреч и совместного просмотра.": {
+    "en": "Up to 2560×1440 at 60 FPS for games, meetings and watching together.",
+    "zh-CN": "最高支持 2560×1440、60 FPS，适用于游戏、会议和共同观看。",
+    "kk": "Ойындарға, кездесулерге және бірге көруге арналған 2560×1440 дейінгі ажыратымдылық пен 60 FPS.",
+    "be": "Да 2560×1440 і 60 FPS для гульняў, сустрэч і сумеснага прагляду.",
+    "ka": "2560×1440-მდე და 60 FPS თამაშებისთვის, შეხვედრებისთვის და ერთად ყურებისთვის.",
+    "es": "Hasta 2560×1440 a 60 FPS para juegos, reuniones y ver contenido juntos."
+  },
+  "Файлы до 1 ГБ": {
+    "en": "Files up to 1 GB",
+    "zh-CN": "最大 1 GB 文件",
+    "kk": "1 ГБ дейінгі файлдар",
+    "be": "Файлы да 1 ГБ",
+    "ka": "ფაილები 1 გბ-მდე",
+    "es": "Archivos de hasta 1 GB"
+  },
+  "Видео, документы и архивы в личных и групповых чатах.": {
+    "en": "Videos, documents and archives in direct messages and group chats.",
+    "zh-CN": "在私聊和群聊中发送视频、文档和压缩文件。",
+    "kk": "Жеке және топтық чаттардағы бейнелер, құжаттар мен мұрағаттар.",
+    "be": "Відэа, дакументы і архівы ў асабістых і групавых чатах.",
+    "ka": "ვიდეოები, დოკუმენტები და არქივები პირად და ჯგუფურ ჩატებში.",
+    "es": "Vídeos, documentos y archivos comprimidos en mensajes directos y chats de grupo."
+  },
+  "Общение без компромиссов": {
+    "en": "Communication without compromise",
+    "zh-CN": "畅快交流，无需妥协",
+    "kk": "Шектеусіз қарым-қатынас",
+    "be": "Зносіны без кампрамісаў",
+    "ka": "ურთიერთობა კომპრომისების გარეშე",
+    "es": "Comunicación sin compromisos"
+  },
+  "Голос и камера сохраняют полное качество на обоих тарифах.": {
+    "en": "Voice and camera retain full quality on both plans.",
+    "zh-CN": "两种套餐均保留完整的语音和摄像头画质。",
+    "kk": "Екі тарифте де дауыс пен камераның толық сапасы сақталады.",
+    "be": "Голас і камера захоўваюць поўную якасць на абодвух тарыфах.",
+    "ka": "ორივე გეგმაში ხმა და კამერა სრულ ხარისხს ინარჩუნებს.",
+    "es": "La voz y la cámara mantienen toda su calidad en ambos planes."
+  },
+  "Сравните тарифы": {
+    "en": "Compare plans",
+    "zh-CN": "套餐对比",
+    "kk": "Тарифтерді салыстырыңыз",
+    "be": "Параўнайце тарыфы",
+    "ka": "შეადარეთ გეგმები",
+    "es": "Compara los planes"
+  },
+  "Возможности": {
+    "en": "Features",
+    "zh-CN": "功能",
+    "kk": "Мүмкіндіктер",
+    "be": "Магчымасці",
+    "ka": "შესაძლებლობები",
+    "es": "Funciones"
+  },
+  "Базовый": {
+    "en": "Basic",
+    "zh-CN": "基础版",
+    "kk": "Негізгі",
+    "be": "Базавы",
+    "ka": "ძირითადი",
+    "es": "Básico"
+  },
+  "Файлы в ЛС и группах": {
+    "en": "Files in direct messages and groups",
+    "zh-CN": "私聊和群聊文件",
+    "kk": "Жеке және топтық чаттардағы файлдар",
+    "be": "Файлы ў асабістых і групавых чатах",
+    "ka": "ფაილები პირად და ჯგუფურ ჩატებში",
+    "es": "Archivos en mensajes directos y grupos"
+  },
+  "20 МБ": {
+    "en": "20 MB",
+    "zh-CN": "20 MB",
+    "kk": "20 МБ",
+    "be": "20 МБ",
+    "ka": "20 მბ",
+    "es": "20 MB"
+  },
+  "1 ГБ": {
+    "en": "1 GB",
+    "zh-CN": "1 GB",
+    "kk": "1 ГБ",
+    "be": "1 ГБ",
+    "ka": "1 გბ",
+    "es": "1 GB"
+  },
+  "{count} МБ": {
+    "en": "{count} MB",
+    "zh-CN": "{count} MB",
+    "kk": "{count} МБ",
+    "be": "{count} МБ",
+    "ka": "{count} მბ",
+    "es": "{count} MB"
+  },
+  "Качество голоса и камеры": {
+    "en": "Voice and camera quality",
+    "zh-CN": "语音和摄像头质量",
+    "kk": "Дауыс пен камера сапасы",
+    "be": "Якасць голасу і камеры",
+    "ka": "ხმისა და კამერის ხარისხი",
+    "es": "Calidad de voz y cámara"
+  },
+  "Полное": {
+    "en": "Full",
+    "zh-CN": "完整",
+    "kk": "Толық",
+    "be": "Поўная",
+    "ka": "სრული",
+    "es": "Completa"
+  },
+  "Личные и групповые чаты": {
+    "en": "Direct messages and group chats",
+    "zh-CN": "私聊和群聊",
+    "kk": "Жеке және топтық чаттар",
+    "be": "Асабістыя і групавыя чаты",
+    "ka": "პირადი და ჯგუფური ჩატები",
+    "es": "Mensajes directos y chats de grupo"
+  },
+  "Включены": {
+    "en": "Included",
+    "zh-CN": "已包含",
+    "kk": "Қамтылған",
+    "be": "Уключаны",
+    "ka": "მოყვება",
+    "es": "Incluidos"
+  },
+  "Значок подписки": {
+    "en": "Subscription badge",
+    "zh-CN": "订阅徽章",
+    "kk": "Жазылым белгішесі",
+    "be": "Значок падпіскі",
+    "ka": "გამოწერის ნიშანი",
+    "es": "Insignia de suscripción"
+  },
+  "Фактическое качество зависит от устройства и сети. Лимит файлов относится к ЛС и группам; временный чат комнаты сохраняет свой лимит 10 МБ.": {
+    "en": "Actual quality depends on your device and network. File limits apply to direct messages and groups; temporary room chat keeps its 10 MB limit.",
+    "zh-CN": "实际质量取决于设备和网络。文件上限适用于私聊和群聊；临时房间聊天仍保持 10 MB 上限。",
+    "kk": "Нақты сапа құрылғы мен желіге байланысты. Файл шегі жеке және топтық чаттарға қолданылады; бөлменің уақытша чатында 10 МБ шегі сақталады.",
+    "be": "Фактычная якасць залежыць ад прылады і сеткі. Ліміт файлаў датычыцца асабістых і групавых чатаў; часовы чат пакоя захоўвае ліміт 10 МБ.",
+    "ka": "ფაქტობრივი ხარისხი მოწყობილობასა და ქსელზეა დამოკიდებული. ფაილების ლიმიტი პირად და ჯგუფურ ჩატებს ეხება; ოთახის დროებით ჩატში 10 მბ ლიმიტი რჩება.",
+    "es": "La calidad real depende del dispositivo y la red. El límite de archivos se aplica a mensajes directos y grupos; el chat temporal de la sala conserva su límite de 10 MB."
+  },
+  "У вас Trlka Plus": {
+    "en": "You have Trlka Plus",
+    "zh-CN": "你已订阅 Trlka Plus",
+    "kk": "Сізде Trlka Plus бар",
+    "be": "У вас Trlka Plus",
+    "ka": "თქვენ გაქვთ Trlka Plus",
+    "es": "Tienes Trlka Plus"
+  },
+  "У вас базовый тариф": {
+    "en": "You have the Basic plan",
+    "zh-CN": "你正在使用基础套餐",
+    "kk": "Сізде негізгі тариф",
+    "be": "У вас базавы тарыф",
+    "ka": "თქვენ გაქვთ ძირითადი გეგმა",
+    "es": "Tienes el plan Básico"
+  },
+  "Проверяем подписку…": {
+    "en": "Checking subscription…",
+    "zh-CN": "正在检查订阅…",
+    "kk": "Жазылым тексерілуде…",
+    "be": "Правяраем падпіску…",
+    "ka": "გამოწერის შემოწმება…",
+    "es": "Comprobando la suscripción…"
+  },
+  "Статус подписки пока недоступен. Действующие возможности аккаунта сохранены.": {
+    "en": "Subscription status is temporarily unavailable. Your account's existing capabilities are preserved.",
+    "zh-CN": "订阅状态暂不可用，账号现有功能保持不变。",
+    "kk": "Жазылым күйі әзірге қолжетімсіз. Аккаунттың қолданыстағы мүмкіндіктері сақталды.",
+    "be": "Статус падпіскі пакуль недаступны. Дзейныя магчымасці акаўнта захаваны.",
+    "ka": "გამოწერის სტატუსი დროებით მიუწვდომელია. ანგარიშის არსებული შესაძლებლობები შენარჩუნებულია.",
+    "es": "El estado de la suscripción no está disponible temporalmente. Se mantienen las funciones actuales de tu cuenta."
+  },
+  "Обновить статус": {
+    "en": "Refresh status",
+    "zh-CN": "刷新状态",
+    "kk": "Күйді жаңарту",
+    "be": "Абнавіць статус",
+    "ka": "სტატუსის განახლება",
+    "es": "Actualizar estado"
+  },
+  "Размер файла не должен превышать {limit}.": {
+    "en": "The file must not exceed {limit}.",
+    "zh-CN": "文件大小不得超过 {limit}。",
+    "kk": "Файл өлшемі {limit} аспауы керек.",
+    "be": "Памер файла не павінен перавышаць {limit}.",
+    "ka": "ფაილის ზომა არ უნდა აღემატებოდეს {limit}-ს.",
+    "es": "El archivo no debe superar {limit}."
+  },
+  "Размер файла превышает лимит вашего тарифа.": {
+    "en": "The file exceeds your plan's size limit.",
+    "zh-CN": "文件大小超出当前套餐上限。",
+    "kk": "Файл өлшемі тарифіңіздің шегінен асады.",
+    "be": "Памер файла перавышае ліміт вашага тарыфу.",
+    "ka": "ფაილის ზომა თქვენი გეგმის ლიმიტს აჭარბებს.",
+    "es": "El archivo supera el límite de tamaño de tu plan."
+  },
+  "Загрузка больших файлов пока недоступна. Попробуйте позже.": {
+    "en": "Large file uploads are temporarily unavailable. Please try again later.",
+    "zh-CN": "大文件上传暂不可用，请稍后重试。",
+    "kk": "Үлкен файлдарды жүктеу әзірге қолжетімсіз. Кейінірек қайталап көріңіз.",
+    "be": "Загрузка вялікіх файлаў пакуль недаступная. Паспрабуйце пазней.",
+    "ka": "დიდი ფაილების ატვირთვა დროებით მიუწვდომელია. სცადეთ მოგვიანებით.",
+    "es": "La carga de archivos grandes no está disponible temporalmente. Vuelve a intentarlo más tarde."
+  }
+}
