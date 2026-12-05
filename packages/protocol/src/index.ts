@@ -19,6 +19,7 @@ export {
 import { roomActivityActionSchema, roomActivitySchema } from './room-activity.js';
 export { Chess } from 'chess.js';
 import { activityPointerSchema } from './activity-table.js';
+import { planLimitsSchema } from './subscription.js';
 export type {
   DiceMotion,
   DiceGesture,
@@ -323,6 +324,7 @@ export const serverMessageSchema = z.discriminatedUnion('type', [
     roomChatMessages: z.array(roomChatMessageSchema).max(200).optional(),
     roomChatToken: z.string().uuid().optional(),
     roomChatVersion: z.literal(2).optional(),
+    planLimits: planLimitsSchema.optional(),
     activity: roomActivitySchema.optional(),
   }),
   z.object({ type: z.literal('activity-state'), activity: roomActivitySchema }),
