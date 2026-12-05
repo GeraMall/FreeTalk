@@ -1,4 +1,4 @@
-import { Check, CheckCheck, FileUp, MonitorPlay, RefreshCw, Video } from 'lucide-react';
+import { Check, CheckCheck, FileUp, MonitorPlay, RefreshCw, Video, X } from 'lucide-react';
 import { TRLKA_PLUS_PRICE_RUB } from '@freetalk/protocol';
 import { refreshSubscription, useSubscription } from '../lib/subscription';
 import { subscriptionIsPlus } from '../lib/subscription-state';
@@ -82,7 +82,16 @@ export function SubscriptionPage() {
           <div className="plus-logo-light" />
           <span className="plus-logo-float">
             <img src={emblem} alt="" draggable={false} />
-            <i className="plus-logo-wink" />
+            <svg className="plus-logo-smile" viewBox="0 0 256 256" fill="none">
+              <ellipse cx="131" cy="128" rx="9" ry="15" fill="#090e1b" />
+              <ellipse cx="165.5" cy="117.5" rx="7.5" ry="14" fill="#090e1b" />
+              <path
+                d="M125 130Q130 119 137 127M160.5 119Q165 110 170 116"
+                stroke="#f3f6fd"
+                strokeWidth="4.5"
+                strokeLinecap="round"
+              />
+            </svg>
           </span>
           <span className="plus-visual-caption">
             Trlka <b>Plus</b>
@@ -114,15 +123,34 @@ export function SubscriptionPage() {
               <tr>
                 <th scope="col">{t('Возможности')}</th>
                 <th scope="col">{t('Базовый')}</th>
-                <th scope="col">Trlka Plus</th>
+                <th scope="col">
+                  <span className="plus-table-title">
+                    <img src={emblem} alt="" aria-hidden="true" />
+                    Trlka Plus
+                  </span>
+                </th>
               </tr>
             </thead>
             <tbody>
               {comparison.map(([feature, basic, plus]) => (
                 <tr key={feature}>
                   <th scope="row">{t(feature)}</th>
-                  <td>{t(basic)}</td>
-                  <td>{t(plus)}</td>
+                  <td>
+                    <span className="plan-table-value">
+                      {basic === '—' ? (
+                        <X className="plan-cross" size={15} aria-hidden="true" />
+                      ) : (
+                        <Check className="plan-check" size={15} aria-hidden="true" />
+                      )}
+                      <span>{basic === '—' ? t('Не включено') : t(basic)}</span>
+                    </span>
+                  </td>
+                  <td>
+                    <span className="plan-table-value">
+                      <Check className="plan-check" size={15} aria-hidden="true" />
+                      <span>{t(plus)}</span>
+                    </span>
+                  </td>
                 </tr>
               ))}
             </tbody>

@@ -215,28 +215,24 @@
   width: 100%;
   height: auto;
 }
-.plus-logo-wink {
+.plus-logo-smile {
   position: absolute;
-  left: 62.7%;
-  top: 40.2%;
-  width: 7.2%;
-  height: 10.8%;
-  border-radius: 45%;
-  background: #070d1b;
-  transform: scaleY(0);
-  transform-origin: 50% 0;
-  animation: plus-wink 19s linear infinite;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  animation: plus-smile 19s ease-in-out infinite;
 }
-@keyframes plus-wink {
+@keyframes plus-smile {
   0%,
-  74%,
-  76.5%,
+  70%,
+  84%,
   100% {
-    transform: scaleY(0);
+    opacity: 0;
   }
-  74.7%,
-  75.8% {
-    transform: scaleY(1);
+  73%,
+  81% {
+    opacity: 1;
   }
 }
 .plus-logo-light {
@@ -328,7 +324,43 @@
 }
 .plus-comparison td:last-child,
 .plus-comparison th:last-child {
-  background: var(--ui-muted-10, #8da6dc14);
+  background: linear-gradient(110deg, #c6993b16, #e7c78224);
+}
+.plus-table-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #edce8c;
+  font-weight: 650;
+}
+.plus-table-title img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  border-radius: 7px;
+}
+.plan-table-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.plan-table-value svg {
+  flex: none;
+}
+.plan-check {
+  color: #54bc97;
+}
+.plan-cross {
+  color: #df7f87;
+}
+:root[data-ui-theme='light'] .plus-table-title {
+  color: #79551a;
+}
+:root[data-ui-theme='light'] .plan-check {
+  color: #277b5b;
+}
+:root[data-ui-theme='light'] .plan-cross {
+  color: #ad4551;
 }
 .plus-comparison tr:last-child :is(th, td) {
   border-bottom: 0;
@@ -436,7 +468,7 @@
 @media (prefers-reduced-motion: reduce) {
   .subscription-page,
   .plus-logo-float,
-  .plus-logo-wink,
+  .plus-logo-smile,
   .plus-logo-light,
   .plus-kicker,
   .store-ambient i {

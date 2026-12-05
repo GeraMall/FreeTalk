@@ -401,3 +401,33 @@ it('streams file progress and coalesces concurrent downloads without slowing the
   expect(first.mock.calls.at(-1)?.[0]).toMatchObject({ received: 6, total: 6 });
   expect(second.mock.calls.at(-1)?.[0]).toMatchObject({ received: 6, total: 6 });
 });
+
+it('aborts an in-progress private download when the account logs out', async () => {
+  const client = new AccountClient();
+  let fileSignal: AbortSignal | undefined;
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(sessionResponse())
+    .mockImplementationOnce((_url: string, init: RequestInit) => {
+      fileSignal = init.signal as AbortSignal;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          fileSignal!.addEventListener(
+            'abort',
+            () => controller.error(new DOMException('Aborted', 'AbortError')),
+            { once: true },
+          );
+        },
+      });
+      return Promise.resolve(new Response(body));
+    })
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  vi.stubGlobal('fetch', fetchMock);
+  await client.login('test', 'Password123');
+  const download = client.chatFileBlob('private-file');
+  const failure = expect(download).rejects.toBeInstanceOf(Error);
+  await vi.waitFor(() => expect(fileSignal).toBeDefined());
+  await client.logout();
+  expect(fileSignal?.aborted).toBe(true);
+  await failure;
+});
