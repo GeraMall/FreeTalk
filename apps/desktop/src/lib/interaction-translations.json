@@ -127,6 +127,14 @@
     "ka": "ჯერ არ უნახავთ",
     "es": "Aún no visto"
   },
+  "Язык применяется сразу.": {
+    "en": "The language changes immediately.",
+    "zh-CN": "语言更改会立即生效。",
+    "kk": "Тіл бірден өзгереді.",
+    "be": "Мова змяняецца адразу.",
+    "ka": "ენა დაუყოვნებლივ იცვლება.",
+    "es": "El idioma cambia inmediatamente."
+  },
   "Загружаем просмотры…": {
     "en": "Loading views…",
     "zh-CN": "正在加载已读记录…",
