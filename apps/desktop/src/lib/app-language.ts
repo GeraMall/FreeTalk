@@ -2,6 +2,7 @@ import gameTranslations from './game-translations.json';
 import interactionTranslations from './interaction-translations.json';
 import { useSyncExternalStore } from 'react';
 import reviewTranslations from './review-translations.json';
+import subscriptionTranslations from './subscription-translations.json';
 import belarusian from './app-language.be.json';
 import spanish from './app-language.es.json';
 import georgian from './app-language.ka.json';
@@ -1561,6 +1562,9 @@ export function t(text: string, values?: Record<string, unknown>) {
       text
     ];
     translated =
+      (subscriptionTranslations as Record<string, Partial<Record<AppLanguage, string>>>)[text]?.[
+        language
+      ] ??
       (interactionTranslations as Record<string, Partial<Record<AppLanguage, string>>>)[text]?.[
         language
       ] ??
