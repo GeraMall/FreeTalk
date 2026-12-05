@@ -22,7 +22,8 @@ const baseEnv = { ...process.env, NODE_ENV:'test', API_HOST:'127.0.0.1',
   CAPTCHA_BYPASS_LOCAL:'true', EMAIL_DELIVERY_MODE:'log',
   CHAT_UPLOAD_STORAGE_MAX_BYTES:String(2*1024**3), ALLOWED_ORIGIN:'http://127.0.0.1:1420' };
 const children=[], checks=[];let db;
-const report={passed:false,scope:'Isolated real API58 + PG16 physical replication + private mirror-before-publication and snapshots; no real SSH provider fencing or full HA chaos',apiSource:'e47303f3094936b0c64a2bf227630c377c04335f',productionTraffic:false,checks};
+const apiSourceRevision=readFileSync(join(apiSource,'.git/HEAD'),'utf8').trim();assert.match(apiSourceRevision,/^[0-9a-f]{40}$/);
+const report={passed:false,scope:'Isolated real API58 + PG16 physical replication + private mirror-before-publication and snapshots; no real SSH provider fencing or full HA chaos',apiSource:apiSourceRevision,productionTraffic:false,checks};
 function run(file,args,env=baseEnv,cwd=workspace){ return execFileSync(file,args,{env,cwd,encoding:'utf8',timeout:90000,stdio:['ignore','pipe','pipe']}); }
 function start(name,file,args,env=baseEnv,cwd=workspace){ const filePath=join(fixture,name+'.log');const fd=openSync(filePath,'w');try{const child=spawn(file,args,{env,cwd,stdio:['ignore',fd,fd]});child.fixtureLog=filePath;children.push(child);return child;}finally{closeSync(fd);} }
 async function healthy(url,child){for(let i=0;i<100;i++){if(child.exitCode!==null){const text=readFileSync(child.fixtureLog,'utf8');throw Error('Isolated process exited: '+(text.match(/Error[^\n]*|ERR_[A-Z_]+|Cannot find[^\n]+/g)??[]).slice(0,8).join('; '));}try{if((await fetch(url+'/health')).ok)return;}catch{}await delay(100);}throw Error('Fixture health timeout');}
