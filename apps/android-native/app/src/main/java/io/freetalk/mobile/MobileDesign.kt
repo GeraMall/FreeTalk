@@ -73,6 +73,20 @@ internal object MobilePreferences {
 }
 
 @Composable
+internal fun PresenceAvatar(name: String, url: String?, size: Dp = 40.dp, presence: String? = null) {
+    Box(Modifier.size(size)) {
+        MobileAvatar(name, url, size)
+        if (presence != null) Box(Modifier.align(Alignment.BottomEnd).size(11.dp).clip(CircleShape)
+            .background(when (normalizePresence(presence)) {
+                "online" -> MobileDesign.green
+                "away" -> Color(0xFFDCB76C)
+                "dnd" -> MobileDesign.red
+                else -> MobileDesign.muted
+            }).border(2.dp, MobileDesign.canvas, CircleShape))
+    }
+}
+
+@Composable
 internal fun MobileAvatar(name: String, url: String?, size: Dp = 40.dp, bot: Boolean = false) {
     Box(Modifier.size(size).clip(CircleShape)
         .background(if (bot) Color.Black else Color(0xFF2C416D))

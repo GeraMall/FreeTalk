@@ -34,7 +34,7 @@ data class SignedInUser(
     val canAccessStore: Boolean = false,
 )
 data class SignedInSession(val user: SignedInUser, val accessToken: String, val refreshToken: String)
-data class ChatMember(val id: String, val displayName: String, val avatarUrl: String?, val username: String = "")
+data class ChatMember(val id: String, val displayName: String, val avatarUrl: String?, val username: String = "", val presence: String = "offline")
 data class ChatSummary(
     val id: String,
     val type: String,
@@ -605,7 +605,7 @@ class FreeTalkApi internal constructor(private val sessions: RefreshTokenStore, 
 
     private fun parseChat(json: JSONObject): ChatSummary {
         val members = (json.optJSONArray("members") ?: JSONArray()).objects().map {
-            ChatMember(it.optString("id"), it.optString("displayName", it.optString("display_name")), it.nullableString("avatarUrl"), it.optString("username"))
+            ChatMember(it.optString("id"), it.optString("displayName", it.optString("display_name")), it.nullableString("avatarUrl"), it.optString("username"), normalizePresence(it.optString("presence")))
         }
         return ChatSummary(
             json.optString("id"), json.optString("type"), json.nullableString("title"), members,
@@ -691,19 +691,32 @@ sealed interface RoomEvent {
     data object Disconnected : RoomEvent
 }
 
-class RoomSignaling(private val onEvent: (RoomEvent) -> Unit) {
+class RoomSignaling internal constructor(
+    private val webSockets: WebSocket.Factory,
+    private val servers: ServerEndpoints,
+    private val identityStore: RoomCallIdentityStore = MemoryRoomCallIdentityStore(),
+    private val onEvent: (RoomEvent) -> Unit,
+) {
+    constructor(onEvent: (RoomEvent) -> Unit) : this(
+        OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).build(), androidServers, onEvent = onEvent,
+    )
+    constructor(context: android.content.Context, onEvent: (RoomEvent) -> Unit) : this(
+        OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).build(), androidServers,
+        AndroidRoomCallIdentityStore(context), onEvent,
+    )
+    private var identity: RoomCallIdentity? = null
     var fileOrigin: String? = null; private set
     private var connectedRoomId: String? = null
     val room = NativeRoomState()
     var onSignal: ((JSONObject) -> Unit)? = null
     val pendingSignals = mutableListOf<JSONObject>()
+    var latestIceConfig: JSONObject? = null; private set
     fun send(message: JSONObject): Boolean = socket?.send(message.toString()) == true
     fun activity(action: JSONObject): Boolean {
         val snapshot = room.activity?.let { JSONObject(it) } ?: return false
         return send(JSONObject().put("type", "activity-action").put("revision", snapshot.optLong("revision")).put("action", action))
     }
     // Signaling expects JSON ping messages, not WebSocket control-frame pings.
-    private val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).build()
     @Volatile private var socket: WebSocket? = null
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val heartbeatExecutor = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { runnable ->
@@ -731,6 +744,7 @@ class RoomSignaling(private val onEvent: (RoomEvent) -> Unit) {
     private fun connectionLost(webSocket: WebSocket) {
         if (socket !== webSocket) return
         socket = null
+        connectedRoomId = null
         heartbeatTask?.cancel(false); heartbeatTask = null
         heartbeat?.stop(); heartbeat = null
         pendingSignals.clear()
@@ -746,33 +760,48 @@ class RoomSignaling(private val onEvent: (RoomEvent) -> Unit) {
             onEvent(RoomEvent.Error("Проверьте код или ссылку комнаты"))
             return
         }
-        if (connectedRoomId == roomId && socket != null && room.selfId.isNotEmpty()) {
-            onEvent(RoomEvent.Created(roomId))
+        val current = identity ?: identityStore.read()
+        if (socket != null) {
+            if (current?.roomId == roomId && current.userId == user.id) {
+                if (connectedRoomId == roomId && room.selfId.isNotEmpty()) onEvent(RoomEvent.Created(roomId))
+                // One handshake at a time, including the interval before joined-room.
+            } else onEvent(RoomEvent.Error("Сначала завершите текущий звонок."))
             return
         }
-        if (connectedRoomId != null && socket != null) {
-            onEvent(RoomEvent.Error("Сначала завершите текущий звонок."))
+        val call = current?.takeIf { it.roomId == roomId && it.userId == user.id }
+            ?: RoomCallIdentity(roomId, user.id)
+        if (call !== current) latestIceConfig = null
+        identity = call
+        if (runCatching { identityStore.save(call) }.isFailure) {
+            onEvent(RoomEvent.Error("Не удалось подключить медиа"))
             return
         }
-        close()
         room.reset()
+        onSignal = null
         pendingSignals.clear()
-        val socketUrl = androidServers.socketUrl("/ws?room=$roomId&cid=${UUID.randomUUID()}")
+        val socketUrl = servers.socketUrl("/ws?room=$roomId&cid=${UUID.randomUUID()}")
         fileOrigin = socketUrl.substringBefore("/ws").replaceFirst("wss://", "https://")
         val request = Request.Builder().url(socketUrl).build()
-        socket = client.newWebSocket(request, object : WebSocketListener() {
+        socket = webSockets.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 main.post {
                     if (socket !== webSocket) return@post
                     onEvent(RoomEvent.Connected)
                     beginHeartbeat(webSocket)
+                    // A cancelled connection may open late. Never let it join the room.
+                    val joinAction = if (call.joined) "join-room" else action
+                    // Rejoining must be safe even if the process dies before the first ACK.
+                    call.joined = true
+                    if (runCatching { identityStore.save(call) }.isFailure) {
+                        close(); onEvent(RoomEvent.Error("Не удалось подключить медиа")); return@post
+                    }
+                    webSocket.send(
+                        JSONObject().put("type", joinAction).put("roomId", roomId)
+                            .put("clientId", call.clientId).put("sessionId", call.sessionId)
+                            .put("authToken", accessToken).put("name", user.displayName).put("avatar", user.avatarUrl)
+                            .put("activityVersion", 2).put("pokerSeats", 8).put("tabletVersion", 3).put("pokerFlow", 2).put("propertyRules", 2).put("propertyRoll", 2).toString(),
+                    )
                 }
-                webSocket.send(
-                    JSONObject().put("type", action).put("roomId", roomId)
-                        .put("clientId", UUID.randomUUID().toString()).put("sessionId", UUID.randomUUID().toString())
-                        .put("authToken", accessToken).put("name", user.displayName).put("avatar", user.avatarUrl)
-                        .put("activityVersion", 2).put("pokerSeats", 8).put("tabletVersion", 3).put("pokerFlow", 2).put("propertyRules", 2).put("propertyRoll", 2).toString(),
-                )
             }
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val message = runCatching { JSONObject(text) }.getOrNull() ?: return
@@ -782,6 +811,7 @@ class RoomSignaling(private val onEvent: (RoomEvent) -> Unit) {
                         heartbeat?.acknowledge(android.os.SystemClock.elapsedRealtime())
                         return@post
                     }
+                    if (message.optString("type") == "ice-config") latestIceConfig = message
                     room.accept(message)
                     if (onSignal != null) onSignal?.invoke(message)
                     else if (message.optString("type") in listOf("ice-config", "offer", "answer", "ice-candidate")) {
@@ -806,6 +836,11 @@ class RoomSignaling(private val onEvent: (RoomEvent) -> Unit) {
     fun close() {
         fileOrigin = null
         connectedRoomId = null
+        identityStore.clear(identity)
+        identity = null
+        onSignal = null
+        pendingSignals.clear()
+        latestIceConfig = null
         val previous = socket; socket = null
         heartbeatTask?.cancel(false); heartbeatTask = null
         heartbeat?.stop(); heartbeat = null

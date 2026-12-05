@@ -17,6 +17,14 @@ class NativeRoomStateTest {
         room.accept(JSONObject("""{"type":"owner-changed","ownerId":"b"}"""))
         assertTrue(room.peers.last().muted); assertTrue(room.peers.last().owner); assertFalse(room.peers.first().owner)
     }
+    @Test fun rosterDeduplicatesOnlyExactParticipantIdsAndKeepsDistinctDevices() {
+        val room = NativeRoomState()
+        room.accept(JSONObject("""{"type":"joined-room","selfId":"a","participants":[{"id":"a","name":"Same name"},{"id":"a","name":"Same name"},{"id":"b","name":"Same name"}]}"""))
+        assertEquals(listOf("a", "b"), room.peers.map { it.id })
+        room.accept(JSONObject("""{"type":"participant-joined","participant":{"id":"b","name":"Updated"}}"""))
+        assertEquals(2, room.peers.size)
+        assertEquals("Updated", room.peers.last().name)
+    }
     @Test fun duplicateChatIsNotRenderedTwiceAndHistoryBounded() {
         val room = NativeRoomState()
         repeat(205) { room.accept(JSONObject().put("type", "room-chat-message").put("message", JSONObject().put("id", "$it").put("senderName", "Друг").put("text", "тест"))) }

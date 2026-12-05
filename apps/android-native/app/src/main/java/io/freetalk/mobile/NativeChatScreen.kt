@@ -256,10 +256,13 @@ internal fun NativeChatScreen(
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().background(MobileDesign.header).height(66.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             WebIconButton(onClick = onBack) { WebIcon(WebIcons.ArrowBack, "Назад") }
-            ChatAvatar(chat.avatarUrl ?: chat.members.firstOrNull { it.id != user.id }?.avatarUrl, chat.displayTitle(user.id), 40.dp)
+            val chatPeer = chat.members.firstOrNull { it.id != user.id }
+            PresenceAvatar(chat.displayTitle(user.id), chat.avatarUrl ?: chatPeer?.avatarUrl, 40.dp,
+                chatPeer?.presence?.takeIf { chat.type == "direct" && !chat.isSaved })
             Column(Modifier.weight(1f).clickable { showProfile = true }.padding(start = 10.dp)) {
                 MobileText(chat.displayTitle(user.id), localize = chat.isSaved, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                MobileText(if (chat.type == "group") "${chat.members.size} участников" else "@${chat.members.firstOrNull { it.id != user.id }?.username.orEmpty()}", color = MobileDesign.muted, fontSize = 10.sp)
+                MobileText(if (chat.type == "group") "${chat.members.size} участников" else if (chat.isSaved) "Личные заметки"
+                    else presenceLabel(chatPeer?.presence ?: "offline"), color = if (chatPeer?.presence == "online") MobileDesign.green else MobileDesign.muted, fontSize = 10.sp)
             }
             if (!chat.isSaved) WebIconButton(onClick = { activeCall?.let { onJoinCall(it.roomId) } ?: onStartCall() }, modifier = Modifier) {
                 WebIcon(WebIcons.Call, if (activeCall == null) "Начать звонок" else "Вернуться в звонок", tint = MobileDesign.muted)

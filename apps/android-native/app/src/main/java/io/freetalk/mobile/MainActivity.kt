@@ -290,25 +290,36 @@ private fun NativeShell(api: FreeTalkApi, cache: MediaCache, user: SignedInUser,
     var pendingCallInvitees by remember { mutableStateOf<List<String>>(emptyList()) }
     val callStart = remember(user.id) { CallStartGate() }
     var loadRunning by remember { mutableStateOf(false) }
+    var loadRequested by remember { mutableStateOf(false) }
+    val presence = remember(user.id) { AccountPresence() }
     var chatActionRunning by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val load: () -> Unit = {
-        if (!loadRunning) {
+        if (loadRunning) loadRequested = true
+        else {
           loadRunning = true
           if (data == null) refreshing = true
           scope.launch {
-            runCatching { api.loadAccountData() }
-                .onSuccess { data = it; error = "" }
-                .onFailure { error = it.message ?: "Не удалось загрузить данные" }
-            refreshing = false
-            loadRunning = false
+            try {
+                do {
+                    loadRequested = false
+                    runCatching { api.loadAccountData() }
+                        .onSuccess {
+                            val resolved = presence.snapshot(it)
+                            data = resolved
+                            activeChat = activeChat?.let { opened -> resolved.chats.firstOrNull { chat -> chat.id == opened.id } ?: opened }
+                            error = ""
+                        }
+                        .onFailure { error = it.message ?: "Не удалось загрузить данные" }
+                } while (loadRequested)
+            } finally { refreshing = false; loadRunning = false }
           }
         }
         Unit
     }
     val signaling = remember {
-        RoomSignaling { event ->
+        RoomSignaling(nativeContext.applicationContext) { event ->
             mainHandler.post {
                 when (event) {
                     RoomEvent.Connected -> roomStatus = "Сигналинг подключён"
@@ -451,9 +462,11 @@ private fun NativeShell(api: FreeTalkApi, cache: MediaCache, user: SignedInUser,
                 api.applyChatEventToCache(event)
                 api.chatEvents.emit(event)
                 when (event.optString("type")) {
-                    "presence-updated" -> data = data?.copy(friends = data!!.friends.map {
-                        if (it.id == event.optString("userId")) it.copy(presence = event.optString("status", "offline")) else it
-                    })
+                    "presence-updated" -> {
+                        presence.update(event.optString("userId"), event.optString("status", "offline"))
+                        data = data?.let(presence::snapshot)
+                        activeChat = activeChat?.let(presence::chat)
+                    }
                     "message-created" -> {
                         val chatId = event.optString("chatId")
                         val target = data?.chats?.firstOrNull { it.id == chatId }
@@ -467,7 +480,8 @@ private fun NativeShell(api: FreeTalkApi, cache: MediaCache, user: SignedInUser,
                             ) })
                         } else latestLoad()
                     }
-                    "ready", "chat-updated", "history-cleared", "friends-updated" -> latestLoad()
+                    "ready" -> { presence.reconnected(); latestLoad() }
+                    "chat-updated", "history-cleared", "friends-updated" -> latestLoad()
                     "chat-removed" -> {
                         val removed = event.optString("chatId")
                         if (activeChat?.id == removed) activeChat = null
@@ -861,7 +875,9 @@ internal fun ChatsPage(user: SignedInUser, chats: List<ChatSummary>, activeChat:
             }
             items(shown, key = { it.id }) { chat ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MobileDesign.input).combinedClickable(onClick = { activeChat(chat) }, onLongClick = { target = chat }).padding(horizontal = 10.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    MobileAvatar(chat.displayTitle(user.id), chat.avatarUrl ?: chat.members.firstOrNull { it.id != user.id }?.avatarUrl, 42.dp)
+                    val member = chat.members.firstOrNull { it.id != user.id }
+                    PresenceAvatar(chat.displayTitle(user.id), chat.avatarUrl ?: member?.avatarUrl, 42.dp,
+                        member?.presence?.takeIf { chat.type == "direct" && !chat.isSaved })
                     Column(Modifier.weight(1f).padding(start = 16.dp)) {
                         MobileText(chat.displayTitle(user.id), localize = chat.isSaved, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         MobileText(chat.lastMessage ?: "Сообщений пока нет", fontSize = 11.sp, color = MobileDesign.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -950,9 +966,9 @@ internal fun FriendsPage(api: FreeTalkApi, user: SignedInUser, friends: List<Fri
             item { SectionTitle("Ваши друзья") }
             if (friends.isEmpty()) item { EmptyState("Список пуст", "Добавленные друзья появятся здесь") }
             items(friends, key = { it.id }) { friend ->
-                val online = friend.presence != "offline"
+                val online = normalizePresence(friend.presence) == "online"
                 ListCard(
-                    friend.displayName, "@${friend.username} · ${if (online) "В сети" else "Не в сети"}",
+                    friend.displayName, "@${friend.username} · ${presenceLabel(friend.presence)}",
                     friend.displayName.take(1), imageUrl = friend.avatarUrl, online = online,
                 ) { scope.launch { runCatching { api.directChat(friend) }.onSuccess(onChat).onFailure { feedback = it.message ?: "Не удалось открыть чат" } } }
             }

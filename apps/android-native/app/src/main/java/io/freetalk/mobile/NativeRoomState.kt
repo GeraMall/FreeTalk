@@ -44,14 +44,14 @@ class NativeRoomState {
                 startedAt = j.optLong("roomStartedAt", System.currentTimeMillis())
                 activity = j.optJSONObject("activity")?.toString()
                 val list = j.getJSONArray("participants")
-                peers = (0 until list.length()).map { peer(list.getJSONObject(it)) }
+                peers = (0 until list.length()).map { peer(list.getJSONObject(it)) }.distinctBy { it.id }
                 val chat = j.optJSONArray("roomChatMessages")
                 messages = if (chat == null) emptyList() else (0 until chat.length()).map { text(chat.getJSONObject(it)) }.takeLast(200)
             }
             "participant-joined", "participant-updated" -> {
                 val p = peer(j.getJSONObject("participant")); peers = peers.filterNot { it.id == p.id } + p
             }
-            "participants" -> { val list = j.getJSONArray("participants"); peers = (0 until list.length()).map { peer(list.getJSONObject(it)) } }
+            "participants" -> { val list = j.getJSONArray("participants"); peers = (0 until list.length()).map { peer(list.getJSONObject(it)) }.distinctBy { it.id } }
             "participant-left" -> peers = peers.filterNot { it.id == j.optString("participantId") }
             "mute-changed" -> peers = peers.map { if (it.id == j.optString("participantId")) it.copy(muted = j.optBoolean("muted"), deafened = j.optBoolean("deafened")) else it }
             "activity-state" -> activity = j.optJSONObject("activity")?.toString()

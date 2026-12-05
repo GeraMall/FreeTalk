@@ -244,4 +244,13 @@ class FreeTalkApiFlowTest {
             assertNull(error.retryAfterSeconds)
         }
     }
+
+    @Test fun initialChatSnapshotPreservesServerPresenceWithoutInferringInvisibleUsers() {
+        withApi({ request -> when (request.path) {
+            "/api/v1/chats" -> json("""{"chats":[{"id":"chat","type":"direct","members":[{"id":"one","presence":"online"},{"id":"two","presence":"dnd"},{"id":"three","presence":"offline"},{"id":"hidden","presence":"invisible"}]}]}""")
+            else -> json("{}")
+        } }) { api, _, _ ->
+            assertEquals(listOf("online", "dnd", "offline", "offline"), api.loadAccountData().chats.single().members.map { it.presence })
+        }
+    }
 }

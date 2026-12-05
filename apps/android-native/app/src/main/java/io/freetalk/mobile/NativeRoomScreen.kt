@@ -49,10 +49,15 @@ fun NativeRoomScreen(user: SignedInUser, roomId: String, status: String, signali
     val scope = rememberCoroutineScope()
     val state = signaling.room
     var media by remember(roomId) { mutableStateOf<NativeCallMedia?>(null) }
-    LaunchedEffect(media, NativeSettingsStore.revision) { media?.applySettings() }
     var sheet by remember { mutableStateOf<String?>(null) }
     var tabletVisible by remember(roomId) { mutableStateOf(false) }
     var feedback by remember(roomId) { mutableStateOf("") }
+    var startupFailed by remember(roomId) { mutableStateOf(false) }
+    LaunchedEffect(media, NativeSettingsStore.revision) {
+        runCatching { media?.applySettings() }.onFailure {
+            media?.close(); startupFailed = true; feedback = "Не удалось подключить медиа"
+        }
+    }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     val enteredAt = remember(roomId) { System.currentTimeMillis() }
     var pendingInvite by remember { mutableStateOf(false) }
@@ -82,7 +87,8 @@ fun NativeRoomScreen(user: SignedInUser, roomId: String, status: String, signali
         if (media?.videos?.keys?.any { it.endsWith(":screen") } == true) tabletVisible = false
     }
     LaunchedEffect(focus, videos, state.peers) { if (focus?.isAvailable(state.peers, state.selfId, videos) == false) focus = null }
-    LaunchedEffect(media?.connections?.toMap()) { onQuality(when { media?.connections?.values?.any { it.contains("Ошибка") } == true -> "poor"; media?.connections?.values?.any { it.contains("потер", ignoreCase = true) } == true -> "weak"; media?.connections?.values?.any { it == "Подключён" } == true -> "good"; else -> "connecting" }) }
+    val mediaFailed = startupFailed || (media != null && media?.ready != true)
+    LaunchedEffect(media?.connections?.toMap(), mediaFailed) { onQuality(when { mediaFailed || media?.connections?.values?.any { it.contains("Ошибка") } == true -> "poor"; media?.connections?.values?.any { it.contains("потер", ignoreCase = true) } == true -> "weak"; media?.connections?.values?.any { it == "Подключён" } == true -> "good"; else -> "connecting" }) }
     BackHandler(enabled = expanded) { if (focus != null) focus = null else { sheet = null; onMinimize() } }
     val secondary = MobileDesign.muted
     val link = "https://trlka.com/join/$roomId"
@@ -90,7 +96,9 @@ fun NativeRoomScreen(user: SignedInUser, roomId: String, status: String, signali
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     fun startService(extraTypes: Int = 0, action: () -> Unit) {
         if (CallService.afterStart != null) return
-        CallService.afterStart = { runCatching(action).onSuccess { feedback = "" }.onFailure { feedback = it.message ?: "Не удалось подключить медиа" } }
+        CallService.afterStart = { runCatching(action)
+            .onSuccess { startupFailed = false; feedback = "" }
+            .onFailure { startupFailed = media?.ready != true; feedback = "Не удалось подключить медиа" } }
         try {
             context.startForegroundService(Intent(context, CallService::class.java).putExtra("types",
                 (if (android.os.Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0) or extraTypes))
@@ -101,7 +109,10 @@ fun NativeRoomScreen(user: SignedInUser, roomId: String, status: String, signali
         }
     }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        if (allowed) startService { if (media == null) media = NativeCallMedia(context.applicationContext, signaling) }
+        if (allowed) startService { if (media?.ready != true) {
+            media?.close()
+            media = NativeCallMedia(context.applicationContext, signaling)
+        } }
         else feedback = "Разрешите доступ к микрофону, чтобы подключить звук"
     }
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
@@ -131,7 +142,7 @@ fun NativeRoomScreen(user: SignedInUser, roomId: String, status: String, signali
         val previousVolumeStream = activity?.volumeControlStream
         activity?.volumeControlStream = android.media.AudioManager.STREAM_VOICE_CALL
         CallService.onEnd = { latestLeave() }
-        CallService.onStartDenied = { feedback = "Не удалось подключить медиа" }
+        CallService.onStartDenied = { startupFailed = media?.ready != true; feedback = "Не удалось подключить медиа" }
         onDispose {
             if (previousVolumeStream != null) activity.volumeControlStream = previousVolumeStream
             CallService.afterStart = null; CallService.onStartDenied = null; CallService.onEnd = null
@@ -164,7 +175,7 @@ fun NativeRoomScreen(user: SignedInUser, roomId: String, status: String, signali
         contentWindowInsets = if (screenFullscreen) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
         topBar = {
         if (focused == null || cameraStage) CallHeader(conversation?.displayTitle(user.id) ?: "Комната с друзьями",
-            if (media?.connections?.values?.any { it == "Подключён" } == true) "Связь установлена" else if (state.peers.size < 2) "Ожидаем участников" else "Проверяем связь…",
+            if (mediaFailed) "Не удалось подключить медиа" else if (media?.connections?.values?.any { it == "Подключён" } == true) "Связь установлена" else if (state.peers.size < 2) "Ожидаем участников" else "Проверяем связь…",
             if (state.startedAt > 0) "%02d:%02d".format(elapsed / 60, elapsed % 60) else "…",
             onMinimize = { sheet = null; onMinimize() }, onChat = openChat, compact = compact)
     }, bottomBar = {
@@ -184,8 +195,8 @@ fun NativeRoomScreen(user: SignedInUser, roomId: String, status: String, signali
             }
         }
         CallToolbar(
-            muted = media?.muted != false, camera = media?.camera == true, sharing = media?.sharing == true, mediaReady = media != null,
-            onMic = { media?.let { it.changeMuted(!it.muted) } ?: micPermission.launch(Manifest.permission.RECORD_AUDIO) },
+            muted = media?.muted != false, camera = media?.camera == true, sharing = media?.sharing == true, mediaReady = media?.ready == true,
+            onMic = { media?.takeIf { it.ready }?.let { it.changeMuted(!it.muted) } ?: micPermission.launch(Manifest.permission.RECORD_AUDIO) },
             onAudio = { if (android.os.Build.VERSION.SDK_INT >= 31 && context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) bluetoothPermission.launch(Manifest.permission.BLUETOOTH_CONNECT) else sheet = "audio" },
             onCamera = toggleCamera,
             cameraStarting = media?.cameraStarting == true,
@@ -213,9 +224,12 @@ fun NativeRoomScreen(user: SignedInUser, roomId: String, status: String, signali
             }
             if (!screenFullscreen && (feedback.isNotBlank() || media?.error?.isNotBlank() == true))
                 MobileText(feedback.ifBlank { media?.error.orEmpty() }, color = MobileDesign.red, fontSize = 12.sp)
-            if (!screenFullscreen && media != null && state.peers.size > 1 && now - enteredAt > 15_000 &&
-                media?.connections?.values?.none { it == "Подключён" } == true) {
-                WebOutlinedButton(onClick = { media?.retryConnection() }) { MobileText("Повторить подключение") }
+            if (!screenFullscreen && (mediaFailed || (media != null && state.peers.size > 1 && now - enteredAt > 15_000 &&
+                media?.connections?.values?.none { it == "Подключён" } == true))) {
+                WebOutlinedButton(onClick = {
+                    if (media?.ready == true) media?.retryConnection()
+                    else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                }) { MobileText("Повторить подключение") }
             }
             CallParticipants(state.peers, state.selfId, media, hasVideo, focused?.peerId, selectFocus, Modifier.weight(1f),
                 screenFullscreen = screenFullscreen, onFullscreenChat = openChat, directCall = directCall,

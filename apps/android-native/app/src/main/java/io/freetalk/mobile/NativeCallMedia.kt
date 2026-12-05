@@ -19,7 +19,7 @@ import org.webrtc.audio.JavaAudioDeviceModule
 import java.nio.ByteBuffer
 
 class NativeCallMedia(private val context: Context, private val signal: RoomSignaling) {
-    val egl = EglBase.create()
+    lateinit var egl: EglBase; private set
     private val main = Handler(Looper.getMainLooper())
     private val trace = CallDiagnostics.begin(signal.fileOrigin)
     private val audioManager = context.getSystemService(AudioManager::class.java)
@@ -29,23 +29,25 @@ class NativeCallMedia(private val context: Context, private val signal: RoomSign
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
         .setOnAudioFocusChangeListener { change -> if (change < 0) post { changeMuted(true); error = "Микрофон выключен: звук занят другим звонком" } }.build()
-    private val module: JavaAudioDeviceModule
-    private val factory: PeerConnectionFactory
-    private var audioSource: AudioSource
-    private var audio: AudioTrack
+    private lateinit var module: JavaAudioDeviceModule
+    private lateinit var factory: PeerConnectionFactory
+    private lateinit var audioSource: AudioSource
+    private lateinit var audio: AudioTrack
     private var processingKey = ""
     private var inputPreference = ""
     private var outputPreference = ""
     @Volatile private var pushToTalk = false
     private val microphoneGate = NativeMicrophoneGate()
     @Volatile private var transmitting = false
+    @Volatile private var captureMuted = true
     @Volatile internal var microphoneFrames = 0; private set
     private var lastOutputGain = -1.0
     private var stopped = false
     @Volatile private var lastSpeechAt = 0L
     @Volatile private var microphoneLevel = 0f
     var levels by mutableStateOf(emptyMap<String, Float>()); private set
-    var muted by mutableStateOf(false); private set
+    var ready by mutableStateOf(false); private set
+    var muted by mutableStateOf(true); private set
     var deafened by mutableStateOf(false); private set
     private var mutedBeforeDeafen = false
     var camera by mutableStateOf(false); private set
@@ -66,6 +68,7 @@ class NativeCallMedia(private val context: Context, private val signal: RoomSign
     private var cameraAttempt = 0
     private var captureGeneration = 0L
     private var cameraTimeout: Runnable? = null
+    private val receiveSignal: (JSONObject) -> Unit = { message -> post { accept(message) } }
     private data class Capture(val capturer: VideoCapturer, val source: VideoSource, val helper: SurfaceTextureHelper, val track: VideoTrack)
     private data class SenderBinding(val sender: RtpSender, val transceiver: RtpTransceiver)
     private class Peer(val pc: PeerConnection) {
@@ -82,7 +85,9 @@ class NativeCallMedia(private val context: Context, private val signal: RoomSign
         var lastRtpSnapshotAt = 0L
     }
     init {
+      try {
         trace.event("media-initializing")
+        egl = EglBase.create()
         audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
         selectDefaultRoute()
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions())
@@ -91,7 +96,7 @@ class NativeCallMedia(private val context: Context, private val signal: RoomSign
             .setAudioBufferCallback { buffer, _, _, _, bytes, timestamp ->
                 val now = android.os.SystemClock.elapsedRealtime()
                 transmitting = microphoneGate.process(buffer, bytes, now, NativeSettingsStore.number("vadThreshold", .015),
-                    NativeSettingsStore.string("transmissionMode", "voice-activation"), pushToTalk, muted || deafened,
+                    NativeSettingsStore.string("transmissionMode", "voice-activation"), pushToTalk, captureMuted,
                     NativeSettingsStore.boolean("typingAttenuation") && now < NativeSettingsStore.typingUntil,
                     NativeSettingsStore.boolean("comfortNoise", false))
                 microphoneLevel = (microphoneGate.level * 3.2f).coerceIn(0f, 1f)
@@ -107,14 +112,31 @@ class NativeCallMedia(private val context: Context, private val signal: RoomSign
         audioSource = configuredAudioSource()
         audio = factory.createAudioTrack("microphone", audioSource)
         applySettings()
-        if (audioManager.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) changeMuted(true)
-        signal.onSignal = ::accept
-        signal.pendingSignals.toList().forEach(::accept); signal.pendingSignals.clear()
+        val audioFocusGranted = audioManager.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        signal.onSignal = receiveSignal
+        val pending = signal.pendingSignals.toList()
+        signal.pendingSignals.clear()
+        signal.latestIceConfig?.let(::accept)
+        pending.forEach(::accept)
         signal.room.peers.filter { it.id != signal.room.selfId }.forEach { ensure(it.id) }
-        main.post { stats.run() }
+        ready = true
+        changeMuted(!audioFocusGranted)
+        post { stats.run() }
         trace.event("media-ready")
+      } catch (failure: Exception) {
+        trace.event("media-start-failed", value = failure.javaClass.simpleName)
+        close()
+        throw failure
+      }
     }
-    private fun post(action: () -> Unit) { main.post { if (!stopped) action() } }
+    private fun fail(failure: Exception) {
+        trace.event("media-failed", value = failure.javaClass.simpleName)
+        close()
+        error = "Не удалось подключить медиа"
+    }
+    private fun post(action: () -> Unit) { main.post {
+        if (!stopped) try { action() } catch (failure: Exception) { fail(failure) }
+    } }
     private fun observer(failure: (String?) -> Unit, success: () -> Unit) = object : SdpObserver {
         override fun onCreateSuccess(sdp: SessionDescription?) {}
         override fun onSetSuccess() = post(success)
@@ -165,8 +187,10 @@ class NativeCallMedia(private val context: Context, private val signal: RoomSign
             override fun onTrack(transceiver: RtpTransceiver) {
                 // Capture these from the observer. getTransceivers() disposes the Java
                 // wrappers returned by addTransceiver() in the bundled WebRTC SDK.
-                val mid = transceiver.mid
-                val track = transceiver.receiver.track()
+                if (stopped) return
+                val received = try { transceiver.mid to transceiver.receiver.track() }
+                    catch (failure: Exception) { post { throw failure }; return }
+                val (mid, track) = received
                 post {
                     if (track is VideoTrack) {
                         val p = peers[id] ?: return@post
@@ -230,7 +254,7 @@ class NativeCallMedia(private val context: Context, private val signal: RoomSign
                     PeerConnection.IceServer.builder(if (urls == null) listOf(s.getString("urls")) else (0 until urls.length()).map { urls.getString(it) })
                         .setUsername(s.optString("username")).setPassword(s.optString("credential")).createIceServer()
                 }
-                val changed = updated != ice
+                val changed = !sameIceServers(updated, ice)
                 ice = updated
                 trace.event("ice-config", value = if (ice.any { s -> s.urls.any { it.startsWith("turn:") || it.startsWith("turns:") } }) "TURN-available" else "STUN-only")
                 if (changed) peers.forEach { (id, p) ->
@@ -387,12 +411,16 @@ class NativeCallMedia(private val context: Context, private val signal: RoomSign
         }
     })
     // Hard mute can disable the track; VAD/PTT/typing keep capture alive and gate PCM.
-    private fun updateMicrophoneGate() { audio.setEnabled(!muted && !deafened) }
+    private fun updateMicrophoneGate() {
+        captureMuted = stopped || muted || deafened
+        if (::audio.isInitialized) audio.setEnabled(!captureMuted)
+    }
     private fun outputGain(): Double = NativeSettingsStore.number("outputVolume", .85) *
         (if (NativeSettingsStore.boolean("echoDucking") && transmitting && !muted && android.os.SystemClock.elapsedRealtime() - lastSpeechAt < 400)
             NativeSettingsStore.number("echoDuckingLevel", .4) else 1.0)
-    fun pushToTalk(value: Boolean) { pushToTalk = value; updateMicrophoneGate() }
+    fun pushToTalk(value: Boolean) { if (!stopped) { pushToTalk = value; updateMicrophoneGate() } }
     fun applySettings() {
+        if (stopped) return
         val selectedInput = NativeSettingsStore.string("inputDeviceId")
         if (selectedInput != inputPreference) {
             module.setPreferredInputDevice(audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull { "native:${it.id}" == selectedInput })
@@ -424,14 +452,18 @@ class NativeCallMedia(private val context: Context, private val signal: RoomSign
         peers.values.forEach { peer -> peer.pc.receivers.forEach { receiver ->
             (receiver.track() as? AudioTrack)?.setEnabled(!deafened)
         } }
-        signal.send(JSONObject().put("type", "mute-changed").put("muted", muted).put("deafened", deafened))
+        val state = JSONObject().put("type", "mute-changed").put("muted", muted).put("deafened", deafened)
+        signal.room.accept(JSONObject(state.toString()).put("participantId", signal.room.selfId))
+        signal.send(state)
     }
     fun changeMuted(value: Boolean) {
+        if (stopped) return
         if (!value && deafened) deafened = false
         muted = value
         publishAudioState()
     }
     fun changeDeafened(value: Boolean) {
+        if (stopped) return
         if (value == deafened) return
         if (value) { mutedBeforeDeafen = muted; muted = true } else muted = mutedBeforeDeafen
         deafened = value
@@ -654,25 +686,34 @@ class NativeCallMedia(private val context: Context, private val signal: RoomSign
                     speaking = (speaking - id) + (if (level > 0.015f) setOf(id) else emptySet())
                 }
             } }
-            main.postDelayed(this, 350)
+            main.postDelayed({ post { run() } }, 350)
         }
     }
     fun close() {
         if (stopped) return
         trace.event("media-closed")
-        stopped = true; signal.onSignal = null; main.removeCallbacksAndMessages(null)
+        // Close capture before any other cleanup: even partial startup must not leak audio.
+        captureMuted = true; muted = true; ready = false; transmitting = false
+        if (::audio.isInitialized) runCatching { audio.setEnabled(false) }
+        signal.room.accept(JSONObject().put("type", "mute-changed").put("participantId", signal.room.selfId).put("muted", true).put("deafened", deafened))
+        stopped = true
+        if (signal.onSignal === receiveSignal) signal.onSignal = null
+        main.removeCallbacksAndMessages(null)
         videos = emptyMap()
         NativeSettingsStore.inputLevel = 0f
-        peers.values.forEach { it.operations.close(); it.pc.close() }; peers.clear()
-        captures.keys.toList().forEach(::stopCapture)
-        audio.dispose(); audioSource.dispose(); factory.dispose(); module.release()
-        if (Build.VERSION.SDK_INT >= 31) {
+        peers.values.forEach { runCatching { it.operations.close() }; runCatching { it.pc.close() } }; peers.clear()
+        captures.keys.toList().forEach { runCatching { stopCapture(it) } }
+        if (::audio.isInitialized) runCatching { audio.dispose() }
+        if (::audioSource.isInitialized) runCatching { audioSource.dispose() }
+        if (::factory.isInitialized) runCatching { factory.dispose() }
+        if (::module.isInitialized) runCatching { module.release() }
+        runCatching { if (Build.VERSION.SDK_INT >= 31) {
             if (previousDevice == null || !audioManager.setCommunicationDevice(previousDevice)) audioManager.clearCommunicationDevice()
         }
-        else { audioManager.stopBluetoothSco(); audioManager.isSpeakerphoneOn = previousSpeaker }
-        audioManager.mode = previousMode
-        audioManager.abandonAudioFocusRequest(focus)
+        else { audioManager.stopBluetoothSco(); audioManager.isSpeakerphoneOn = previousSpeaker } }
+        runCatching { audioManager.mode = previousMode }
+        runCatching { audioManager.abandonAudioFocusRequest(focus) }
         // Release the root context after Compose has released the room's renderers.
-        main.post { egl.release() }
+        if (::egl.isInitialized) main.post { runCatching { egl.release() } }
     }
 }
