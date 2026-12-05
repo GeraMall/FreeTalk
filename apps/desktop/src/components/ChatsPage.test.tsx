@@ -1986,6 +1986,9 @@ describe('download receipts', () => {
         'Не удалось найти скачанный файл. Возможно, он перемещён или удалён.',
       );
       expect(accountClient.streamChatFile).toHaveBeenCalledOnce();
+      fireEvent.click(again.getByRole('button', { name: 'Скачать повторно: report.pdf' }));
+      await waitFor(() => expect(bridge.finish).toHaveBeenCalledTimes(2));
+      expect(again.queryByRole('alert')).toBeNull();
     } finally {
       accountClient.user = previousUser;
       if (originalBridge) Object.defineProperty(window, 'trlkaLinuxDesktop', originalBridge);
