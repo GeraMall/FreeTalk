@@ -484,7 +484,7 @@ export function SettingsPanel({
                       <div>
                         <h3>{t('Язык программы')}</h3>
                         <p className="settings-section-description">
-                          {t('Язык изменится после перезапуска.')}
+                          {t('Язык применяется сразу.')}
                         </p>
                       </div>
                     </div>
