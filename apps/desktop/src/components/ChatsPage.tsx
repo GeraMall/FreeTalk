@@ -1,4 +1,5 @@
 import { clipboardPng } from '../lib/clipboard-image';
+import { useMessageCopySelection } from '../lib/message-copy-selection';
 import { currentFileLimit, fileLimitLabel } from '../lib/subscription-state';
 import { useSubscription } from '../lib/subscription';
 import { appLanguage, formatChatCallLabel, t } from '../lib/app-language';
@@ -2284,6 +2285,7 @@ export interface MessageContextState {
   y: number;
   expanded: boolean;
   pickerOnly?: boolean;
+  selectedText?: string;
 }
 
 function openChatLink(event: ReactMouseEvent<HTMLAnchorElement>) {
@@ -2564,7 +2566,7 @@ export function MessageList({
     message: MessageItem,
     x: number,
     y: number,
-    options: { expanded?: boolean; pickerOnly?: boolean } = {},
+    options: { expanded?: boolean; pickerOnly?: boolean; selectedText?: string } = {},
   ) => {
     const width = 286;
     const height = message.kind === 'system' || message.kind === 'call' ? 260 : 380;
@@ -2574,6 +2576,7 @@ export function MessageList({
       y: Math.max(10, Math.min(y, window.innerHeight - height - 10)),
       expanded: options.expanded ?? false,
       pickerOnly: options.pickerOnly,
+      selectedText: options.selectedText,
     });
   };
 
@@ -2598,12 +2601,14 @@ export function MessageList({
     });
   };
 
-  const copyMessages = async (items: MessageItem[]) => {
-    const text = items
-      .filter((message) => !message.metadata?.deleted && !message.deleted_at)
-      .map((message) => message.body)
-      .filter(Boolean)
-      .join('\n');
+  const copyMessages = async (items: MessageItem[], selectedText?: string) => {
+    const text =
+      selectedText ??
+      items
+        .filter((message) => !message.metadata?.deleted && !message.deleted_at)
+        .map((message) => message.body)
+        .filter(Boolean)
+        .join('\n');
     if (!text) return;
     try {
       if (navigator.clipboard?.writeText) {
@@ -3030,7 +3035,7 @@ export function MessageList({
               }}
               onCopy={() => {
                 if (isPhotoMessage(contextMenu.message)) void copyPhoto(contextMenu.message);
-                else void copyMessages([contextMenu.message]);
+                else void copyMessages([contextMenu.message], contextMenu.selectedText);
                 setContextMenu(undefined);
               }}
               onForward={() => {
@@ -3284,7 +3289,7 @@ function MessageBubble({
     message: MessageItem,
     x: number,
     y: number,
-    options?: { expanded?: boolean; pickerOnly?: boolean },
+    options?: { expanded?: boolean; pickerOnly?: boolean; selectedText?: string },
   ): void;
   quickReactions: string[];
   onToggleReaction(emoji: string, remove?: boolean): void;
@@ -3292,6 +3297,7 @@ function MessageBubble({
   onForward(): void;
   onRevealMessage(messageId: string): void;
 }) {
+  const { capturePointerSelection, takeSelection } = useMessageCopySelection();
   const longPressTimerRef = useRef<number | undefined>(undefined);
   const longPressStartRef = useRef<{ x: number; y: number } | undefined>(undefined);
   const longPressTriggeredRef = useRef(false);
@@ -3313,9 +3319,9 @@ function MessageBubble({
   );
   const isPlainText = message.kind === 'text' && !gif && !isInvite;
   const canEdit = own && message.kind === 'text' && !gif && !deleted;
-  const openContext = (x: number, y: number) => {
+  const openContext = (x: number, y: number, selectedText?: string) => {
     if (deleted) return;
-    onContextMenu(message, x, y);
+    onContextMenu(message, x, y, { selectedText });
   };
   const cancelLongPress = () => {
     if (longPressTimerRef.current !== undefined) window.clearTimeout(longPressTimerRef.current);
@@ -3328,6 +3334,7 @@ function MessageBubble({
       className={`message-bubble-row ${own ? 'own' : 'remote'} ${grouped ? 'grouped' : ''}${selected ? ' selected' : ''}`}
       tabIndex={deleted ? undefined : 0}
       aria-selected={selected || undefined}
+      onPointerDownCapture={capturePointerSelection}
       onPointerDown={(event) => {
         if (deleted || event.pointerType === 'mouse' || event.button !== 0) return;
         cancelLongPress();
@@ -3354,13 +3361,17 @@ function MessageBubble({
       }}
       onContextMenu={(event) => {
         event.preventDefault();
-        openContext(event.clientX, event.clientY);
+        openContext(event.clientX, event.clientY, takeSelection(event.currentTarget));
       }}
       onKeyDown={(event) => {
         if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
         event.preventDefault();
         const rect = event.currentTarget.getBoundingClientRect();
-        openContext(rect.left + Math.min(rect.width, 150), rect.top + 24);
+        openContext(
+          rect.left + Math.min(rect.width, 150),
+          rect.top + 24,
+          takeSelection(event.currentTarget, false),
+        );
       }}
     >
       {!grouped && (
@@ -4509,14 +4520,21 @@ function MessageEventRow({
   message: MessageItem;
   selected: boolean;
   children: ReactNode;
-  onContextMenu(message: MessageItem, x: number, y: number): void;
+  onContextMenu(
+    message: MessageItem,
+    x: number,
+    y: number,
+    options?: { selectedText?: string },
+  ): void;
   onReply(): void;
   onForward(): void;
 }) {
+  const { capturePointerSelection, takeSelection } = useMessageCopySelection();
   const longPressTimerRef = useRef<number | undefined>(undefined);
   const longPressStartRef = useRef<{ x: number; y: number } | undefined>(undefined);
   const longPressTriggeredRef = useRef(false);
-  const openContext = (x: number, y: number) => onContextMenu(message, x, y);
+  const openContext = (x: number, y: number, selectedText?: string) =>
+    onContextMenu(message, x, y, { selectedText });
   const cancelLongPress = () => {
     if (longPressTimerRef.current !== undefined) window.clearTimeout(longPressTimerRef.current);
     longPressTimerRef.current = undefined;
@@ -4528,6 +4546,7 @@ function MessageEventRow({
       className={`message-event-row${selected ? ' selected' : ''}`}
       tabIndex={0}
       aria-selected={selected || undefined}
+      onPointerDownCapture={capturePointerSelection}
       onPointerDown={(event) => {
         if (event.pointerType === 'mouse' || event.button !== 0) return;
         cancelLongPress();
@@ -4554,13 +4573,17 @@ function MessageEventRow({
       }}
       onContextMenu={(event) => {
         event.preventDefault();
-        openContext(event.clientX, event.clientY);
+        openContext(event.clientX, event.clientY, takeSelection(event.currentTarget));
       }}
       onKeyDown={(event) => {
         if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
         event.preventDefault();
         const rect = event.currentTarget.getBoundingClientRect();
-        openContext(rect.left + Math.min(rect.width, 150), rect.top + 24);
+        openContext(
+          rect.left + Math.min(rect.width, 150),
+          rect.top + 24,
+          takeSelection(event.currentTarget, false),
+        );
       }}
     >
       <div
