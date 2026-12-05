@@ -112,7 +112,7 @@ data class AccountData(
     val devices: List<AccountDevice>,
 )
 
-class ApiException(val code: String, message: String, val status: Int) : IllegalStateException(message)
+class ApiException(val code: String, message: String, val status: Int, val retryAfterSeconds: Int? = null) : IllegalStateException(message)
 
 internal data class ServiceEntry(val id: String, val body: String, val author: String, val createdAt: String)
 
@@ -590,6 +590,7 @@ class FreeTalkApi internal constructor(private val sessions: RefreshTokenStore, 
             json.optString("code", "REQUEST_FAILED"),
             json.optString("message", "Ошибка сервера (${response.code})"),
             response.code,
+            recoveryRetryAfter(response.header("Retry-After"), json.opt("retryAfterSeconds").takeUnless { it == JSONObject.NULL } ?: json.opt("retryAfter")),
         )
         json
     }
