@@ -17,6 +17,22 @@ const room = 'ABCDEFGH2345';
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, '0')}`;
 
 describe('RoomManager', () => {
+  it('publishes only the server-authorized Plus badge and updates an expired/revoked badge', () => {
+    const manager = new RoomManager(),
+      first = Object.assign(new FakeConnection(), { hasPlus: true }),
+      second = new FakeConnection();
+    manager.create(room, id(1), 'session-123456789', 'One', first, undefined, id(91));
+    manager.join(room, id(2), 'session-223456789', 'Two', second, undefined, id(92));
+    expect(first.messages.find((message) => message.type === 'joined-room')).toMatchObject({
+      participants: [{ hasPlus: true }],
+    });
+    expect(manager.registeredAccountIds().sort()).toEqual([id(91), id(92)]);
+    manager.refreshPlusBadges(new Map([[id(91), false]]));
+    expect(second.messages.at(-1)).toMatchObject({
+      type: 'participant-updated',
+      participant: { id: id(1), hasPlus: false },
+    });
+  });
   it('sends the limits attached by server authorization only to the joining account', () => {
     const manager = new RoomManager(),
       first = Object.assign(new FakeConnection(), {

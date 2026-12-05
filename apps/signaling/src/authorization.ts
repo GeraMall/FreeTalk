@@ -15,6 +15,7 @@ export type RoomAuthorization =
       canAccessStore?: boolean;
       isAdult?: boolean;
       planLimits?: PlanLimits;
+      hasPlus?: boolean;
     }
   | { allowed: false; reason?: string };
 
@@ -62,6 +63,8 @@ export async function authorizeRoom(
       if (!parsed.success) return { allowed: false, reason: 'AUTH_UNAVAILABLE' };
       result.planLimits = parsed.data;
     }
+    if ('hasPlus' in result && result.hasPlus !== undefined && typeof result.hasPlus !== 'boolean')
+      return { allowed: false, reason: 'AUTH_UNAVAILABLE' };
     return result;
   } catch {
     return { allowed: false, reason: 'AUTH_UNAVAILABLE' };
@@ -112,5 +115,36 @@ export async function getRegisteredProfile(userId: string) {
     },
   );
   if (!response.ok) return null;
-  return (await response.json()) as { displayName: string; avatar?: string; isAdult?: boolean };
+  return (await response.json()) as {
+    displayName: string;
+    avatar?: string;
+    isAdult?: boolean;
+    hasPlus?: boolean;
+  };
+}
+
+export async function getRegisteredPlusBadges(userIds: string[]) {
+  if (!apiUrl || !internalSecret || !userIds.length) return null;
+  try {
+    const response = await fetch(apiUrl + '/v1/internal/users/plus-badges', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-freetalk-internal-secret': internalSecret },
+      body: JSON.stringify({ userIds }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) return null;
+    const result = (await response.json()) as {
+      badges?: Array<{ userId: string; hasPlus: boolean }>;
+    };
+    if (!Array.isArray(result.badges)) return null;
+    const allowed = new Set(userIds),
+      values = new Map<string, boolean>(userIds.map((id) => [id, false]));
+    for (const row of result.badges) {
+      if (!row || !allowed.has(row.userId) || typeof row.hasPlus !== 'boolean') return null;
+      values.set(row.userId, row.hasPlus);
+    }
+    return values;
+  } catch {
+    return null;
+  }
 }

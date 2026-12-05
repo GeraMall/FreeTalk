@@ -10,12 +10,12 @@
     "apiBuild": "passed",
     "changedFilesLint": "passed",
     "apiTests": {
-      "files": 37,
-      "passed": 221
+      "files": 40,
+      "passed": 231
     },
     "signalingTests": {
-      "files": 9,
-      "passed": 52
+      "files": 10,
+      "passed": 55
     },
     "protocolTests": {
       "files": 11,
@@ -98,5 +98,48 @@
     "snapshotSHA256": "87e2e0666c18a12cad6d973b47dd242d1d77a3edcbcdd8abff3ec7004a56c539",
     "grantExecuted": false,
     "provenance": "Read-only exact-cutoff reconstruction; UUIDs stay private"
+  },
+  "publicBadgeIntegration": {
+    "passed": true,
+    "checks": [
+      "Basic defaults and truthful unavailable checkout",
+      "No self-grant and Basic size bound",
+      "Legacy multipart enforces the actual Basic byte limit",
+      "True lifetime grant with NULL expiry, exact Plus limits, audit",
+      "Public self/profile/friends/chat-member badges are server-derived booleans without private subscription fields; internal batch requires secret",
+      "Bounded chunks, exact offsets, account/chat binding, idempotent finalize",
+      "8388625 bytes streamed and SHA256 verified without whole-file buffering",
+      "Authorized cross-chunk Range response",
+      "Already-issued ticket respects membership revocation",
+      "Already-issued ticket respects session revocation",
+      "Expired ticket cannot authorize a download",
+      "Revoke/expiry cannot continue oversized upload; cancellation",
+      "One-shot reviewed snapshot grants all existing accounts including unverified, excludes deleted and later accounts, and is idempotent",
+      "2 GiB global quota includes completed data and pending reservations",
+      "Public Plus badge disappears after revoke and after finite-term expiry",
+      "Lifetime grant can be revoked explicitly; campaign retry does not resurrect revoked access",
+      "Database rejects fake infinite finite-term expiry"
+    ],
+    "fileSize": 8388625,
+    "elapsedMs": 4943,
+    "lifetimeBatch": {
+      "snapshotCount": 5,
+      "granted": 5,
+      "newAccountsIncluded": false,
+      "unverifiedIncluded": true,
+      "deletedExcluded": true
+    },
+    "productionTraffic": false
+  },
+  "mirrorEvidence": {
+    "unitTestsPassed": 8,
+    "checks": [
+      "root-owned non-writable matching receipt",
+      "bounded timeout without message",
+      "no row lock while waiting",
+      "reauthentication before publication",
+      "revoked plan rejected after mirror"
+    ],
+    "isolatedLinuxIntegration": "Owned by the HA task; still pending at this source commit"
   }
 }

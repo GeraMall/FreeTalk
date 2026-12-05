@@ -9,6 +9,7 @@ import {
 } from '@simplewebauthn/server';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { activePlusBadgeSQL } from './plus-badge.js';
 import { issueSession, publicUser, type AuthenticatedUser, type UserRow } from './auth-service.js';
 import { db, transaction } from './db.js';
 import { randomToken, tokenHash, verifyPassword } from './security.js';
@@ -212,7 +213,7 @@ export function registerPasskeyRoutes(app: FastifyInstance, requireUser: Require
       }).catch(() => null);
       if (!verified?.verified) return null;
       const users = await client.query<UserRow>(
-        'SELECT * FROM users WHERE id=$1 AND deleted_at IS NULL AND email_verified_at IS NOT NULL FOR SHARE',
+        `SELECT users.*,${activePlusBadgeSQL('users.id')} AS has_plus FROM users WHERE id=$1 AND deleted_at IS NULL AND email_verified_at IS NOT NULL FOR SHARE`,
         [key.user_id],
       );
       const user = users.rows[0];

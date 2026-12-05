@@ -1,5 +1,6 @@
 import { registerAppearance } from './appearance.js';
 import { apiRequestLogSerializer } from './request-log.js';
+import { activePlusBadgeSQL } from './plus-badge.js';
 import { readSubscription, registerSubscriptions } from './subscriptions.js';
 import { pruneChatFileUploads } from './chat-file-uploads.js';
 import { registerChatInteractions } from './chat-interactions.js';
@@ -408,7 +409,7 @@ app.post(
     )
       return reply.code(403).send({ code: 'CAPTCHA_REQUIRED', message: 'Пройдите CAPTCHA' });
     const found = await db.query<UserRow>(
-      `SELECT * FROM users WHERE (email=$1 OR username=$1) AND deleted_at IS NULL`,
+      `SELECT users.*,${activePlusBadgeSQL('users.id')} AS has_plus FROM users WHERE (email=$1 OR username=$1) AND deleted_at IS NULL`,
       [login],
     );
     const user = found.rows[0];
@@ -575,7 +576,7 @@ app.patch('/v1/me', async (request, reply) => {
     `UPDATE users SET display_name=COALESCE($1,display_name), username=COALESCE($2,username),
      bio=CASE WHEN $3::boolean THEN $4 ELSE bio END,
      username_changed_at=CASE WHEN $2 IS NULL THEN username_changed_at ELSE now() END, updated_at=now()
-     WHERE id=$5 RETURNING *`,
+     WHERE id=$5 RETURNING *,${activePlusBadgeSQL('users.id')} AS has_plus`,
     [
       input.displayName ?? null,
       input.username ?? null,
@@ -819,7 +820,8 @@ app.post(
       return reply.code(429).send({ allowed: false, reason: 'RATE_LIMITED' });
     if (registered?.call?.allowed === false)
       return reply.code(403).send({ allowed: false, reason: 'ROOM_ACCESS_DENIED' });
-    if (registered)
+    if (registered) {
+      const entitlement = await readSubscription(registered.user.user_id);
       return {
         allowed: true,
         kind: 'registered',
@@ -830,8 +832,10 @@ app.post(
         avatar: publicAvatarUrl(registered.user.user_id, registered.user.has_avatar),
         callScope: registered.call?.chat_type ?? undefined,
         groupOwnerId: registered.call?.group_owner_id ?? undefined,
-        planLimits: (await readSubscription(registered.user.user_id)).limits,
+        planLimits: entitlement.limits,
+        hasPlus: entitlement.subscription.plan === 'plus',
       };
+    }
     return reply.code(403).send({ allowed: false, reason: 'REGISTERED_ONLY' });
   },
 );
@@ -1017,8 +1021,9 @@ app.get(
       display_name: string;
       has_avatar: boolean;
       is_adult: boolean;
+      has_plus: boolean;
     }>(
-      `SELECT display_name,(birth_date IS NOT NULL AND birth_date <= (CURRENT_DATE - INTERVAL '18 years')::date) AS is_adult,avatar_data IS NOT NULL AS has_avatar
+      `SELECT display_name,(birth_date IS NOT NULL AND birth_date <= (CURRENT_DATE - INTERVAL '18 years')::date) AS is_adult,avatar_data IS NOT NULL AS has_avatar,${activePlusBadgeSQL('users.id')} AS has_plus
        FROM users WHERE id=$1 AND deleted_at IS NULL`,
       [id],
     );
@@ -1026,8 +1031,44 @@ app.get(
     return {
       displayName: result.rows[0].display_name,
       isAdult: result.rows[0].is_adult === true,
+      hasPlus: result.rows[0].has_plus === true,
       avatar: publicAvatarUrl(id, result.rows[0].has_avatar),
     };
+  },
+);
+
+app.post(
+  '/v1/internal/users/plus-badges',
+  { config: { rateLimit: false } },
+  async (request, reply) => {
+    const secret = request.headers['x-freetalk-internal-secret'];
+    if (typeof secret !== 'string' || !secureSecretEqual(secret, env.INTERNAL_SIGNALING_SECRET))
+      return reply.code(401).send({ ok: false });
+    const { userIds } = z
+      .object({ userIds: z.array(z.string().uuid()).min(1).max(1000) })
+      .parse(request.body);
+    const result = await db.query<{ id: string; has_plus: boolean }>(
+      `SELECT users.id,${activePlusBadgeSQL('users.id')} AS has_plus FROM users WHERE id=ANY($1::uuid[]) AND deleted_at IS NULL`,
+      [[...new Set(userIds)]],
+    );
+    return reply.header('cache-control', 'private,no-store').send({
+      badges: result.rows.map((row) => ({ userId: row.id, hasPlus: row.has_plus === true })),
+    });
+  },
+);
+
+app.post(
+  '/v1/internal/subscriptions/refresh',
+  { config: { rateLimit: false } },
+  async (request, reply) => {
+    const secret = request.headers['x-freetalk-internal-secret'];
+    if (typeof secret !== 'string' || !secureSecretEqual(secret, env.INTERNAL_SIGNALING_SECRET))
+      return reply.code(401).send({ ok: false });
+    const { userIds } = z
+      .object({ userIds: z.array(z.string().uuid()).min(1).max(1000) })
+      .parse(request.body);
+    chatRealtimeHub.publish([...new Set(userIds)], { type: 'subscription-changed' });
+    return { ok: true };
   },
 );
 

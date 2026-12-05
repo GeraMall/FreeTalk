@@ -85,6 +85,7 @@ export const participantCardDecorationSchema = z.enum([
 
 export const participantSchema = z.object({
   id: z.string().uuid(),
+  hasPlus: z.boolean().optional(),
   accountId: z.string().uuid().optional(),
   name: z.string().regex(DISPLAY_NAME_PATTERN),
   avatar: avatarSchema.optional(),
@@ -601,6 +602,7 @@ export const chatRealtimeServerMessageSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('history-cleared'), chatId: z.string().uuid() }),
   z.object({ type: z.literal('friends-updated') }),
+  z.object({ type: z.literal('subscription-changed') }),
   z.object({
     type: z.literal('message-reactions-updated'),
     chatId: z.string().uuid(),

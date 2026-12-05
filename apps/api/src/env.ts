@@ -27,6 +27,9 @@ const envSchema = z
     EMAIL_FROM: z.string().default('Trlka <noreply@localhost>'),
     SUPPORT_EMAIL: z.string().email().optional(),
     CHAT_UPLOAD_STORAGE_DIR: z.string().min(1).optional(),
+    CHAT_UPLOAD_REQUIRE_MIRROR: booleanString,
+    CHAT_UPLOAD_MIRROR_REQUEST_DIR: z.string().min(1).optional(),
+    CHAT_UPLOAD_MIRROR_RECEIPT_DIR: z.string().min(1).optional(),
     CHAT_UPLOAD_STORAGE_MAX_BYTES: z.coerce
       .number()
       .int()
@@ -49,6 +52,17 @@ const envSchema = z
     APNS_VOIP_TOPIC: z.literal('com.trlka.ios.voip').default('com.trlka.ios.voip'),
   })
   .superRefine((value, context) => {
+    if (
+      value.CHAT_UPLOAD_REQUIRE_MIRROR &&
+      (!value.CHAT_UPLOAD_STORAGE_DIR ||
+        !value.CHAT_UPLOAD_MIRROR_REQUEST_DIR ||
+        !value.CHAT_UPLOAD_MIRROR_RECEIPT_DIR)
+    )
+      context.addIssue({
+        code: 'custom',
+        path: ['CHAT_UPLOAD_REQUIRE_MIRROR'],
+        message: 'Required upload mirroring needs storage, request and root receipt directories',
+      });
     const appleCredentials = [value.APNS_TEAM_ID, value.APNS_KEY_ID, value.APNS_PRIVATE_KEY_PATH];
     if (appleCredentials.some(Boolean) && !appleCredentials.every(Boolean)) {
       context.addIssue({

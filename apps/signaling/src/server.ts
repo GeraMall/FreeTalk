@@ -11,6 +11,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { RoomError, RoomManager, type PeerConnection } from './room-manager.js';
 import { RoomChatFiles } from './room-chat-files.js';
 import { getIceConfig } from './turn.js';
+import { refreshActivePlusBadges } from './plus-badge-refresh.js';
 import {
   assertAuthorizationConfigured,
   authorizeRoom,
@@ -29,6 +30,16 @@ if (process.env.LOCAL_TURN_URLS) void getIceConfig().catch(() => undefined);
 const port = Number(process.env.PORT ?? 8787);
 const allowedOrigin = process.env.ALLOWED_ORIGIN ?? '*';
 const manager = new RoomManager();
+let refreshingBadges = false;
+const plusBadgeTimer = setInterval(() => {
+  if (refreshingBadges) return;
+  refreshingBadges = true;
+  void refreshActivePlusBadges(manager)
+    .catch(() => console.warn('Plus badge refresh failed; retaining the last known badges'))
+    .finally(() => {
+      refreshingBadges = false;
+    });
+}, 60_000).unref();
 const roomFiles = new RoomChatFiles(
   (token) => manager.roomChatAccess(token),
   (room) => manager.roomSize(room) > 0,
@@ -258,6 +269,7 @@ sockets.on('connection', (socket, request) => {
           connection.pokerFlow = message.pokerFlow;
           connection.propertyRules = message.propertyRules;
           connection.propertyRoll = message.propertyRoll;
+          connection.hasPlus = 'hasPlus' in authorization && authorization.hasPlus === true;
           connection.planLimits =
             'planLimits' in authorization ? authorization.planLimits : undefined;
           connection.isAdult =
@@ -363,6 +375,15 @@ sockets.on('connection', (socket, request) => {
               ? await getRegisteredProfile(meta.authorization.userId)
               : null;
           if (registeredProfile) connection.isAdult = registeredProfile.isAdult === true;
+          if (
+            registeredProfile &&
+            meta.authorization &&
+            'userId' in meta.authorization &&
+            meta.authorization.userId
+          )
+            manager.refreshPlusBadges(
+              new Map([[meta.authorization.userId, registeredProfile.hasPlus === true]]),
+            );
           const result = manager.updateProfile(
             meta.roomId,
             meta.clientId,
@@ -606,6 +627,7 @@ const staleRoomTimer = setInterval(() => {
   }
 }, 15_000).unref();
 httpServer.on('close', () => clearInterval(staleRoomTimer));
+httpServer.on('close', () => clearInterval(plusBadgeTimer));
 const activityTimer = setInterval(() => manager.tickActivities(), 1000).unref();
 httpServer.on('close', () => clearInterval(activityTimer));
 httpServer.listen(port, '127.0.0.1', () =>

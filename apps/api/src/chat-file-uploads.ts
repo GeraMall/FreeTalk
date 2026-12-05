@@ -8,6 +8,7 @@ import { db, transaction } from './db.js';
 import { env } from './env.js';
 import { ChatFileStorage, UploadStorageError, parseDownloadRange } from './chat-file-storage.js';
 import { readSubscription } from './subscriptions.js';
+import { awaitUploadMirror, UploadMirrorError } from './upload-mirror.js';
 
 interface Upload {
   id: string;
@@ -25,7 +26,7 @@ interface Upload {
 }
 interface Hooks {
   requireUser: (request: FastifyRequest, reply: FastifyReply) => Promise<AuthenticatedUser | null>;
-  canUpload: (chatId: string, userId: string) => Promise<boolean>;
+  canUpload: (chatId: string, userId: string, client?: PoolClient) => Promise<boolean>;
   paced: (reply: FastifyReply, chatId: string, userId: string) => boolean;
   insertMessage: (
     client: PoolClient,
@@ -52,6 +53,8 @@ const status = (upload: Upload) => ({
   expiresAt: upload.expires_at.toISOString(),
 });
 function errorReply(reply: FastifyReply, error: unknown) {
+  if (error instanceof UploadMirrorError)
+    return reply.code(503).send({ code: 'UPLOAD_MIRROR_UNAVAILABLE' });
   if (error instanceof UploadStorageError)
     return reply.code(error.code === 'UPLOAD_STORAGE_FULL' ? 507 : 400).send({ code: error.code });
   throw error;
@@ -257,6 +260,52 @@ export function registerChatFileUploads(app: FastifyInstance, hooks: Hooks) {
         if (!(await hooks.canUpload(chatId, user.id)))
           return reply.code(403).send({ code: 'UPLOAD_NOT_ALLOWED' });
         try {
+          if (env.CHAT_UPLOAD_REQUIRE_MIRROR) {
+            const preparation = await transaction(async (client) => {
+              const found = await client.query<Upload>(
+                'SELECT * FROM chat_file_uploads WHERE id=$1 AND user_id=$2 AND chat_id=$3 FOR UPDATE',
+                [uploadId, user.id, chatId],
+              );
+              const upload = found.rows[0];
+              if (!upload) return { error: 'UPLOAD_NOT_FOUND', status: 404 } as const;
+              if (upload.status === 'complete') return { alreadyComplete: true } as const;
+              if (upload.expires_at.getTime() <= Date.now())
+                return { error: 'UPLOAD_EXPIRED', status: 410 } as const;
+              if (upload.received_size !== upload.size)
+                return { error: 'UPLOAD_INCOMPLETE', status: 409 } as const;
+              if (upload.size > (await readSubscription(user.id, client)).limits.maxFileBytes)
+                return { error: 'FILE_TOO_LARGE', status: 413 } as const;
+              if (!(await hooks.canUpload(chatId, user.id, client)))
+                return { error: 'UPLOAD_NOT_ALLOWED', status: 403 } as const;
+              await storage!.verify(upload.id, upload.size);
+              return { uploadId: upload.id, size: upload.size };
+            });
+            if ('error' in preparation)
+              return reply.code(preparation.status ?? 500).send({ code: preparation.error });
+            if (!('alreadyComplete' in preparation)) {
+              const controller = new AbortController(),
+                onClose = () => controller.abort();
+              reply.raw.once('close', onClose);
+              if (reply.raw.destroyed) controller.abort();
+              try {
+                await awaitUploadMirror(
+                  {
+                    requestDirectory: env.CHAT_UPLOAD_MIRROR_REQUEST_DIR!,
+                    receiptDirectory: env.CHAT_UPLOAD_MIRROR_RECEIPT_DIR!,
+                  },
+                  preparation.uploadId,
+                  preparation.size,
+                  { signal: controller.signal },
+                );
+              } finally {
+                reply.raw.removeListener('close', onClose);
+              }
+              const currentUser = await hooks.requireUser(request, reply);
+              if (!currentUser) return;
+              if (currentUser.id !== user.id)
+                return reply.code(403).send({ code: 'UPLOAD_NOT_ALLOWED' });
+            }
+          }
           const result = await transaction(async (client) => {
             const found = await client.query<Upload>(
               'SELECT * FROM chat_file_uploads WHERE id=$1 AND user_id=$2 AND chat_id=$3 FOR UPDATE',
@@ -281,7 +330,7 @@ export function registerChatFileUploads(app: FastifyInstance, hooks: Hooks) {
               'SELECT 1 FROM chat_members WHERE chat_id=$1 AND user_id=$2 AND left_at IS NULL FOR SHARE',
               [chatId, user.id],
             );
-            if (!member.rowCount || !(await hooks.canUpload(chatId, user.id)))
+            if (!member.rowCount || !(await hooks.canUpload(chatId, user.id, client)))
               return { error: 'UPLOAD_NOT_ALLOWED', status: 403 } as const;
             await storage!.verify(uploadId, upload.size);
             const messageId = await hooks.insertMessage(client, {

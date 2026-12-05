@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { activePlusBadgeSQL } from './plus-badge.js';
 import {
   issueSession,
   publicUser,
@@ -84,12 +85,12 @@ export function registerQrLoginRoutes(app: FastifyInstance, requireUser: Require
 
         const { rows } = row.approved_passkey_id
           ? await client.query<UserRow>(
-              `SELECT u.* FROM passkeys p JOIN users u ON u.id=p.user_id
+              `SELECT u.*,${activePlusBadgeSQL('u.id')} AS has_plus FROM passkeys p JOIN users u ON u.id=p.user_id
              WHERE p.id=$1 AND u.deleted_at IS NULL AND u.email_verified_at IS NOT NULL`,
               [row.approved_passkey_id],
             )
           : await client.query<UserRow>(
-              `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
+              `SELECT u.*,${activePlusBadgeSQL('u.id')} AS has_plus FROM sessions s JOIN users u ON u.id = s.user_id
          WHERE s.id = $1 AND s.revoked_at IS NULL AND s.refresh_expires_at > now()
            AND u.deleted_at IS NULL AND u.email_verified_at IS NOT NULL
          FOR SHARE OF s, u`,

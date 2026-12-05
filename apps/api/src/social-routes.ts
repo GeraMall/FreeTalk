@@ -16,6 +16,7 @@ import { deliverAppleIncomingCall, pruneAppleVoipState } from './apple-voip.js';
 import { liveInvitationSql, resolveUnavailableCallInvitations } from './call-invitation-state.js';
 import { readPendingCallInvitations } from './pending-call-invitations.js';
 import { readSubscription } from './subscriptions.js';
+import { activePlusBadgeSQL } from './plus-badge.js';
 import { GifTransferBudget } from './gif-limits.js';
 import { registerChatFileUploads, sendStoredChatFile } from './chat-file-uploads.js';
 import { authenticateFileDownload, registerFileDownloadTickets } from './file-download-tickets.js';
@@ -367,8 +368,12 @@ export async function publishChatEvent(chatId: string, event: ChatRealtimeServer
   );
 }
 
-async function isChatMember(chatId: string, userId: string) {
-  const result = await db.query(
+async function isChatMember(
+  chatId: string,
+  userId: string,
+  client: Pick<PoolClient, 'query'> = db,
+) {
+  const result = await client.query(
     'SELECT 1 FROM chat_members WHERE chat_id=$1 AND user_id=$2 AND left_at IS NULL',
     [chatId, userId],
   );
@@ -391,8 +396,12 @@ async function isChatOwner(chatId: string, userId: string) {
   return Boolean(result.rowCount);
 }
 
-async function canInteractInChat(chatId: string, userId: string) {
-  const result = await db.query<{ allowed: boolean }>(
+async function canInteractInChat(
+  chatId: string,
+  userId: string,
+  client: Pick<PoolClient, 'query'> = db,
+) {
+  const result = await client.query<{ allowed: boolean }>(
     `SELECT CASE WHEN c.type<>'direct' THEN true ELSE NOT EXISTS (
        SELECT 1 FROM chat_members other JOIN blocks b ON
        (b.blocker_id=$2 AND b.blocked_id=other.user_id)
@@ -456,8 +465,9 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
   registerFileDownloadTickets(app, requireUser);
   registerChatFileUploads(app, {
     requireUser,
-    canUpload: async (chatId, userId) =>
-      (await isChatMember(chatId, userId)) && (await canInteractInChat(chatId, userId)),
+    canUpload: async (chatId, userId, client) =>
+      (await isChatMember(chatId, userId, client)) &&
+      (await canInteractInChat(chatId, userId, client)),
     paced: enforceChatSendPacing,
     insertMessage,
     loadMessage: loadRealtimeMessage,
@@ -498,7 +508,7 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
     if (!user) return;
     const { username } = z.object({ username: usernameSchema }).parse(request.query);
     const result = await db.query(
-      `SELECT id,username,display_name,avatar_data IS NOT NULL AS has_avatar,updated_at
+      `SELECT id,username,display_name,avatar_data IS NOT NULL AS has_avatar,updated_at,${activePlusBadgeSQL('users.id')} AS has_plus
        FROM users WHERE username=$1 AND id<>$2 AND deleted_at IS NULL`,
       [username, user.id],
     );
@@ -507,6 +517,7 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
         id: row.id,
         username: row.username,
         displayName: row.display_name,
+        hasPlus: row.has_plus === true,
         avatarUrl: row.has_avatar
           ? publicApiUrl(`/v1/users/${row.id}/avatar?v=${row.updated_at.getTime()}`)
           : null,
@@ -520,7 +531,7 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
     if (!user) return;
     const [friends, pending, blocked] = await Promise.all([
       db.query(
-        `SELECT u.id,u.username,u.display_name,u.avatar_data IS NOT NULL AS has_avatar,u.updated_at
+        `SELECT u.id,u.username,u.display_name,u.avatar_data IS NOT NULL AS has_avatar,u.updated_at,${activePlusBadgeSQL('u.id')} AS "hasPlus"
          FROM friendships f JOIN users u ON u.id=CASE WHEN f.user_low_id=$1 THEN f.user_high_id ELSE f.user_low_id END
          WHERE (f.user_low_id=$1 OR f.user_high_id=$1) AND u.deleted_at IS NULL
          ORDER BY lower(u.display_name)`,
@@ -528,13 +539,13 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
       ),
       db.query(
         `SELECT r.id,r.sender_id,r.recipient_id,r.created_at,u.id AS profile_id,u.username,u.display_name,
-         u.avatar_data IS NOT NULL AS has_avatar,u.updated_at
+         u.avatar_data IS NOT NULL AS has_avatar,u.updated_at,${activePlusBadgeSQL('u.id')} AS "hasPlus"
          FROM friend_requests r JOIN users u ON u.id=CASE WHEN r.sender_id=$1 THEN r.recipient_id ELSE r.sender_id END
          WHERE (r.sender_id=$1 OR r.recipient_id=$1) AND r.status='pending' ORDER BY r.created_at DESC`,
         [user.id],
       ),
       db.query(
-        `SELECT u.id,u.username,u.display_name,b.created_at,u.avatar_data IS NOT NULL AS has_avatar,u.updated_at
+        `SELECT u.id,u.username,u.display_name,b.created_at,u.avatar_data IS NOT NULL AS has_avatar,u.updated_at,${activePlusBadgeSQL('u.id')} AS "hasPlus"
          FROM blocks b JOIN users u ON u.id=b.blocked_id
          WHERE b.blocker_id=$1 ORDER BY b.created_at DESC`,
         [user.id],
@@ -736,11 +747,12 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
       bio: string | null;
       has_avatar: boolean;
       has_cover: boolean;
+      has_plus: boolean;
       created_at: Date;
       updated_at: Date;
     }>(
       `SELECT id,username,display_name,bio,avatar_data IS NOT NULL AS has_avatar,
-       cover_data IS NOT NULL AS has_cover,created_at,updated_at
+       cover_data IS NOT NULL AS has_cover,created_at,updated_at,${activePlusBadgeSQL('users.id')} AS has_plus
        FROM users WHERE id=$1 AND deleted_at IS NULL`,
       [userId],
     );
@@ -750,6 +762,7 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
       username: string;
       display_name: string;
       has_avatar: boolean;
+      has_plus: boolean;
       updated_at: Date;
     }>(
       `WITH my_friends AS (
@@ -759,7 +772,7 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
          SELECT CASE WHEN user_low_id=$2 THEN user_high_id ELSE user_low_id END AS id
          FROM friendships WHERE user_low_id=$2 OR user_high_id=$2
        )
-       SELECT u.id,u.username,u.display_name,u.avatar_data IS NOT NULL AS has_avatar,u.updated_at
+       SELECT u.id,u.username,u.display_name,u.avatar_data IS NOT NULL AS has_avatar,u.updated_at,${activePlusBadgeSQL('u.id')} AS has_plus
        FROM my_friends m JOIN target_friends t USING(id) JOIN users u ON u.id=m.id
        WHERE u.deleted_at IS NULL ORDER BY lower(u.display_name)`,
       [user.id, userId],
@@ -865,6 +878,7 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
         username: row.username,
         displayName: row.display_name,
         bio: row.bio,
+        hasPlus: row.has_plus === true,
         avatarUrl: row.has_avatar
           ? publicApiUrl(`/v1/users/${row.id}/avatar?v=${row.updated_at.getTime()}`)
           : null,
@@ -879,6 +893,7 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
           id: friend.id,
           username: friend.username,
           displayName: friend.display_name,
+          hasPlus: friend.has_plus === true,
           avatarUrl: friend.has_avatar
             ? publicApiUrl(`/v1/users/${friend.id}/avatar?v=${friend.updated_at.getTime()}`)
             : null,
@@ -922,7 +937,7 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
        )) AS "hasActiveGroupCall",
        latest.body AS "lastMessage",latest.created_at AS "lastMessageAt",latest.kind AS "lastMessageKind",
        COALESCE(json_agg(json_build_object('id',u.id,'username',u.username,'displayName',u.display_name,
-         'role',members.role,
+         'role',members.role,'hasPlus',${activePlusBadgeSQL('u.id')},
          'avatarUrl',CASE WHEN u.avatar_data IS NOT NULL THEN $2::text || '/v1/users/' || u.id ||
          '/avatar?v=' || (extract(epoch FROM u.updated_at)*1000)::bigint::text ELSE NULL END))
          FILTER (WHERE u.id IS NOT NULL),'[]') AS members
@@ -1773,12 +1788,10 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
       if (enforceChatSendPacing(reply, chatId, user.id)) return;
       const release = imageUploads.acquire(6 * 1024 * 1024);
       if (!release)
-        return reply
-          .code(429)
-          .send({
-            code: 'UPLOAD_BUSY',
-            message: 'Сейчас загружаются другие файлы. Повторите попытку через несколько секунд.',
-          });
+        return reply.code(429).send({
+          code: 'UPLOAD_BUSY',
+          message: 'Сейчас загружаются другие файлы. Повторите попытку через несколько секунд.',
+        });
       try {
         let imageFile: { mime: string; bytes: Buffer } | undefined;
         let thumbnailFile: { mime: string; bytes: Buffer } | undefined;
@@ -1893,12 +1906,10 @@ export function registerSocialRoutes(app: FastifyInstance, requireUser: RequireU
       const fileLimit = Math.min(MAX_CHAT_FILE_BYTES, entitlement.limits.maxFileBytes);
       const release = legacyFileUploads.acquire(fileLimit);
       if (!release)
-        return reply
-          .code(429)
-          .send({
-            code: 'UPLOAD_BUSY',
-            message: 'Сейчас загружаются другие файлы. Повторите попытку через несколько секунд.',
-          });
+        return reply.code(429).send({
+          code: 'UPLOAD_BUSY',
+          message: 'Сейчас загружаются другие файлы. Повторите попытку через несколько секунд.',
+        });
       try {
         let attachment: { filename: string; mime: string; bytes: Buffer } | undefined;
         for await (const part of request.parts({

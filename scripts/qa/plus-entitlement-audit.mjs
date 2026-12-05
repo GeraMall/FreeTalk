@@ -226,6 +226,44 @@ try {
   assert.equal(plus.data.subscription.lifetime, true);
   assert.equal(plus.data.subscription.expiresAt, null);
   checks.push('True lifetime grant with NULL expiry, exact Plus limits, audit');
+  await db.query(
+    'INSERT INTO friendships(user_low_id,user_high_id) VALUES(LEAST($1::uuid,$2::uuid),GREATEST($1::uuid,$2::uuid)) ON CONFLICT DO NOTHING',
+    [people.sender.id, people.viewer.id],
+  );
+  assert.equal((await call('sender', '/v1/me')).data.user.hasPlus, true);
+  const visiblePlus = (await call('viewer', `/v1/users/${people.sender.id}/profile`)).data.profile;
+  assert.equal(visiblePlus.hasPlus, true);
+  for (const privateKey of ['lifetime', 'expiresAt', 'reason', 'source', 'subscription'])
+    assert(!Object.hasOwn(visiblePlus, privateKey));
+  const friendList = (await call('viewer', '/v1/friends')).data.friends;
+  assert.equal(friendList.find((row) => row.id === people.sender.id).hasPlus, true);
+  const chatList = (await call('viewer', '/v1/chats')).data.chats;
+  assert.equal(
+    chatList.find((row) => row.id === chat).members.find((row) => row.id === people.sender.id)
+      .hasPlus,
+    true,
+  );
+  const badBatch = await fetch(apiUrl + '/v1/internal/users/plus-badges', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ userIds: [people.sender.id] }),
+  });
+  assert.equal(badBatch.status, 401);
+  const badgeBatch = await fetch(apiUrl + '/v1/internal/users/plus-badges', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-freetalk-internal-secret': env.INTERNAL_SIGNALING_SECRET,
+    },
+    body: JSON.stringify({ userIds: [people.sender.id, people.viewer.id] }),
+  });
+  assert.equal(badgeBatch.status, 200);
+  const badgeValues = await badgeBatch.json();
+  assert.equal(badgeValues.badges.find((row) => row.userId === people.sender.id).hasPlus, true);
+  assert.equal(badgeValues.badges.find((row) => row.userId === people.viewer.id).hasPlus, false);
+  checks.push(
+    'Public self/profile/friends/chat-member badges are server-derived booleans without private subscription fields; internal batch requires secret',
+  );
   const fileSize = process.env.PLUS_QA_FULL_GIB === 'true' ? 1024 ** 3 : 8 * 1024 ** 2 + 17;
   const created = await call('sender', `/v1/chats/${chat}/file-uploads`, {
     method: 'POST',
@@ -465,6 +503,20 @@ try {
   );
   assert.equal(JSON.parse(run(process.execPath, grantArgs, env)).status, 'already-applied');
   assert.equal((await call('sender', '/v1/me/subscription')).data.subscription.plan, 'basic');
+  assert.equal((await call('sender', '/v1/me')).data.user.hasPlus, false);
+  assert.equal(
+    (await call('viewer', `/v1/users/${people.sender.id}/profile`)).data.profile.hasPlus,
+    false,
+  );
+  await db.query(
+    "UPDATE user_subscriptions SET lifetime=false,expires_at=now()-interval '1 second',revoked_at=NULL WHERE user_id=$1",
+    [people.sender.id],
+  );
+  assert.equal(
+    (await call('viewer', `/v1/users/${people.sender.id}/profile`)).data.profile.hasPlus,
+    false,
+  );
+  checks.push('Public Plus badge disappears after revoke and after finite-term expiry');
   checks.push(
     'Lifetime grant can be revoked explicitly; campaign retry does not resurrect revoked access',
   );

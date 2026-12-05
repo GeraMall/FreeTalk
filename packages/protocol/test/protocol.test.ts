@@ -22,6 +22,7 @@ describe('protocol validation', () => {
     const result = clientMessageSchema.parse({
       type: 'join-room',
       ...base,
+      hasPlus: true,
       planLimits: {
         maxFileBytes: 1024 ** 3,
         maxScreenWidth: 2560,
@@ -30,6 +31,7 @@ describe('protocol validation', () => {
       },
     });
     expect(result).not.toHaveProperty('planLimits');
+    expect(result).not.toHaveProperty('hasPlus');
   });
   it('accepts incoming call invitation lifecycle events', () => {
     const invitationId = '11111111-1111-4111-8111-111111111111';

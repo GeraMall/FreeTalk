@@ -3,6 +3,7 @@ import type { FastifyRequest } from 'fastify';
 import { transaction } from './db.js';
 import { issueSession, type UserRow } from './auth-service.js';
 import { tokenHash } from './security.js';
+import { activePlusBadgeSQL } from './plus-badge.js';
 
 export async function completeEmailVerification(
   input: { email: string; code: string } | { token: string },
@@ -45,7 +46,7 @@ export async function completeEmailVerification(
     );
     const user = await client.query<UserRow>(
       `UPDATE users SET email_verified_at=COALESCE(email_verified_at,now()),updated_at=now()
-       WHERE id=$1 AND deleted_at IS NULL RETURNING *`,
+       WHERE id=$1 AND deleted_at IS NULL RETURNING *,${activePlusBadgeSQL('users.id')} AS has_plus`,
       [row.user_id],
     );
     return { user: user.rows[0]!, session: await issueSession(client, row.user_id, request) };

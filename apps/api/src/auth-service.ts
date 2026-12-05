@@ -3,6 +3,7 @@ import type pg from 'pg';
 import { db, transaction } from './db.js';
 import { publicApiUrl } from './env.js';
 import { bearerToken, hashIp, randomToken, tokenHash } from './security.js';
+import { activePlusBadgeSQL } from './plus-badge.js';
 
 const ACCESS_TTL_MS = 15 * 60 * 1000;
 const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -25,6 +26,7 @@ export interface UserRow {
   deleted_at: Date | null;
   role: 'user' | 'admin';
   can_access_store?: boolean;
+  has_plus?: boolean;
 }
 
 export interface AuthenticatedUser extends UserRow {
@@ -39,6 +41,7 @@ export function publicUser(user: UserRow) {
     displayName: user.display_name,
     emailVerified: Boolean(user.email_verified_at),
     canAccessStore: user.can_access_store === true,
+    hasPlus: user.has_plus === true,
     avatarUrl: user.avatar_data
       ? publicApiUrl(`/v1/users/${user.id}/avatar?v=${user.updated_at.getTime()}`)
       : null,
@@ -121,7 +124,7 @@ export async function authenticate(request: FastifyRequest): Promise<Authenticat
 
 export async function authenticateAccessToken(token: string): Promise<AuthenticatedUser | null> {
   const result = await db.query<UserRow & { session_id: string }>(
-    `SELECT u.*, s.id AS session_id FROM sessions s
+    `SELECT u.*,${activePlusBadgeSQL('u.id')} AS has_plus, s.id AS session_id FROM sessions s
      JOIN users u ON u.id=s.user_id
      WHERE s.access_token_hash=$1 AND s.revoked_at IS NULL
        AND s.access_expires_at > now() AND u.deleted_at IS NULL`,

@@ -21,6 +21,7 @@ import type {
 
 export interface PeerConnection {
   planLimits?: PlanLimits;
+  hasPlus?: boolean;
   canUseActivity?: boolean;
   activityVersion?: 2;
   pokerSeats?: 8;
@@ -172,6 +173,7 @@ export class RoomManager {
     participant.name = name;
     participant.avatar = avatar;
     participant.accountId = accountId;
+    participant.hasPlus = connection.hasPlus === true;
     participant.cardStyle = cardStyle;
     participant.cardDecoration = 'none';
     const peer: Peer = {
@@ -293,6 +295,25 @@ export class RoomManager {
     if (!room || !peer) return;
     peer.connection.isAdult = isAdult;
     this.sendActivity(room);
+  }
+  registeredAccountIds() {
+    const ids = new Set<string>();
+    for (const room of this.rooms.values())
+      for (const peer of room.peers.values())
+        if (peer.participant.accountId) ids.add(peer.participant.accountId);
+    return [...ids];
+  }
+  refreshPlusBadges(values: ReadonlyMap<string, boolean>) {
+    for (const room of this.rooms.values())
+      for (const peer of room.peers.values()) {
+        const accountId = peer.participant.accountId;
+        if (!accountId || !values.has(accountId)) continue;
+        const hasPlus = values.get(accountId) === true;
+        peer.connection.hasPlus = hasPlus;
+        if (peer.participant.hasPlus === hasPlus) continue;
+        peer.participant.hasPlus = hasPlus;
+        this.broadcast(room, { type: 'participant-updated', participant: peer.participant });
+      }
   }
   updateProfile(
     roomId: string,

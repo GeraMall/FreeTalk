@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { db } from './db.js';
+import { env } from './env.js';
 import {
   applyLifetimeRecipients,
   lifetimeSnapshotSchema,
@@ -37,7 +38,31 @@ try {
       hash,
       'Owner-authorized free lifetime Trlka Plus for the reviewed existing-account snapshot',
     );
-    console.log(JSON.stringify(result));
+    let realtimeNotified = true;
+    for (let start = 0; start < snapshot.userIds.length; start += 1000) {
+      try {
+        const response = await fetch(
+          `http://127.0.0.1:${env.API_PORT}/v1/internal/subscriptions/refresh`,
+          {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              'x-freetalk-internal-secret': env.INTERNAL_SIGNALING_SECRET,
+            },
+            body: JSON.stringify({ userIds: snapshot.userIds.slice(start, start + 1000) }),
+            signal: AbortSignal.timeout(3000),
+          },
+        );
+        if (!response.ok) {
+          realtimeNotified = false;
+          break;
+        }
+      } catch {
+        realtimeNotified = false;
+        break;
+      }
+    }
+    console.log(JSON.stringify({ ...result, realtimeNotified }));
   } else {
     throw new Error(
       'Usage: grant-existing-plus.js snapshot <verified-admin-UUID> <absolute-private-output.json> OR apply <absolute-reviewed-snapshot.json> <SHA256>',

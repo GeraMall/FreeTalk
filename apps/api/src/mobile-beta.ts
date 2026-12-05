@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { activePlusBadgeSQL } from './plus-badge.js';
 import { issueSession, publicUser, recordSecurityEvent, type UserRow } from './auth-service.js';
 import { db, transaction } from './db.js';
 import { hashIp, tokenHash, verifyPassword } from './security.js';
@@ -42,7 +43,7 @@ export function registerMobileBetaRoutes(app: FastifyInstance) {
         .parse(request.body);
       const login = input.login.replace(/^@/, '').toLowerCase();
       const found = await db.query<UserRow>(
-        `SELECT * FROM users WHERE (email=$1 OR username=$1) AND deleted_at IS NULL`,
+        `SELECT users.*,${activePlusBadgeSQL('users.id')} AS has_plus FROM users WHERE (email=$1 OR username=$1) AND deleted_at IS NULL`,
         [login],
       );
       const user = found.rows[0];

@@ -10,6 +10,7 @@ import {
 import type { AuthenticatedUser } from './auth-service.js';
 import { db, transaction } from './db.js';
 import { env } from './env.js';
+import { chatRealtimeHub } from './chat-realtime.js';
 
 type RequireUser = (
   request: FastifyRequest,
@@ -80,12 +81,10 @@ export function registerSubscriptions(app: FastifyInstance, requireUser: Require
         .parse(request.body);
       const lifetime = input.plan === 'plus' && input.lifetime;
       if (input.plan === 'plus' && (lifetime ? input.expiresAt !== undefined : !input.expiresAt))
-        return reply
-          .code(400)
-          .send({
-            code: 'INVALID_SUBSCRIPTION_EXPIRY',
-            message: 'Выберите постоянный доступ или конкретный срок, а не оба варианта',
-          });
+        return reply.code(400).send({
+          code: 'INVALID_SUBSCRIPTION_EXPIRY',
+          message: 'Выберите постоянный доступ или конкретный срок, а не оба варианта',
+        });
       const expiry = input.plan === 'plus' && input.expiresAt ? new Date(input.expiresAt) : null;
       if (
         expiry &&
@@ -127,6 +126,7 @@ export function registerSubscriptions(app: FastifyInstance, requireUser: Require
         return true;
       });
       if (!found) return reply.code(404).send({ code: 'USER_NOT_FOUND' });
+      chatRealtimeHub.publish([userId], { type: 'subscription-changed' });
       return reply.header('cache-control', 'private,no-store').send(await readSubscription(userId));
     },
   );
