@@ -1,0 +1,55 @@
+# План выпуска Plus239: подготовлено, не является подтверждением применения
+
+Координатор выполняет серверные действия последовательно. Подготовивший этот документ агент не изменял production, не выдавал подписки и не отправлял письма. Работающие звонки защищены `check-active-rooms.mjs --require-empty`; значение выше нуля запрещает оба перезапуска. Новые вызовы могут появиться между проверками, поэтому guard повторяется непосредственно перед остановкой.
+
+## Зафиксированные артефакты
+
+| Компонент                | Ревизия / файл                                                                                                           | SHA256                                                             |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| API58                    | source `e47303f3094936b0c64a2bf227630c377c04335f`, `outputs/api58-release/freetalk-api-58-lifetime.tar.gz` (300407 байт) | `22ed7eae37aac138975a44451c0f17344c0216fac19a7098993b10cae7cb7c8f` |
+| Миграция034              | `apps/api/migrations/034_subscriptions_and_file_uploads.sql`                                                             | `9fc8fb3ce1bc3aeb594fff109305f896c75a2ae6f62d41926a6b2467afbc0ed4` |
+| signaling22              | source `6e03ceddba5061026288426451f990324db93b35`, `outputs/signaling58/final/server.bundle.mjs` (1191630 байт)          | `b29d1a11711a78419fa6e2a108540d42dba4325e99a4fa91c8e2a9aa2ba798cf` |
+| Рабочая база signaling21 | весь live bundle, воспроизведённый из `b775f28` побайтно (1181672 байт)                                                  | `4c6228c683ede9be8226f6e20f724080bc4b335bae58a394ff42f8946179f54b` |
+| Приватный snapshot13     | `outputs/api58-release/lifetime-13.reviewed.private.json`, не в Git                                                      | `87e2e0666c18a12cad6d973b47dd242d1d77a3edcbcdd8abff3ec7004a56c539` |
+
+API metadata — `outputs/api58-release/artifact-lifetime-final.metadata.json`; signaling metadata — `outputs/signaling58/final/metadata.json`. Оба runtime используют именно ws8.23.1. Старый конечносрочный архив API58 не использовать.
+
+Snapshot содержит только 13 проверенных UUID, администратора и cutoff `2026-12-05T11:31:40.451332Z`. Первый read-only запрос зафиксировал число и cutoff; список ID затем восстановлен read-only с условием `created_at <= cutoff` и `deleted_at IS NULL`, число осталось 13. Поздние регистрации не включаются, повторное применение этой кампании не добавляет новых людей и не отменяет более поздний явный revoke. UUID и сам snapshot не публиковать.
+
+## Порядок
+
+1. На primary сохранить свежий `api58-preflight.py` baseline, хеши конфигурации, PID, PostgreSQL role/schema; убедиться, что private storage выключено и в файле, и в процессе. Выполнить `deploy-api58.sh <archive> <SHA> <baseline> <metadata> --check`. При нуле активных комнат выполнить тот же скрипт с `--apply`. Он удерживает flock, ставит зависимости отдельно, сохраняет pg_dump, повторяет guard, применяет034 и marker атомарно (lock5s, statement60s, subprocess90s), проверяет health58/401/отсутствие disk-backed файлов. Signaling продолжает работать.
+2. До изменения Caddy и HA снять свежий `signaling22-preflight.py` baseline. Выполнить `deploy-signaling22.sh <bundle> <metadata> <baseline> --check`, затем при нуле комнат `--apply`. Скрипт требует здоровый API58: новый batch-метод публичных значков должен появиться раньше signaling22. Общий flock исключает пересечение с API deployment. Проверяются старый bundle, API PID, hashes обоих env, effective signaling unit, Caddy и runtime TURN/ICE/auth settings; эти настройки не меняются. Это порядок **API58 → signaling22 → HA**, потому что следующая HA-операция намеренно меняет Caddy для защиты download-ticket; применять signaling-deployer со старым Caddy-baseline после этого нельзя.
+3. Только после green изолированного Linux+PG теста и отдельного peer review установить подготовленные HA helper/forced-command/логирование. Guarded HA-план принадлежит отдельной ветке `test/ha-private-files-239`; на момент данного документа его финальное подтверждение ожидает проверки двух crash/replication-lag сценариев. Нельзя считать его одобренным только на основании успешной API-установки.
+4. Проверить root-owned receipt-каталог `/var/lib/trlka-upload-mirror/receipts` (0755, файлы0644), API-writable queue `/var/lib/freetalk/upload-mirror-requests` (0700), private data `/var/lib/freetalk/chat-uploads` (0700). Для production включить `CHAT_UPLOAD_STORAGE_DIR`, `CHAT_UPLOAD_STORAGE_MAX_BYTES=2147483648`, `CHAT_UPLOAD_REQUIRE_MIRROR=true`, `CHAT_UPLOAD_MIRROR_REQUEST_DIR`, `CHAT_UPLOAD_MIRROR_RECEIPT_DIR`. API не получает SSH-ключи и команды root. При необходимости перезапуска повторить empty-room guard. Проверить работающий process env только presence/hash, не печатать значения секретов.
+5. Выполнить контролируемый большой upload/download/Ranges и отказ mirror: сообщение должно публиковаться только после verified root receipt, при недоступном mirror — bounded503 без сообщения. Неполные pending uploads не должны блокировать voice failover. Проверить существующие bytea-файлы, приватный ACL, revoked session/ticket и отсутствие capability query в обоих слоях журналов. Продвижение reserve обязано ждать WAL metadata для опубликованных файлов. Лабораторный тест1GiB не заменяет эту production-проверку.
+6. Выдать только snapshot13 приведённой ниже командой и проверить агрегаты. Затем проверить публичный hasPlus (только boolean), свой lifetime=true/expiresAt=null, checkoutAvailable=false и включённый resumable upload. Координатор публикует web/desktop239 после этой проверки.
+
+## Секрет-безопасная выдача13
+
+Команды запускаются root на активном primary после проверки role/health и SHA. `EnvironmentFile` читает systemd: не использовать shell `source` для файла с секретами и не печатать его. Предполагается, что координатор загрузил reviewed snapshot в `/root/trlka-ha/release239/api58/lifetime-13.reviewed.private.json`; если имя отличается, заменить только этот исходный путь.
+
+```sh
+install -d -o root -g freetalk -m 0750 /var/lib/freetalk/ops
+install -o freetalk -g freetalk -m 0600 /root/trlka-ha/release239/api58/lifetime-13.reviewed.private.json /var/lib/freetalk/ops/lifetime13.reviewed.json
+test "$(sha256sum /var/lib/freetalk/ops/lifetime13.reviewed.json | cut -d' ' -f1)" = 87e2e0666c18a12cad6d973b47dd242d1d77a3edcbcdd8abff3ec7004a56c539
+systemd-run --quiet --wait --pipe --collect --unit=trlka-plus-lifetime13 \
+  -p User=freetalk -p Group=freetalk \
+  -p WorkingDirectory=/opt/freetalk/api \
+  -p EnvironmentFile=/etc/freetalk/api.env \
+  -p NoNewPrivileges=true -p ProtectSystem=strict -p PrivateTmp=true \
+  /opt/node-v22/bin/node /opt/freetalk/api/dist/grant-existing-plus.js apply \
+  /var/lib/freetalk/ops/lifetime13.reviewed.json \
+  87e2e0666c18a12cad6d973b47dd242d1d77a3edcbcdd8abff3ec7004a56c539
+python3 /root/trlka-ha/release239/api58/verify-lifetime13.py \
+  /var/lib/freetalk/ops/lifetime13.reviewed.json \
+  87e2e0666c18a12cad6d973b47dd242d1d77a3edcbcdd8abff3ec7004a56c539
+```
+
+Ожидается `granted=13`, `snapshotCount=13`, `skippedDeletedOrUnavailable=0`, `realtimeNotified=true`. Проверка должна вернуть existingNonDeleted/activeLifetime/batchRecipients/auditRows по13, batchCount1, snapshotMatches=true, duplicateAuditRows0, verifiedAdminActor=true. Повтор той же команды — `already-applied`, без новых audit-строк. Если учётная запись удалена после freeze, script не выдаёт подписку удалённой записи; расхождение с13 требует объяснения перед объявлением результата, а не включения нового пользователя вместо неё.
+
+## Откат и пределы
+
+Deployer первого API-шага умеет вернуть прежний код, сохранив additive034; он проверяет старый health. После появления disk-backed сообщений API56/57 их не прочитает, поэтому такой откат больше не разрешён: сохраняются API58, chunks, receipt и replicated metadata; нужен отдельный forward fix или проверенный file-aware rollback. Не восстанавливать старый dump поверх новых сообщений. Signaling22 откатывается к проверенному bundle21 с bounded health, без смены env/TURN/Caddy.
+
+2GiB — общий объём completed+reserved, не unlimited storage; на резерве около7.46GB свободно. Платёжный провайдер не настроен, checkout=false. Ограничения capture/sender проверяются обычным клиентом и выдаются trusted API/signaling, но P2P-архитектура не позволяет серверу доказать размеры каждого видеокадра злонамеренного клиента. Room chat сохраняет самостоятельный транспортный лимит10MiB. Строгую гарантию FPS2560×1440 нельзя вывести из файлового или signaling smoke-теста.

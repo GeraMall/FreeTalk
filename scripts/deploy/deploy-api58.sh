@@ -159,7 +159,7 @@ assert sql.startswith('BEGIN;') and sql.endswith('COMMIT;')
 sql="SET lock_timeout='5s'; SET statement_timeout='60s';\n"+sql[:-len('COMMIT;')]+"INSERT INTO schema_migrations(name) VALUES('034_subscriptions_and_file_uploads');\nCOMMIT;\n"
 current=subprocess.check_output(['runuser','-u','postgres','--','psql','-d','freetalk','-Atc','SELECT name FROM schema_migrations ORDER BY name DESC LIMIT 1']).strip()
 if current==b'033_apple_voip_push':
-    subprocess.run(['runuser','-u','postgres','--','psql','-X','-v','ON_ERROR_STOP=1','-d','freetalk'],input=sql,text=True,check=True)
+    subprocess.run(['runuser','-u','postgres','--','psql','-X','-v','ON_ERROR_STOP=1','-d','freetalk'],input=sql,text=True,check=True,timeout=90)
 else:
     assert current==b'034_subscriptions_and_file_uploads','Migration changed during deployment'
 PY
@@ -178,6 +178,9 @@ from pathlib import Path
 from hashlib import sha256
 import json,subprocess,sys
 before=json.loads(Path(sys.argv[1]).read_bytes())
+api_pid=int(subprocess.check_output(['systemctl','show','--property=MainPID','--value','freetalk-api']))
+process_environment=Path(f'/proc/{api_pid}/environ').read_bytes().split(b'\0')
+assert not any(item.startswith(b'CHAT_UPLOAD_STORAGE_DIR=') and item.split(b'=',1)[1] for item in process_environment),'First rollout unexpectedly enabled private uploads at runtime'
 for service in ['api','signaling']:
     assert sha256(Path(f'/etc/freetalk/{service}.env').read_bytes()).hexdigest()==before[service+'EnvironmentSHA256']
 assert int(subprocess.check_output(['systemctl','show','--property=MainPID','--value','freetalk-signaling']))==before['signalingPID']
