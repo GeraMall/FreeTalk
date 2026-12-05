@@ -48,6 +48,8 @@ def role(expected):
     require(Path('/etc/trlka-ha/role').read_text().strip() == expected, 'Wrong HA role')
     require(sql('SELECT pg_is_in_recovery()') == ('f' if expected == 'primary' else 't'),
             'Database role differs from HA role')
+    if expected == 'primary':
+        subprocess.run(['python3','/usr/local/lib/trlka-ha/primary_guard.py'],check=True,timeout=10)
     if expected == 'reserve':
         for name in ['freetalk-api', 'freetalk-signaling']:
             status = subprocess.run(['systemctl', 'is-active', name], capture_output=True, text=True)
@@ -123,7 +125,7 @@ def upload_rows(locked=False):
     if not exists:
         yield {'uploads': [], 'lsn': sql('SELECT COALESCE(pg_last_wal_replay_lsn(),pg_current_wal_lsn())')}
         return
-    process = subprocess.Popen(['runuser', '-u', 'postgres', '--', 'psql', '-d', 'freetalk',
+    process = subprocess.Popen(['runuser', '-u', 'postgres', '--', 'stdbuf', '-oL', 'psql', '-d', 'freetalk',
                                 '-XAtq', '-v', 'ON_ERROR_STOP=1'],
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                text=True)
@@ -277,7 +279,8 @@ def wait_replay(lsn):
     raise RuntimeError('Private snapshot WAL has not replayed')
 
 
-def check_current_files(root=LIVE):
+def check_current_files(root=None):
+    root=LIVE if root is None else root
     if sql("SELECT to_regclass('public.chat_file_uploads') IS NOT NULL") != 't':
         return
     # Retryable pending uploads must never prevent voice failover. Only a file
@@ -351,7 +354,10 @@ def main():
     if sys.argv[1] == 'export':
         export_private()
     elif sys.argv[1] == 'import':
-        import_private()
+        import fcntl
+        with Path('/run/lock/trlka-ha-private-storage.lock').open('a') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX)
+            import_private()
     elif sys.argv[1] == 'check':
         role('reserve')
         check_current_files()

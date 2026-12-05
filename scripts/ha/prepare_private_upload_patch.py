@@ -30,6 +30,11 @@ def main():
         '# Download into staging first;',
         'python3 /usr/local/lib/trlka-ha/private_uploads.py pull-check\n# Download into staging first;')
     changes['reserve-sync.sh'] = replace_once(changes['reserve-sync.sh'],
+        'rsync -aH --delete --timeout=120 -e "$ssh" root@10.73.54.1:./ "$root/"',
+        'rsync -aH --delete --exclude=/upload-mirror/*** --exclude=/private/*** --timeout=120 -e "$ssh" root@10.73.54.1:./ "$root/"\n'
+        'install -d -m 700 "$root/private/chat-uploads"\n'
+        'rsync -aH --delete --chown=freetalk:freetalk --chmod=D700,F600 --link-dest=/var/lib/freetalk/chat-uploads --timeout=120 -e "$ssh" root@10.73.54.1:private/chat-uploads/ "$root/private/chat-uploads/"')
+    changes['reserve-sync.sh'] = replace_once(changes['reserve-sync.sh'],
         'python3 - "$digest" <<\'PY\'',
         'python3 /usr/local/lib/trlka-ha/private_uploads.py import\n'
         'python3 - "$digest" <<\'PY\'')
@@ -65,6 +70,10 @@ def main():
         '            self.runtime.freeze_sync()\n'
         '            self.runtime.check_private_uploads_before_promotion()\n'
         '            self.db.promote()')
+    controller = replace_once(controller,
+        "        run('systemctl','stop','trlka-ha-sync.timer')",
+        "        run('systemctl','stop','trlka-upload-pull.timer','trlka-upload-pull.service',timeout=10)\n"
+        "        run('systemctl','stop','trlka-ha-sync.timer')")
     changes['auto_failover.py'] = controller
     metadata = {}
     for name, text in changes.items():
