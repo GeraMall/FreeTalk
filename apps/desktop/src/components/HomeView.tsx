@@ -1035,7 +1035,12 @@ export function HomeView({
     }
   };
 
-  const sendFile = async (file: File, caption: string, replyToMessageId?: string) => {
+  const sendFile = async (
+    file: File,
+    caption: string,
+    replyToMessageId?: string,
+    onProgress?: (sent: number, total: number) => void,
+  ) => {
     if (!activeChat) return false;
     const chatId = activeChat;
     const pacing = chatSendPacerRef.current.check(chatId);
@@ -1049,6 +1054,7 @@ export function HomeView({
         file,
         caption,
         replyToMessageId,
+        onProgress,
       );
       if (activeChatRef.current === chatId)
         setMessages((current) => appendMessage(current, result.message));
