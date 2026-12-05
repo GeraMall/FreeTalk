@@ -5,7 +5,11 @@ export const FILE_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
 export const TRLKA_PLUS_PRICE_RUB = 199;
 
 export const planLimitsSchema = z.object({
-  maxFileBytes: z.number().int().positive().max(1024 * 1024 * 1024),
+  maxFileBytes: z
+    .number()
+    .int()
+    .positive()
+    .max(1024 * 1024 * 1024),
   maxScreenWidth: z.number().int().positive().max(2560),
   maxScreenHeight: z.number().int().positive().max(1440),
   maxScreenFps: z.number().int().positive().max(60),

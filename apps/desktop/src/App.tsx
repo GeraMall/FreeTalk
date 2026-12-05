@@ -85,6 +85,8 @@ import {
 } from './components/AccountSidebar';
 import { accountClient, ApiError, type AccountUser } from './lib/api-client';
 import { useAccountSubscription, useSubscription } from './lib/subscription';
+import { setRoomPlanLimits } from './lib/subscription-state';
+import { planLimitsSchema } from '@freetalk/protocol';
 import { clearChatImageCache } from './lib/chat-image-cache';
 import {
   clearAccountMediaCache,
@@ -580,6 +582,7 @@ export function App() {
   }, [incomingCall]);
 
   const cleanup = useCallback(() => {
+    setRoomPlanLimits(undefined);
     pendingChatRing.current = false;
     pendingChatRingAttempts.current = 0;
     callGeneration.current++;
@@ -914,6 +917,10 @@ export function App() {
         return;
       }
       if (message.type === 'joined-room') {
+        const roomLimits = planLimitsSchema.safeParse(
+          'planLimits' in message ? message.planLimits : undefined,
+        );
+        setRoomPlanLimits(roomLimits.success ? roomLimits.data : undefined);
         awaitingRejoin.current = false;
         joinedRoom.current = true;
         signaling.current?.send({ type: 'mute-changed', ...callAudioStateRef.current });
