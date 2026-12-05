@@ -2,6 +2,7 @@ import { formatChatCallLabel, t } from '../lib/app-language';
 import { useSubscription } from '../lib/subscription';
 import { subscriptionIsPlus } from '../lib/subscription-state';
 import { PublicPlusMark } from './PublicPlusMark';
+import { SidebarPlusName } from './SidebarPlusName';
 import { SERVICE_CHAT_ID } from '@freetalk/config';
 import { ServiceBotAvatar } from './ServiceBotAvatar';
 import {
@@ -685,10 +686,7 @@ export function AccountSidebar({
             className="account-profile-identity"
             data-tooltip={`${user.displayName} · @${user.username}`}
           >
-            <span className="profile-name-with-plus">
-              <strong>{user.displayName}</strong>
-              <PublicPlusMark active={ownPlus} />
-            </span>
+            <SidebarPlusName name={user.displayName} active={ownPlus} accountId={user.id} />
             <small>
               <i
                 className={`profile-online-indicator ${presence}`}

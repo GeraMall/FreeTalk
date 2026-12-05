@@ -1,0 +1,44 @@
+.sidebar-plus-name {
+  --sidebar-plus-name-gap: 7px;
+  position: relative;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--sidebar-plus-name-gap);
+}
+.sidebar-plus-name > .sidebar-plus-name-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebar-plus-name[data-plus] {
+  min-height: 18px;
+}
+.sidebar-plus-name-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+.sidebar-plus-name-badge[data-hidden] {
+  position: absolute;
+  inset-inline-start: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.sidebar-plus-name > .sidebar-plus-name-measure {
+  position: absolute;
+  top: 0;
+  inset-inline-start: 0;
+  width: max-content;
+  max-width: none;
+  padding-inline-end: var(--sidebar-plus-name-gap);
+  overflow: visible;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.sidebar-plus-name-measure::before {
+  content: attr(data-name);
+}
