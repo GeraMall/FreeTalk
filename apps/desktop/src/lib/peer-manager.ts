@@ -1,4 +1,5 @@
 import type { ServerMessage, TelemetryConnectionSample } from '@freetalk/protocol';
+import { limitScreenQuality } from './subscription-state';
 import { connectionDiagnostics } from './connection-diagnostics';
 import { captureCapabilities } from './macos-screen-quality';
 import { usesMacDesktop } from './window-chrome';
@@ -139,7 +140,7 @@ export class PeerManager {
     private readonly events: PeerEvents,
     videoPreferences: VideoPreferences = defaultVideoPreferences(),
   ) {
-    this.videoPreferences = normalizeVideoPreferences(videoPreferences);
+    this.videoPreferences = limitScreenQuality(normalizeVideoPreferences(videoPreferences));
   }
 
   ensure(peerId: string) {
@@ -583,7 +584,7 @@ export class PeerManager {
   }
 
   setVideoPreferences(preferences: VideoPreferences) {
-    this.videoPreferences = normalizeVideoPreferences(preferences);
+    this.videoPreferences = limitScreenQuality(normalizeVideoPreferences(preferences));
     for (const [peerId, context] of this.peers) {
       context.adaptiveQualityLevel = 0;
       context.adaptiveGoodSamples = 0;

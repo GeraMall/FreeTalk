@@ -91,6 +91,7 @@ import {
   type AccountPage,
 } from './components/AccountSidebar';
 import { accountClient, ApiError, type AccountUser } from './lib/api-client';
+import { useAccountSubscription, useSubscription } from './lib/subscription';
 import { clearChatImageCache } from './lib/chat-image-cache';
 import {
   clearAccountMediaCache,
@@ -210,6 +211,8 @@ export function App() {
   const mobileLayout = useMobileLayout();
   const [settings, setSettings] = useState(loadSettings);
   const [accountUser, setAccountUser] = useState<AccountUser>();
+  useAccountSubscription(accountUser?.id);
+  const subscription = useSubscription();
   useEffect(() => interfaceTheme.connect(accountUser?.id), [accountUser?.id]);
   const [accountReady, setAccountReady] = useState(false);
   const [restoreFailed, setRestoreFailed] = useState(false);
@@ -315,6 +318,10 @@ export function App() {
     new Map<string, Partial<Record<VideoMediaSource, MediaStream>>>(),
   );
   const peers = useRef<PeerManager | undefined>(undefined);
+  useEffect(() => {
+    video.current?.refreshPlanLimits?.();
+    peers.current?.setVideoPreferences(videoPreferences(settings));
+  }, [subscription, settings]);
   const signaling = useRef<SignalingClient | undefined>(undefined);
   const currentIceServers = useRef<RTCIceServer[]>(DEFAULT_ICE_SERVERS);
   const notificationSounds = useRef(new NotificationSounds());

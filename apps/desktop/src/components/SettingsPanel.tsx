@@ -70,6 +70,7 @@ import {
   recordingStorageAvailable,
 } from '../lib/recording-storage';
 import { BrandLogo } from './BrandLogo';
+import { PlusBadge } from './SubscriptionPage';
 import { CallCardDesigner } from './CallCardDesigner';
 import mascotUrl from '../assets/freetalk-mascot.png';
 import {
@@ -930,6 +931,7 @@ function ProfileTab({
           </section>
 
           <section className="profile-zone profile-identity-zone">
+            <PlusBadge />
             <header className="profile-zone-heading">
               <span className="profile-zone-icon">
                 <UserRound />

@@ -1,4 +1,6 @@
 import { clipboardPng } from '../lib/clipboard-image';
+import { currentFileLimit, fileLimitLabel } from '../lib/subscription-state';
+import { useSubscription } from '../lib/subscription';
 import { appLanguage, formatChatCallLabel, t } from '../lib/app-language';
 import { useTypingSender, useVisibleMessageReads } from '../lib/chat-interactions';
 import { TypingIndicator } from './TypingIndicator';
@@ -104,7 +106,6 @@ const CHAT_SIDEBAR_MIN_WIDTH = 190;
 const MOBILE_CHAT_HISTORY_KEY = 'freetalkMobileChatId';
 const RECENT_MESSAGE_REACTIONS_KEY = 'freetalkRecentMessageReactions';
 const OLD_MESSAGES_NOTICE_THRESHOLD = 260;
-const MAX_CHAT_FILE_BYTES = 30 * 1024 * 1024;
 const CHAT_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 function storedChatIds(userId: string, kind: 'archived' | 'muted') {
@@ -306,7 +307,12 @@ interface ChatsPageProps {
     thumbnailDataUrl: string,
     replyToMessageId?: string,
   ): Promise<boolean>;
-  onSendFile?(file: globalThis.File, caption: string, replyToMessageId?: string): Promise<boolean>;
+  onSendFile?(
+    file: globalThis.File,
+    caption: string,
+    replyToMessageId?: string,
+    onProgress?: (sent: number, total: number) => void,
+  ): Promise<boolean>;
   onSendGif?(gif: GifMessageData | File, replyToMessageId?: string): Promise<boolean>;
   onReactMessage?(messageId: string, emoji: string, remove?: boolean): Promise<boolean>;
   onPinMessage?(messageId: string, pinned: boolean): Promise<boolean>;
@@ -4726,11 +4732,18 @@ function MessageComposer({
     thumbnailDataUrl: string,
     replyToMessageId?: string,
   ): Promise<boolean>;
-  onSendFile(file: globalThis.File, caption: string, replyToMessageId?: string): Promise<boolean>;
+  onSendFile(
+    file: globalThis.File,
+    caption: string,
+    replyToMessageId?: string,
+    onProgress?: (sent: number, total: number) => void,
+  ): Promise<boolean>;
   onSendGif(gif: GifMessageData | File, replyToMessageId?: string): Promise<boolean>;
   replyTarget?: MessageItem;
   onCancelReply(): void;
 }) {
+  useSubscription();
+  const [uploadProgress, setUploadProgress] = useState<number>();
   const [value, setValue] = useState('');
   const typing = useTypingSender(chatId);
   const [sending, setSending] = useState(false);
@@ -4867,8 +4880,12 @@ function MessageComposer({
       setImageError('Нельзя отправить пустой файл.');
       return;
     }
-    if (file.size > MAX_CHAT_FILE_BYTES) {
-      setImageError('Размер файла не должен превышать 30 МБ.');
+    if (file.size > currentFileLimit()) {
+      setImageError(
+        t('Размер файла не должен превышать {limit}.', {
+          limit: t(fileLimitLabel(currentFileLimit())),
+        }),
+      );
       return;
     }
     if (CHAT_IMAGE_TYPES.has(file.type) && file.size <= 25 * 1024 * 1024) {
@@ -4920,12 +4937,17 @@ function MessageComposer({
     try {
       const sent =
         attachmentFile &&
+        attachmentFile.size <= 30 * 1024 * 1024 &&
         (attachmentFile.type === 'image/gif' || /\.gif$/i.test(attachmentFile.name))
           ? await onSendGif(attachmentFile, replyTarget?.id)
           : attachmentFile
             ? replyTarget
-              ? await onSendFile(attachmentFile, body, replyTarget.id)
-              : await onSendFile(attachmentFile, body)
+              ? await onSendFile(attachmentFile, body, replyTarget.id, (sent, total) =>
+                  setUploadProgress(Math.floor((sent * 100) / total)),
+                )
+              : await onSendFile(attachmentFile, body, undefined, (sent, total) =>
+                  setUploadProgress(Math.floor((sent * 100) / total)),
+                )
             : imageDataUrl
               ? replyTarget
                 ? await onSendImage(imageDataUrl, body, thumbnailDataUrl, replyTarget.id)
@@ -4945,6 +4967,7 @@ function MessageComposer({
       setImageError(caught instanceof Error ? caught.message : 'Не удалось отправить сообщение');
     } finally {
       setSending(false);
+      setUploadProgress(undefined);
     }
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -5009,6 +5032,21 @@ function MessageComposer({
         </div>
       )}
       {imageError && <p className="composer-image-error">{imageError}</p>}
+      {sending && attachmentFile && (
+        <div
+          className="composer-upload-progress"
+          role="progressbar"
+          aria-label={t('Отправка файла')}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={uploadProgress ?? 0}
+        >
+          <progress value={uploadProgress ?? 0} max={100} />
+          <span>
+            {t('Отправка файла')} · {uploadProgress ?? 0}%
+          </span>
+        </div>
+      )}
       <input
         ref={imageInputRef}
         className="composer-image-input"

@@ -1,6 +1,7 @@
 import { connectionDiagnostics } from './connection-diagnostics';
 import { configureMacScreenCapture, waitForMacScreenFrame } from './macos-screen-quality';
 import { usesMacDesktop } from './window-chrome';
+import { limitScreenQuality } from './subscription-state';
 import {
   defaultVideoPreferences,
   normalizeVideoPreferences,
@@ -76,7 +77,7 @@ export class VideoManager {
     cameraBackground: CameraBackgroundSettings = { mode: 'none', dataUrl: '' },
     private readonly onScreenQuality: (quality: ScreenQuality) => void = () => undefined,
   ) {
-    this.preferences = normalizeVideoPreferences(preferences);
+    this.preferences = limitScreenQuality(normalizeVideoPreferences(preferences));
     this.cameraBackground = cameraBackground;
   }
 
@@ -91,7 +92,22 @@ export class VideoManager {
   }
 
   setPreferences(preferences: VideoPreferences) {
-    this.preferences = normalizeVideoPreferences(preferences);
+    this.preferences = limitScreenQuality(normalizeVideoPreferences(preferences));
+  }
+
+  refreshPlanLimits() {
+    const next = limitScreenQuality(this.preferences);
+    if (
+      next.screenResolution === this.preferences.screenResolution &&
+      next.screenFrameRate === this.preferences.screenFrameRate
+    )
+      return;
+    this.preferences = next;
+    if (this.screenTrack)
+      void this.enqueue(async () => {
+        await this.stopScreen();
+        this.onNotice('Тариф изменился. Запустите демонстрацию снова с доступным качеством.');
+      });
   }
 
   setCameraDevice(deviceId: string) {
@@ -270,6 +286,7 @@ export class VideoManager {
 
   private async startScreen(includeAudio: boolean) {
     if (this.disposed) return;
+    this.preferences = limitScreenQuality(this.preferences);
     connectionDiagnostics.record('screen-capture:start');
     const macOS = /Macintosh|Mac OS X/i.test(navigator.userAgent);
     const macDesktop = usesMacDesktop();
