@@ -21,7 +21,8 @@ try{
   const filename=`caddy_${version}_linux_amd64.tar.gz`,base=`https://github.com/caddyserver/caddy/releases/download/v${version}/`;
   const [archive,checksums]=await Promise.all([fetch(base+filename).then(async r=>{assert(r.ok);return Buffer.from(await r.arrayBuffer());}),fetch(base+`caddy_${version}_checksums.txt`).then(async r=>{assert(r.ok);return r.text();})]);
   const expected=checksums.split('\n').find(line=>line.trim().endsWith(filename))?.trim().split(/\s+/)[0];assert(expected);
-  assert.equal(createHash('sha256').update(archive).digest('hex'),expected);
+  const algorithm=expected.length===128?'sha512':'sha256';assert([64,128].includes(expected.length));
+  assert.equal(createHash(algorithm).update(archive).digest('hex'),expected);
   const archivePath=join(directory,filename);writeFileSync(archivePath,archive);execFileSync('tar',['-xzf',archivePath,'-C',directory,'caddy']);
   const binary=join(directory,'caddy');assert(execFileSync(binary,['version'],{encoding:'utf8'}).startsWith('v'+version));
   const empty=join(directory,'unrelated-import.caddy');writeFileSync(empty,'# Isolated empty stand-in for unrelated Golosom import\n');
@@ -33,7 +34,7 @@ try{
   for(const prefix of ['/api','']){const r=await fetch(`http://127.0.0.1:18894${prefix}/v1/messages/${key}/file?download=FAKE_TICKET_SECRET&range=visible`);assert.equal(r.status,200);await r.arrayBuffer();}
   await delay(250);const exited=once(child,'exit');child.kill('SIGTERM');await exited;child=undefined;
   const log=readFileSync(logPath,'utf8');assert(!log.includes('FAKE_TICKET_SECRET'));assert(log.includes('/ordinary?visible=fixture'));
-  report.versions.push({version,officialArchiveSHA256:expected,fullCapturedConfigurationAdapted:true,unrelatedImportReplacedOnlyInFixture:true,scopedDownloadLogSuppressed:true,ordinaryAccessLogPreserved:true});
+  report.versions.push({version,officialChecksumAlgorithm:algorithm,officialChecksum:expected,archiveSHA256:createHash('sha256').update(archive).digest('hex'),fullCapturedConfigurationAdapted:true,unrelatedImportReplacedOnlyInFixture:true,scopedDownloadLogSuppressed:true,ordinaryAccessLogPreserved:true});
  }
  report.passed=true;
 }catch(error){report.error=String(error.message);process.exitCode=1;console.error(error);}finally{if(child)child.kill('SIGTERM');writeFileSync(output,JSON.stringify(report,null,2)+'\n');console.log(JSON.stringify(report));}

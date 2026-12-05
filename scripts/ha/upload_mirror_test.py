@@ -9,6 +9,7 @@ from unittest import mock
 if os.name=='nt':sys.modules.setdefault('pwd',types.SimpleNamespace())
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import upload_mirror as mirror
+import patch_mirror_ssh_key as key_patch
 
 KEY='11111111-1111-4111-8111-111111111111'
 HASH='a'*64
@@ -40,6 +41,16 @@ class MirrorTrustChecks(unittest.TestCase):
         with mock.patch.object(mirror.os,'geteuid',return_value=0,create=True):
             for suffix in [';id','\nsh','|id','$(id)','`id`']:
                 with mock.patch.dict(os.environ,{'SSH_ORIGINAL_COMMAND':'rsync --server --sender '+suffix}),self.assertRaises(RuntimeError):mirror.ssh_command()
+
+    def test_key_bytes_and_every_other_restriction_preserved(self):
+        owner=b'ssh-ed25519 OWNER_PUBLIC_KEY owner\n'
+        peer=b'from="10.73.54.2",restrict,'+key_patch.OLD+b' ssh-ed25519 RESERVE_PUBLIC_KEY peer\n'
+        value=key_patch.proposed(owner+peer)
+        self.assertEqual(value.splitlines()[0],owner.rstrip(b'\n'))
+        self.assertEqual(value.replace(key_patch.NEW,key_patch.OLD),owner+peer)
+        self.assertIn(b'from="10.73.54.2",restrict,',value)
+        with self.assertRaises(RuntimeError):key_patch.proposed(owner+peer+peer)
+        with self.assertRaises(RuntimeError):key_patch.proposed(owner)
 
 
 if __name__=='__main__':unittest.main()

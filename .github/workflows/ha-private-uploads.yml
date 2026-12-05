@@ -31,6 +31,7 @@ jobs:
         run: |
           test -x /usr/lib/postgresql/16/bin/initdb || { sudo apt-get update -qq && sudo apt-get install -y postgresql-16; }
           sudo useradd --system --no-create-home freetalk
+          sudo env GITHUB_ACTIONS=true python3 scripts/ha/mirror_linux_permissions.py
           sudo install -d -m 755 "$RUNNER_TEMP/trlka-private-fixture"
           sudo install -d -m 700 "$RUNNER_TEMP/trlka-private-fixture/source" "$RUNNER_TEMP/trlka-private-fixture/reserve" "$RUNNER_TEMP/trlka-private-fixture/export" "$RUNNER_TEMP/trlka-private-fixture/standby"
           sudo install -d -m 700 -o postgres -g postgres /var/tmp/trlka-private-pg-primary /var/tmp/trlka-private-pg-reserve
