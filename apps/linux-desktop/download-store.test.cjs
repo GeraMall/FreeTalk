@@ -93,7 +93,7 @@ test('invalid identifiers, path traversal, control bytes and oversized names cre
 test('expected size validation and exclusive UUID directory prevent overwriting old user files', async (t) => {
   const f = await fixture(t),
     id = f.id();
-  for (const size of [-1, 1.5, NaN, Infinity, 1024 ** 3 + 1, '10'])
+  for (const size of [0, -1, 1.5, NaN, Infinity, 1024 ** 3 + 1, '10'])
     await assert.rejects(f.store.begin(f.id(), 'example.txt', size), /DOWNLOAD_SIZE_INVALID/);
   await fs.mkdir(join(f.downloads, 'Trlka', id), { recursive: true, mode: 0o700 });
   await fs.writeFile(f.path(id), 'existing user file');
@@ -217,11 +217,12 @@ test('completed registry eviction is bounded and does not delete completed user 
   const f = await fixture(t, { completedLimit: 2 });
   const ids = [f.id(), f.id(), f.id()];
   for (const id of ids) {
-    await f.store.begin(id, 'example.txt', 0);
+    await f.store.begin(id, 'example.txt', 1);
+    await f.store.append(id, new Uint8Array([1]));
     await f.store.finish(id);
   }
   await assert.rejects(f.store.reveal(ids[0]), /DOWNLOAD_NOT_FOUND/);
-  assert.equal((await fs.stat(f.path(ids[0]))).size, 0);
+  assert.equal((await fs.stat(f.path(ids[0]))).size, 1);
   await f.store.reveal(ids[2]);
   assert.equal(f.shown.length, 1);
 });
@@ -229,7 +230,8 @@ test('completed registry eviction is bounded and does not delete completed user 
 test('reveal rejects deleted or replaced completed files and never calls an executable opener', async (t) => {
   const f = await fixture(t),
     id = f.id();
-  await f.store.begin(id, 'example.txt', 0);
+  await f.store.begin(id, 'example.txt', 1);
+  await f.store.append(id, new Uint8Array([1]));
   await f.store.finish(id);
   await fs.rename(f.path(id), f.path(id) + '.moved');
   await assert.rejects(f.store.reveal(id), /DOWNLOAD_FILE_MISSING/);
@@ -259,7 +261,8 @@ test(
     const f = await fixture(t),
       first = f.id(),
       outside = join(f.root, 'outside');
-    await f.store.begin(first, 'example.txt', 0);
+    await f.store.begin(first, 'example.txt', 1);
+    await f.store.append(first, new Uint8Array([1]));
     await f.store.finish(first);
     await fs.mkdir(outside);
     await fs.rename(join(f.downloads, 'Trlka'), join(f.downloads, 'OriginalTrlka'));

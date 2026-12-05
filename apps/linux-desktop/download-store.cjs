@@ -160,7 +160,7 @@ function createDownloadStore({
   async function begin(id, name, expectedBytes) {
     id = identifier(id);
     name = filename(name);
-    if (!Number.isSafeInteger(expectedBytes) || expectedBytes < 0 || expectedBytes > MAX_FILE_BYTES)
+    if (!Number.isSafeInteger(expectedBytes) || expectedBytes < 1 || expectedBytes > MAX_FILE_BYTES)
       throw fail('DOWNLOAD_SIZE_INVALID');
     if (active.has(id) || completed.has(id)) throw fail('DOWNLOAD_EXISTS');
     if (active.size >= MAX_ACTIVE) throw fail('DOWNLOAD_ACTIVE_LIMIT');
