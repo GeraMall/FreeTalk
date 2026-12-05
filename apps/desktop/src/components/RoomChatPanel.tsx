@@ -1,4 +1,5 @@
 import { clipboardPng } from '../lib/clipboard-image';
+import { useMessageCopySelection } from '../lib/message-copy-selection';
 import { appLanguage, t } from '../lib/app-language';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChatActionConfirmDialog } from './ChatActionConfirmDialog';
@@ -54,6 +55,7 @@ export function RoomChatPanel({
   onSendFile,
   onAction,
 }: RoomChatPanelProps) {
+  const { capturePointerSelection, takeSelection } = useMessageCopySelection();
   const [draft, setDraft] = useState('');
   const [file, setFile] = useState<File>();
   const [sending, setSending] = useState(false);
@@ -106,12 +108,13 @@ export function RoomChatPanel({
     }),
     [onAction],
   );
-  const showMenu = (m: RoomChatMessage, x: number, y: number) =>
+  const showMenu = (m: RoomChatMessage, x: number, y: number, selectedText?: string) =>
     setMenu({
       message: asMessage(m),
       x: Math.max(8, Math.min(x, window.innerWidth - 220)),
       y: Math.max(8, Math.min(y, window.innerHeight - 200)),
       expanded: false,
+      selectedText,
     });
   const menuId = menu?.message.id;
   useEffect(() => {
@@ -144,12 +147,13 @@ export function RoomChatPanel({
       return latest && !latest.deleted ? { ...old, message: asMessage(latest) } : undefined;
     });
   }, [messages, asMessage]);
-  const copy = async (items: RoomChatMessage[]) => {
+  const copy = async (items: RoomChatMessage[], selectedText?: string) => {
     try {
       if (items.length === 1 && items[0]!.attachment?.image && fileToken) {
         const image = loadRoomChatFile(items[0]!.attachment!.id, fileToken).then(clipboardPng);
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': image })]);
-      } else await navigator.clipboard.writeText(items.map((m) => m.text).join('\n'));
+      } else
+        await navigator.clipboard.writeText(selectedText ?? items.map((m) => m.text).join('\n'));
       setNotice(t('Скопировано'));
     } catch {
       setError(t('Не удалось скопировать сообщение'));
@@ -279,6 +283,7 @@ export function RoomChatPanel({
                 key={message.id}
                 data-message-id={message.id}
                 tabIndex={0}
+                onPointerDownCapture={capturePointerSelection}
                 onPointerDown={(event) => {
                   cancelHold();
                   if (
@@ -315,13 +320,23 @@ export function RoomChatPanel({
                 }}
                 onContextMenu={(event) => {
                   event.preventDefault();
-                  showMenu(message, event.clientX, event.clientY);
+                  showMenu(
+                    message,
+                    event.clientX,
+                    event.clientY,
+                    takeSelection(event.currentTarget),
+                  );
                 }}
                 onKeyDown={(event) => {
                   if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
                     event.preventDefault();
                     const box = event.currentTarget.getBoundingClientRect();
-                    showMenu(message, box.left + 40, box.top + 20);
+                    showMenu(
+                      message,
+                      box.left + 40,
+                      box.top + 20,
+                      takeSelection(event.currentTarget, false),
+                    );
                   }
                 }}
               >
@@ -562,7 +577,10 @@ export function RoomChatPanel({
               setMenu(undefined);
             }}
             onCopy={() => {
-              void copy(messages.filter((m) => m.id === menu.message.id));
+              void copy(
+                messages.filter((m) => m.id === menu.message.id),
+                menu.selectedText,
+              );
               setMenu(undefined);
             }}
             onDelete={() => {
