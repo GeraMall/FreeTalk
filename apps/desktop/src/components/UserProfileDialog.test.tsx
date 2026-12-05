@@ -44,6 +44,27 @@ const profile: UserProfileData = {
 afterEach(cleanup);
 
 describe('UserProfileDialog', () => {
+  it('displays Plus to another viewer and honors an explicit false status over stale target data', () => {
+    const page = render(
+      <UserProfileDialog
+        viewerId="11111111-1111-4111-8111-111111111111"
+        target={{ ...profile, hasPlus: true }}
+        initialProfile={{ ...profile, hasPlus: true }}
+        onClose={() => {}}
+      />,
+    );
+    expect(page.getByLabelText('Trlka Plus').closest('h2')).toBeTruthy();
+    page.unmount();
+    const revoked = render(
+      <UserProfileDialog
+        viewerId="11111111-1111-4111-8111-111111111111"
+        target={{ ...profile, hasPlus: true }}
+        initialProfile={{ ...profile, hasPlus: false }}
+        onClose={() => {}}
+      />,
+    );
+    expect(revoked.queryByLabelText('Trlka Plus')).toBeNull();
+  });
   it('switches social tabs and runs existing friend actions', async () => {
     const onMessage = vi.fn();
     const onCall = vi.fn();

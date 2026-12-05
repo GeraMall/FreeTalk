@@ -1,4 +1,7 @@
 import { formatChatCallLabel, t } from '../lib/app-language';
+import { useSubscription } from '../lib/subscription';
+import { subscriptionIsPlus } from '../lib/subscription-state';
+import { PublicPlusMark } from './PublicPlusMark';
 import { SERVICE_CHAT_ID } from '@freetalk/config';
 import { ServiceBotAvatar } from './ServiceBotAvatar';
 import {
@@ -112,6 +115,11 @@ export function AccountSidebar({
   callDock?: CallDockState;
 }) {
   const [presence, setPresence] = useState<PresenceStatus>(() => selfPresence.get(user.id));
+  const subscription = useSubscription();
+  const ownPlus =
+    subscription.accountId === user.id && subscription.status === 'ready'
+      ? subscriptionIsPlus(subscription.value)
+      : Boolean(user.hasPlus);
   const [menuOpen, setMenuOpen] = useState(false);
   const [presenceMode, setLocalPresenceMode] = useState(getPresenceMode);
   const [unreadByChat, setUnreadByChat] = useState<Record<string, number>>({});
@@ -575,6 +583,7 @@ export function AccountSidebar({
                 onClick={() =>
                   setFullProfileTarget({
                     id: user.id,
+                    hasPlus: ownPlus,
                     displayName: user.displayName,
                     username: user.username,
                     avatarUrl: user.avatarUrl,
@@ -587,7 +596,10 @@ export function AccountSidebar({
             </div>
             <div className="profile-popover-identity">
               <span>
-                <strong>{user.displayName}</strong>
+                <span className="profile-name-with-plus">
+                  <strong>{user.displayName}</strong>
+                  <PublicPlusMark active={ownPlus} />
+                </span>
                 <small className="profile-inline-identity">
                   @{user.username}
                   <i aria-hidden="true">•</i>
@@ -674,7 +686,10 @@ export function AccountSidebar({
             className="account-profile-identity"
             data-tooltip={`${user.displayName} · @${user.username}`}
           >
-            <strong>{user.displayName}</strong>
+            <span className="profile-name-with-plus">
+              <strong>{user.displayName}</strong>
+              <PublicPlusMark active={ownPlus} />
+            </span>
             <small>
               <i
                 className={`profile-online-indicator ${presence}`}

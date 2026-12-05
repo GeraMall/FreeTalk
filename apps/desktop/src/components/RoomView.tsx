@@ -1,5 +1,6 @@
 import { createPortal } from 'react-dom';
 import { t } from '../lib/app-language';
+import { PublicPlusMark } from './PublicPlusMark';
 import {
   useCallback,
   useEffect,
@@ -769,6 +770,7 @@ export function RoomView({
                     setFullProfileTarget({
                       id: participant.accountId!,
                       displayName: participant.name,
+                      hasPlus: participant.hasPlus,
                       avatarUrl: participant.avatar,
                       presence,
                     })
@@ -783,6 +785,7 @@ export function RoomView({
           <div className="participant-name-row">
             <div className="participant-name">
               <strong>{participant.name}</strong>
+              <PublicPlusMark active={participant.hasPlus} />
               {isSelf && <span>{t('вы')}</span>}
             </div>
             {!compact && <VoiceWave active={Boolean(speaking)} compact />}
@@ -1175,6 +1178,7 @@ export function RoomView({
           <div className="participant-overlay media-overlay-bottom">
             <div className="participant-name">
               <strong>{focusedCameraParticipant.name}</strong>
+              <PublicPlusMark active={focusedCameraParticipant.hasPlus} />
               {focusedCameraParticipant.id === selfId && <span>{t('вы')}</span>}
             </div>
           </div>
@@ -1209,6 +1213,7 @@ export function RoomView({
                 onClick={() => {
                   setFullProfileTarget({
                     id: actionParticipant.accountId!,
+                    hasPlus: actionParticipant.hasPlus,
                     displayName: actionParticipant.name,
                     avatarUrl: actionParticipant.avatar,
                     presence: accountPresence[actionParticipant.accountId!] ?? 'online',
