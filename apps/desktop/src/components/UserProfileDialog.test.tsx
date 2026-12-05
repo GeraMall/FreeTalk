@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { UserProfileDialog, type UserProfileData } from './UserProfileDialog';
+import { accountClient } from '../lib/api-client';
 
 const profile: UserProfileData = {
   id: '22222222-2222-4222-8222-222222222222',
@@ -41,7 +42,10 @@ const profile: UserProfileData = {
   },
 };
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe('UserProfileDialog', () => {
   it('displays Plus to another viewer and honors an explicit false status over stale target data', () => {
@@ -53,7 +57,10 @@ describe('UserProfileDialog', () => {
         onClose={() => {}}
       />,
     );
-    expect(page.getByLabelText('Trlka Plus').closest('h2')).toBeTruthy();
+    expect(page.getByLabelText('Trlka Plus').closest('.full-profile-cover')).toBeTruthy();
+    expect(
+      page.container.ownerDocument.querySelector('.full-profile-dialog.is-plus-profile'),
+    ).toBeTruthy();
     page.unmount();
     const revoked = render(
       <UserProfileDialog
@@ -64,6 +71,30 @@ describe('UserProfileDialog', () => {
       />,
     );
     expect(revoked.queryByLabelText('Trlka Plus')).toBeNull();
+    expect(
+      revoked.container.ownerDocument.querySelector('.full-profile-dialog.is-plus-profile'),
+    ).toBeNull();
+  });
+  it('keeps the trusted Plus appearance while a profile request is pending and responds to target changes', async () => {
+    vi.spyOn(accountClient, 'request').mockImplementation(() => new Promise<never>(() => {}));
+    const page = render(
+      <UserProfileDialog
+        viewerId="11111111-1111-4111-8111-111111111111"
+        target={{ ...profile, hasPlus: true }}
+        onClose={() => {}}
+      />,
+    );
+    await waitFor(() => expect(page.getByLabelText('Trlka Plus')).toBeTruthy());
+    expect(document.querySelector('.full-profile-dialog.is-plus-profile')).toBeTruthy();
+    page.rerender(
+      <UserProfileDialog
+        viewerId="11111111-1111-4111-8111-111111111111"
+        target={{ ...profile, hasPlus: false }}
+        onClose={() => {}}
+      />,
+    );
+    await waitFor(() => expect(page.queryByLabelText('Trlka Plus')).toBeNull());
+    expect(document.querySelector('.full-profile-dialog.is-plus-profile')).toBeNull();
   });
   it('switches social tabs and runs existing friend actions', async () => {
     const onMessage = vi.fn();

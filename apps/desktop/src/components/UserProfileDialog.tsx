@@ -20,6 +20,7 @@ import { accountClient } from '../lib/api-client';
 import { collectAccountMediaUrls, warmAccountMediaCache } from '../lib/account-media-cache';
 import { CachedMediaImage } from './CachedMedia';
 import { PublicPlusMark } from './PublicPlusMark';
+import { PlusProfileAtmosphere, PlusProfileCover } from './PlusProfileAppearance';
 
 type ProfileRelationship = 'self' | 'friend' | 'incoming' | 'outgoing' | 'none';
 type ProfileTab = 'profile' | 'activity' | 'common';
@@ -97,6 +98,7 @@ export function UserProfileDialog({
   const [tab, setTab] = useState<ProfileTab>('profile');
   const [busyAction, setBusyAction] = useState('');
   const targetId = target?.id;
+  const targetHasPlus = target?.hasPlus;
   const targetDisplayName = target?.displayName;
   const targetUsername = target?.username;
   const targetAvatarUrl = target?.avatarUrl;
@@ -108,6 +110,7 @@ export function UserProfileDialog({
       targetId && targetDisplayName
         ? {
             id: targetId,
+            hasPlus: targetHasPlus,
             displayName: targetDisplayName,
             username: targetUsername,
             avatarUrl: targetAvatarUrl,
@@ -121,6 +124,7 @@ export function UserProfileDialog({
     targetAvatarUrl,
     targetDisplayName,
     targetId,
+    targetHasPlus,
     targetPresence,
     targetRelationship,
     targetUsername,
@@ -257,6 +261,7 @@ export function FullProfileView({
   const displayName = profile?.displayName ?? target.displayName;
   const username = profile?.username ?? target.username;
   const avatarUrl = profile?.avatarUrl ?? target.avatarUrl;
+  const hasPlus = profile?.hasPlus ?? target.hasPlus ?? false;
   const presence = target.presence ?? profile?.presence ?? 'offline';
   const activityItems: Array<{
     icon: 'call' | 'chat' | 'presence';
@@ -293,7 +298,7 @@ export function FullProfileView({
 
   return (
     <article
-      className={`full-profile-dialog${preview ? ' full-profile-preview' : ''}`}
+      className={`full-profile-dialog${preview ? ' full-profile-preview' : ''}${hasPlus ? ' is-plus-profile' : ''}`}
       role={preview ? 'region' : 'dialog'}
       aria-modal={preview ? undefined : true}
       aria-label={`${t(preview ? 'Предпросмотр профиля' : 'Профиль')} ${displayName}`}
@@ -310,8 +315,10 @@ export function FullProfileView({
         </button>
       ) : null}
       <section className="full-profile-identity-card">
+        {hasPlus ? <PlusProfileAtmosphere /> : null}
         <div className="full-profile-cover">
           {profile?.coverUrl ? <CachedMediaImage src={profile.coverUrl} alt="" /> : null}
+          {hasPlus ? <PlusProfileCover /> : null}
         </div>
         <div className="full-profile-avatar">
           {avatarUrl ? (
@@ -322,10 +329,7 @@ export function FullProfileView({
           <i className={presence} aria-label={presenceLabel(presence)} />
         </div>
         <div className="full-profile-name">
-          <h2>
-            {displayName}
-            <PublicPlusMark active={profile?.hasPlus ?? target.hasPlus} />
-          </h2>
+          <h2>{displayName}</h2>
           {username ? <p>@{username}</p> : null}
           <span className={presence}>
             <i />
