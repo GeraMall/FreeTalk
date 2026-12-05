@@ -315,8 +315,8 @@ export function App() {
   const peers = useRef<PeerManager | undefined>(undefined);
   useEffect(() => {
     video.current?.refreshPlanLimits?.();
-    peers.current?.setVideoPreferences(videoPreferences(settings));
-  }, [subscription, settings]);
+    peers.current?.setVideoPreferences(videoPreferences(settingsRef.current));
+  }, [subscription]);
   const signaling = useRef<SignalingClient | undefined>(undefined);
   const currentIceServers = useRef<RTCIceServer[]>(DEFAULT_ICE_SERVERS);
   const notificationSounds = useRef(new NotificationSounds());

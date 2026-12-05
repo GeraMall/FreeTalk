@@ -23186,7 +23186,7 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   }
   .browser-platform-card {
-    background: var(--ui-surface1-100, #101e2e);
+    background: #060d18;
     box-shadow: none;
   }
   .mobile-account-shell,
