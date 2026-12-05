@@ -2,6 +2,7 @@ import { formatChatCallLabel, t } from '../lib/app-language';
 import { useSubscription } from '../lib/subscription';
 import { subscriptionIsPlus } from '../lib/subscription-state';
 import { PublicPlusMark } from './PublicPlusMark';
+import { PlusProfileAtmosphere, PlusProfileCover } from './PlusProfileAppearance';
 import { SERVICE_CHAT_ID } from '@freetalk/config';
 import { ServiceBotAvatar } from './ServiceBotAvatar';
 import {
@@ -570,11 +571,17 @@ export function AccountSidebar({
       >
         {callDock && <CallDock state={callDock} />}
         {menuOpen && (
-          <div className="account-profile-popover" role="dialog" aria-label={t('Профиль и статус')}>
+          <div
+            className={`account-profile-popover${ownPlus ? ' is-plus-profile' : ''}`}
+            role="dialog"
+            aria-label={t('Профиль и статус')}
+          >
+            {ownPlus ? <PlusProfileAtmosphere /> : null}
             <div
               className={`profile-popover-cover${cachedCoverUrl ? ' has-cover' : ''}`}
               style={cachedCoverUrl ? { backgroundImage: `url(${cachedCoverUrl})` } : undefined}
             >
+              {ownPlus ? <PlusProfileCover /> : null}
               <button
                 type="button"
                 className="profile-popover-avatar-trigger"
@@ -597,7 +604,6 @@ export function AccountSidebar({
               <span>
                 <span className="profile-name-with-plus">
                   <strong>{user.displayName}</strong>
-                  <PublicPlusMark active={ownPlus} />
                 </span>
                 <small className="profile-inline-identity">
                   @{user.username}
