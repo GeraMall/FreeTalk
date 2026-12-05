@@ -8,9 +8,17 @@ requireLab();
 const { WebSocket } = requireSignal('ws');
 const fixture = JSON.parse(await readFile(`${process.env.CAPACITY_STATE}/clients.json`, 'utf8'));
 const base = 'http://127.0.0.1:18890';
-// Targeted API56 comparison after the complete API57 staged run.
-// It still ramps slowly and samples resources/abort thresholds every second.
-const stages = [[20000, 180]];
+// Production-shaped API56 comparison after the complete API57 staged run.
+const stages = [
+  [100, 15],
+  [500, 15],
+  [1000, 30],
+  [2500, 30],
+  [5000, 30],
+  [10000, 60],
+  [15000, 30],
+  [20000, 180],
+];
 const ready = new Set();
 const sockets = new Map();
 const authLatencies = [];
@@ -47,13 +55,21 @@ const errorTotal = () => Object.values(failures).reduce((a, b) => a + b, 0);
 const generator = { cpu: process.cpuUsage(), time: performance.now() };
 const cgroup = '/sys/fs/cgroup/system.slice/trlka-capacity-lab.service';
 
-async function resourceSnapshot() {
+async function readResourceSnapshot() {
   const [memory, cpu, memoryEvents] = await Promise.all([
     readFile(`${cgroup}/memory.current`, 'utf8'),
     readFile(`${cgroup}/cpu.stat`, 'utf8'),
     readFile(`${cgroup}/memory.events`, 'utf8'),
   ]);
-  const processIds = (await readFile(`${cgroup}/cgroup.procs`, 'utf8')).trim().split(/\s+/);
+  const processIds = (
+    await Promise.all(
+      ['api', 'infrastructure'].map((child) => readFile(`${cgroup}/${child}/cgroup.procs`, 'utf8')),
+    )
+  )
+    .join('\n')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
   const processSamples = await Promise.allSettled(
     processIds.map(async (pid) => {
       const [command, status] = await Promise.all([
@@ -86,6 +102,9 @@ async function resourceSnapshot() {
     serverMemoryBytes: Number(memory),
     serverCpu: numeric(cpu),
     serverMemoryEvents: numeric(memoryEvents),
+    apiMemoryBytes: Number(await readFile(`${cgroup}/api/memory.current`, 'utf8')),
+    apiPeakMemoryBytes: Number(await readFile(`${cgroup}/api/memory.peak`, 'utf8')),
+    apiMemoryEvents: numeric(await readFile(`${cgroup}/api/memory.events`, 'utf8')),
     processRssBytes: Object.fromEntries(
       ['api', 'gateway', 'postgres', 'launcher'].map((role) => [
         role,
@@ -119,8 +138,17 @@ async function resourceSnapshot() {
   loopDelay.reset();
   if (row.serverMemoryBytes > 3.8 * 1024 ** 3 || row.serverMemoryEvents.oom_kill > 0)
     aborted = 'Server memory threshold';
+  if (row.apiMemoryEvents.oom_kill > 0) aborted = 'API 512 MiB memory limit OOM kill';
   if (row.generatorEventLoopP99Ms > 2000 || operations > 500)
     aborted = 'Load generator saturation; capacity result is inconclusive';
+}
+
+async function resourceSnapshot() {
+  try {
+    await readResourceSnapshot();
+  } catch (error) {
+    aborted ??= `Application group metrics unavailable: ${error.message}`;
+  }
 }
 
 function connect(index) {
@@ -355,6 +383,10 @@ try {
         0,
         ...resources.slice(resourceOffset).map((r) => r.processRssBytes.api),
       ),
+      peakApiCgroupMemoryBytes: Math.max(
+        0,
+        ...resources.slice(resourceOffset).map((r) => r.apiPeakMemoryBytes),
+      ),
     };
     results.push(stage);
     console.log(JSON.stringify(stage));
@@ -368,7 +400,7 @@ try {
   loopDelay.disable();
   const report = {
     scope:
-      'Isolated authenticated chat API + realtime. 20,000 synthetic users in 10-person groups; 20 history messages/group; 10% active. API56 baseline source; separate CI, not live production. Not a production VPS capacity certificate.',
+      'Isolated authenticated chat API + realtime. 20,000 synthetic users in 10-person groups; 20 history messages/group; 10% active. API56 with its production 512 MiB API limit; separate CI, not live production. Not a production VPS capacity certificate.',
     excluded: [
       'password hashing/login bursts',
       'TLS/Caddy/DDoS protection',
@@ -386,6 +418,7 @@ try {
     serverLimits: {
       cpuCores: 2,
       memoryBytes: 4 * 1024 ** 3,
+      apiMemoryBytes: 512 * 1024 ** 2,
       swapBytes: 0,
       postgresVersion: 16,
       sharedBuffersMB: 128,
@@ -399,6 +432,10 @@ try {
     completedDeliveryFanouts: deliveryCount,
     peakOutstandingHttp: peakOperations,
     failures,
+    apiFinalMemoryEvents: await readFile(
+      `${process.env.CAPACITY_STATE}/api-final-memory.events`,
+      'utf8',
+    ).catch(() => null),
     aborted: aborted ?? null,
     passed10000: results.some((stage) => stage.target === 10000 && stage.passed),
     passed20000: results.some((stage) => stage.target === 20000 && stage.passed),
