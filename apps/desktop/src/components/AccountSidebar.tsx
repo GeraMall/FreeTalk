@@ -18,7 +18,6 @@ import {
   Edit3,
   EyeOff,
   History,
-  LockKeyhole,
   LogOut,
   MessageCircle,
   MinusCircle,
@@ -387,7 +386,7 @@ export function AccountSidebar({
         )}
         <Nav
           active={activePage === 'store'}
-          icon={user.canAccessStore ? <Store /> : <LockKeyhole />}
+          icon={<Store />}
           label={t('Магазин')}
           clickMotion
           onClick={() => onNavigate('store')}
