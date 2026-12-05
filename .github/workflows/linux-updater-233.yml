@@ -219,7 +219,7 @@ jobs:
           version=$(node -p 'require("./apps/linux-desktop/package.json").version')
           node scripts/linux/create-update-feed.mjs \
             --assets signed-linux --output signed-linux --version "$version" \
-            --notes 'Trlka: копирование выделенного текста через меню сообщения, компактный значок Plus и корректный статус профиля.'
+            --notes 'Trlka: копирование выделенного текста, открытие папки скачанного файла, компактный значок Plus и корректный статус профиля.'
           (cd signed-linux; sha256sum ./*.deb ./*.AppImage ./*.sig latest.json > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
