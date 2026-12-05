@@ -22,6 +22,9 @@ describe('Trlka Plus storefront', () => {
     expect(screen.getByRole('button', { name: 'Подписка' }).getAttribute('aria-pressed')).toBe(
       'true',
     );
+    expect(
+      screen.getByRole('group', { name: 'Разделы магазина' }).querySelector('button')?.textContent,
+    ).toBe('Подписка');
     expect(screen.getByRole('table').textContent).toContain('Качество голоса и камеры');
     expect(screen.getByText('199 ₽')).toBeTruthy();
     expect(
@@ -48,5 +51,9 @@ describe('Trlka Plus storefront', () => {
     expect(screen.getByTitle('Подписка активна')).toBeTruthy();
     expect(screen.getByText('Ваш тариф')).toBeTruthy();
     expect(screen.queryByText('Оформление скоро откроется')).toBeNull();
+    expect(
+      [...screen.getByRole('group', { name: 'Разделы магазина' }).querySelectorAll('button')].at(-1)
+        ?.textContent,
+    ).toBe('Подписка');
   });
 });

@@ -1,4 +1,64 @@
+.store-page {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 24px;
+  background: var(--ui-surface0-100, #050b14);
+}
+.store-heading {
+  position: relative;
+  z-index: 1;
+}
+.store-ambient {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  contain: paint;
+}
+.store-ambient i {
+  position: absolute;
+  width: min(70%, 580px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, #5d89ef38, transparent 68%);
+  animation: store-light-drift 24s ease-in-out infinite alternate;
+}
+.store-ambient i:first-child {
+  top: -80px;
+  right: -70px;
+}
+.store-ambient i:nth-child(2) {
+  top: 24%;
+  left: -140px;
+  background: radial-gradient(circle, #b36fbb2b, transparent 68%);
+  animation-delay: -11s;
+  animation-duration: 31s;
+}
+.store-ambient i:nth-child(3) {
+  bottom: -40px;
+  right: 0;
+  background: radial-gradient(circle, #5bafc82e, transparent 70%);
+  animation-delay: -17s;
+  animation-duration: 27s;
+}
+@keyframes store-light-drift {
+  from {
+    transform: translate(-4%, -7%) scale(0.9);
+    opacity: 0.65;
+  }
+  to {
+    transform: translate(8%, 10%) scale(1.14);
+    opacity: 1;
+  }
+}
+.profile-zone > .plus-badge {
+  margin-bottom: 14px;
+}
 .subscription-page {
+  position: relative;
+  z-index: 1;
   display: grid;
   gap: 24px;
   animation: plus-reveal 280ms ease-out;
@@ -12,7 +72,9 @@
   padding: 14px 18px;
   border: 1px solid var(--ui-line-100, #43577c);
   border-radius: 16px;
-  background: var(--ui-surface2-100, #1a2a44);
+  background:
+    linear-gradient(110deg, rgba(109, 142, 225, 0.16), rgba(99, 184, 175, 0.09)),
+    var(--ui-surface0-62, rgba(5, 11, 20, 0.62));
   font-size: 13px;
 }
 .plus-badge {
@@ -52,13 +114,18 @@
   padding: clamp(24px, 4vw, 46px);
   border: 1px solid var(--ft-border);
   border-radius: 24px;
-  background: var(--ui-surface1-100, #0d1725);
+  background: var(--ui-surface0-55, rgba(5, 11, 20, 0.55));
 }
 .plus-hero-copy {
   position: relative;
   z-index: 1;
 }
 .plus-kicker {
+  display: inline-flex;
+  padding: 7px 12px;
+  border: 1px solid var(--ui-line-24, #8da6dc3d);
+  border-radius: 9px;
+  background: var(--ui-muted-10, #8da6dc1a);
   color: var(--ft-accent);
   font-size: 15px;
   font-weight: 650;
@@ -119,6 +186,8 @@
   position: relative;
   width: min(75%, 220px);
   object-fit: contain;
+  border-radius: 42%;
+  mix-blend-mode: screen;
   filter: drop-shadow(0 16px 24px #0003);
   animation: plus-flight 6s ease-in-out 2;
 }
@@ -158,7 +227,7 @@
   padding: 22px;
   border: 1px solid var(--ft-border);
   border-radius: 18px;
-  background: var(--ui-surface1-100, #0d1725);
+  background: var(--ui-surface0-55, rgba(5, 11, 20, 0.55));
 }
 .plus-features svg {
   width: 25px;
@@ -184,6 +253,7 @@
   overflow-x: auto;
   border: 1px solid var(--ft-border);
   border-radius: 16px;
+  background: var(--ui-surface0-55, rgba(5, 11, 20, 0.55));
 }
 .plus-comparison table {
   width: 100%;
@@ -316,7 +386,8 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .subscription-page,
-  .plus-visual > img {
+  .plus-visual > img,
+  .store-ambient i {
     animation: none;
   }
 }
