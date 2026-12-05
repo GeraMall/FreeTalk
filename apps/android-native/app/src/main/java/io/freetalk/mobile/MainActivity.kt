@@ -4,8 +4,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.key
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -294,7 +292,6 @@ private fun NativeShell(api: FreeTalkApi, cache: MediaCache, user: SignedInUser,
     val presence = remember(user.id) { AccountPresence() }
     var chatActionRunning by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val load: () -> Unit = {
         if (loadRunning) loadRequested = true
         else {
@@ -320,40 +317,38 @@ private fun NativeShell(api: FreeTalkApi, cache: MediaCache, user: SignedInUser,
     }
     val signaling = remember {
         RoomSignaling(nativeContext.applicationContext) { event ->
-            mainHandler.post {
-                when (event) {
-                    RoomEvent.Connected -> roomStatus = "Сигналинг подключён"
-                    is RoomEvent.Created -> {
-                        callStart.finish()
-                        roomId = event.roomId
-                        callExpanded = true
-                        roomStatus = "Комната создана"
-                        val invitees = pendingCallInvitees
-                        pendingCallInvitees = emptyList()
-                        if (invitees.isNotEmpty()) scope.launch {
-                            var lastFailure: Throwable? = null
-                            repeat(3) { attempt ->
-                                delay(350L + attempt * 450L)
-                                val result = runCatching { api.inviteToCall(event.roomId, invitees) }
-                                if (result.isSuccess) return@launch
-                                lastFailure = result.exceptionOrNull()
-                            }
-                            error = lastFailure?.message ?: "Не удалось позвонить участникам чата"
+            when (event) {
+                RoomEvent.Connected -> roomStatus = "Сигналинг подключён"
+                is RoomEvent.Created -> {
+                    callStart.finish()
+                    roomId = event.roomId
+                    callExpanded = true
+                    roomStatus = "Комната создана"
+                    val invitees = pendingCallInvitees
+                    pendingCallInvitees = emptyList()
+                    if (invitees.isNotEmpty()) scope.launch {
+                        var lastFailure: Throwable? = null
+                        repeat(3) { attempt ->
+                            delay(350L + attempt * 450L)
+                            val result = runCatching { api.inviteToCall(event.roomId, invitees) }
+                            if (result.isSuccess) return@launch
+                            lastFailure = result.exceptionOrNull()
                         }
+                        error = lastFailure?.message ?: "Не удалось позвонить участникам чата"
                     }
-                    is RoomEvent.Error -> {
-                        callStart.finish()
-                        pendingCallInvitees = emptyList()
-                        roomStatus = event.message
-                        error = event.message
-                    }
-                    RoomEvent.Disconnected -> {
-                        callStart.finish()
-                        pendingCallInvitees = emptyList()
-                        roomId = null
-                        roomStatus = ""
-                        error = "Связь с комнатой потеряна. Создайте новую комнату или войдите снова."
-                    }
+                }
+                is RoomEvent.Error -> {
+                    callStart.finish()
+                    pendingCallInvitees = emptyList()
+                    roomStatus = event.message
+                    error = event.message
+                }
+                RoomEvent.Disconnected -> {
+                    callStart.finish()
+                    pendingCallInvitees = emptyList()
+                    roomId = null
+                    roomStatus = ""
+                    error = "Связь с комнатой потеряна. Создайте новую комнату или войдите снова."
                 }
             }
         }
@@ -968,8 +963,9 @@ internal fun FriendsPage(api: FreeTalkApi, user: SignedInUser, friends: List<Fri
             items(friends, key = { it.id }) { friend ->
                 val online = normalizePresence(friend.presence) == "online"
                 ListCard(
-                    friend.displayName, "@${friend.username} · ${presenceLabel(friend.presence)}",
+                    friend.displayName, "@${friend.username}",
                     friend.displayName.take(1), imageUrl = friend.avatarUrl, online = online,
+                    subtitleSuffix = presenceLabel(friend.presence),
                 ) { scope.launch { runCatching { api.directChat(friend) }.onSuccess(onChat).onFailure { feedback = it.message ?: "Не удалось открыть чат" } } }
             }
         }
@@ -1016,6 +1012,7 @@ private fun ListCard(
     initial: String,
     imageUrl: String? = null,
     online: Boolean = false,
+    subtitleSuffix: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val modifier = if (onClick != null) Modifier.fillMaxWidth().clickable(onClick = onClick) else Modifier.fillMaxWidth()
@@ -1032,7 +1029,13 @@ private fun ListCard(
             }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 MobileText(title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                MobileText(subtitle, color = if (online) good else muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row {
+                    MobileText(subtitle, Modifier.weight(1f, fill = false), color = if (online) good else muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (subtitleSuffix != null) {
+                        MobileText(" · ", color = muted, fontSize = 13.sp)
+                        MobileText(subtitleSuffix, color = if (online) good else muted, fontSize = 13.sp, maxLines = 1)
+                    }
+                }
             }
         }
     }

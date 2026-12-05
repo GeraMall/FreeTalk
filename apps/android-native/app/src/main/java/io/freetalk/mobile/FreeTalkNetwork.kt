@@ -762,7 +762,7 @@ class RoomSignaling internal constructor(
         }
         val current = identity?.takeIf { it.userId == user.id } ?: identityStore.read(user.id)
         if (socket != null) {
-            if (current?.roomId == roomId && current.userId == user.id) {
+            if (identity?.roomId == roomId && identity?.userId == user.id) {
                 if (connectedRoomId == roomId && room.selfId.isNotEmpty()) onEvent(RoomEvent.Created(roomId))
                 // One handshake at a time, including the interval before joined-room.
             } else onEvent(RoomEvent.Error("Сначала завершите текущий звонок."))
