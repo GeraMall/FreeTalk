@@ -37,6 +37,10 @@ const failures = {
   deliveryTimeouts: 0,
 };
 const socketErrorSamples = [];
+const socketCloseSamples = [];
+const reconnects = new Map();
+const reconnectTimers = new Set();
+let reconnectReady = 0;
 const loopDelay = monitorEventLoopDelay({ resolution: 20 });
 loopDelay.enable();
 let stopping = false;
@@ -190,6 +194,7 @@ function connectSocket(index, slot) {
       authenticated = true;
       clearTimeout(deadline);
       readySockets.add(socketKey);
+      if ((reconnects.get(socketKey) ?? 0) > 0) reconnectReady++;
       maxPhysicalSockets = Math.max(maxPhysicalSockets, readySockets.size);
       if (
         Array.from({ length: socketsPerUser }, (_, sibling) => `${index}:${sibling}`).every((key) =>
@@ -219,11 +224,30 @@ function connectSocket(index, slot) {
         socketErrorSamples.push({ code: error.code, message: error.message });
     }
   });
-  socket.on('close', () => {
+  socket.on('close', (code, reason) => {
     clearTimeout(deadline);
+    if (!stopping && socketCloseSamples.length < 20)
+      socketCloseSamples.push({
+        code,
+        reason: reason.toString().slice(0, 80),
+        previouslyAuthenticated: authenticated,
+        elapsedSeconds: Math.round((performance.now() - start) / 1000),
+      });
     if (authenticated && !stopping) failures.unexpectedCloses++;
     ready.delete(index);
     readySockets.delete(socketKey);
+    // Actual ChatRealtimeClient reconnects transport losses. Keep the diagnostic
+    // bounded and all original failures counted: recovery cannot turn an errored
+    // stage green, but lets later stages expose the real memory/CPU ceiling.
+    const attempts = reconnects.get(socketKey) ?? 0;
+    if (!stopping && !aborted && ![4401, 4403, 1008].includes(code) && attempts < 3) {
+      reconnects.set(socketKey, attempts + 1);
+      const retry = setTimeout(() => {
+        reconnectTimers.delete(retry);
+        if (!stopping && !aborted) connectSocket(index, slot);
+      }, 1000 * 2 ** attempts);
+      reconnectTimers.add(retry);
+    }
   });
 }
 
@@ -426,6 +450,7 @@ try {
   aborted = String(error.message);
 } finally {
   stopping = true;
+  for (const timer of reconnectTimers) clearTimeout(timer);
   for (const socket of sockets.values()) socket.terminate();
   loopDelay.disable();
   const report = {
@@ -465,6 +490,9 @@ try {
     peakOutstandingHttp: peakOperations,
     failures,
     socketErrorSamples,
+    socketCloseSamples,
+    reconnectAttempts: [...reconnects.values()].reduce((sum, count) => sum + count, 0),
+    reconnectReady,
     fixtureEvidence: 'capacity-fixture.json',
     apiFinalMemoryEvents: await readFile(
       `${process.env.CAPACITY_STATE}/api-final-memory.events`,
