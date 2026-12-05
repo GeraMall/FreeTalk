@@ -142,6 +142,65 @@ it('preserves the selection before a Mac Control-click moves focus', () => {
   expect(screen.writeText).toHaveBeenCalledExactlyOnceWith('нужный');
 });
 
+it.each(['deleted_at', 'metadata'] as const)(
+  'never copies a stale selected fragment after realtime deletion through %s',
+  (deletion) => {
+    const screen = mountChat('direct');
+    select(screen.text.firstChild!, 4, screen.text.firstChild!, 10);
+    fireEvent.contextMenu(screen.text);
+    document.getSelection()!.removeAllRanges();
+    screen.rerender(
+      <MessageList
+        chatId="copy-test"
+        userId="self"
+        groupChat={false}
+        messages={messages.map((message, index) =>
+          index === 0
+            ? {
+                ...message,
+                body: '',
+                ...(deletion === 'metadata'
+                  ? { metadata: { deleted: true } }
+                  : { deleted_at: '2026-12-05T10:01:00.000Z' }),
+              }
+            : message,
+        )}
+        loading={false}
+        error=""
+        sentMessageVersion={0}
+        onRetry={vi.fn()}
+        onJoinCall={vi.fn()}
+      />,
+    );
+    screen.copy();
+    expect(screen.writeText).not.toHaveBeenCalled();
+  },
+);
+
+it('closes the room menu when its selected message is deleted', () => {
+  const screen = mountChat('room');
+  select(screen.text.firstChild!, 4, screen.text.firstChild!, 10);
+  fireEvent.contextMenu(screen.text);
+  screen.rerender(
+    <RoomChatPanel
+      messages={messages.map((message, index) => ({
+        id: message.id,
+        participantId: message.sender_id!,
+        senderName: 'Друг',
+        text: index === 0 ? '' : message.body,
+        deleted: index === 0,
+        timestamp: Date.parse(message.created_at),
+      }))}
+      selfId="self"
+      onSend={() => true}
+      onAction={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(screen.writeText).not.toHaveBeenCalled();
+});
+
 it('copies a selection across rich-text link nodes as visible text', () => {
   const text = 'До https://example.test/ страница после';
   const writeText = vi.fn().mockResolvedValue(undefined);
