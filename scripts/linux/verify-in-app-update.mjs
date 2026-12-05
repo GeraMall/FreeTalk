@@ -426,7 +426,7 @@ try {
       120_000,
     );
     if (refusal) {
-      assert.match(refusal, /РЎРёСЃС‚РµРјР° РЅРµ РїСЂРµРґРѕСЃС‚Р°РІРёР»Р° РїСЂР°РІР°|РЈСЃС‚Р°РЅРѕРІРєР° РѕР±РЅРѕРІР»РµРЅРёСЏ РѕС‚РјРµРЅРµРЅР°/);
+      assert.match(refusal, /Система не предоставила права|Установка обновления отменена/);
       assert.equal(await debVersion(), oldVersion);
       const stages = (await readdir(runtimeTemp)).filter((entry) =>
         entry.startsWith('trlka-update-'),

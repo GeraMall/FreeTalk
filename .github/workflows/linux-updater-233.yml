@@ -217,7 +217,7 @@ jobs:
           version=$(node -p 'require("./apps/linux-desktop/package.json").version')
           node scripts/linux/create-update-feed.mjs \
             --assets signed-linux --output signed-linux --version "$version" \
-            --notes 'Trlka Plus: С‚Р°СЂРёС„С‹ Рё Р·Р°РіСЂСѓР·РєР° Р±РѕР»СЊС€РёС… С„Р°Р№Р»РѕРІ; РёСЃРїСЂР°РІР»РµРЅРѕ РїРµСЂРµРєР»СЋС‡РµРЅРёРµ СЏР·С‹РєР° Р±РµР· РїРµСЂРµР·Р°РїСѓСЃРєР°. РћРїР»Р°С‚Р° РїРѕРєР° РЅРµРґРѕСЃС‚СѓРїРЅР°.'
+            --notes 'Trlka Plus: аккуратное отображение значка рядом с именем и стабильный статус подписки в профиле.'
           (cd signed-linux; sha256sum ./*.deb ./*.AppImage ./*.sig latest.json > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
