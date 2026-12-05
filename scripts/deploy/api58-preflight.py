@@ -3,6 +3,7 @@ from pathlib import Path
 from hashlib import sha256
 import json
 import subprocess
+from api58_database_access import runtime_role
 
 root = Path('/opt/freetalk/api')
 
@@ -32,6 +33,7 @@ result = {
     'role': Path('/etc/trlka-ha/role').read_text().strip(),
     'version': json.loads((root / 'package.json').read_bytes())['version'],
     'apiPID': api_pid, 'signalingPID': signal_pid,
+    'apiDatabaseRole': runtime_role(api_pid),
     'sha256': {name: digest(root / name) for name in files},
     'apiEnvironmentSHA256': digest(Path('/etc/freetalk/api.env')),
     'signalingEnvironmentSHA256': digest(Path('/etc/freetalk/signaling.env')),

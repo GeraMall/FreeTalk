@@ -8,6 +8,8 @@ archive=${1:?archive required}
 archive_sha=${2:?archive SHA256 required}
 baseline=${3:?fresh baseline JSON required}
 metadata=${4:?artifact metadata JSON required}
+script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
+test -f "$script_dir/api58_database_access.py"
 mode=${5:---check}
 test "$mode" = --check || test "$mode" = --apply
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
@@ -19,11 +21,15 @@ stopped=false
 finished=false
 
 check_baseline() {
-  python3 - "$baseline" <<'PY'
+  python3 - "$baseline" "$script_dir" <<'PY'
 from pathlib import Path
 from hashlib import sha256
 import json,subprocess,sys
+sys.path.insert(0,sys.argv[2])
+from api58_database_access import checked_role
 before=json.loads(Path(sys.argv[1]).read_bytes());root=Path('/opt/freetalk/api')
+database_role=checked_role(before['apiDatabaseRole'])
+assert subprocess.check_output(['runuser','-u','postgres','--','psql','-XAtq','-d','freetalk','-c',"SELECT count(*) FROM pg_roles WHERE rolname='%s' AND rolcanlogin AND NOT rolsuper"%database_role]).strip()==b'1','Expected an existing non-superuser application role'
 assert before['role']=='primary' and before['version'] in ['0.4.0-beta.56','0.4.0-beta.57']
 assert Path('/etc/trlka-ha/role').read_text().strip()=='primary'
 assert json.loads((root/'package.json').read_bytes())['version']==before['version']
@@ -151,17 +157,22 @@ check_baseline
 /opt/node-v22/bin/node /root/trlka-ha/check-active-rooms.mjs --require-empty
 stopped=true
 systemctl stop freetalk-api
-python3 - "$stage/migrations/034_subscriptions_and_file_uploads.sql" <<'PY'
+python3 - "$stage/migrations/034_subscriptions_and_file_uploads.sql" "$baseline" "$script_dir" <<'PY'
 from pathlib import Path
-import subprocess,sys
+import json,subprocess,sys
+sys.path.insert(0,sys.argv[3])
+from api58_database_access import grant_sql
+database_role=json.loads(Path(sys.argv[2]).read_bytes())['apiDatabaseRole']
 sql=Path(sys.argv[1]).read_text().strip()
 assert sql.startswith('BEGIN;') and sql.endswith('COMMIT;')
-sql="SET lock_timeout='5s'; SET statement_timeout='60s';\n"+sql[:-len('COMMIT;')]+"INSERT INTO schema_migrations(name) VALUES('034_subscriptions_and_file_uploads');\nCOMMIT;\n"
+grants=grant_sql(database_role)
+sql="SET lock_timeout='5s'; SET statement_timeout='60s';\n"+sql[:-len('COMMIT;')]+grants+"INSERT INTO schema_migrations(name) VALUES('034_subscriptions_and_file_uploads');\nCOMMIT;\n"
 current=subprocess.check_output(['runuser','-u','postgres','--','psql','-d','freetalk','-Atc','SELECT name FROM schema_migrations ORDER BY name DESC LIMIT 1']).strip()
 if current==b'033_apple_voip_push':
     subprocess.run(['runuser','-u','postgres','--','psql','-X','-v','ON_ERROR_STOP=1','-d','freetalk'],input=sql,text=True,check=True,timeout=90)
 else:
     assert current==b'034_subscriptions_and_file_uploads','Migration changed during deployment'
+    subprocess.run(['runuser','-u','postgres','--','psql','-X','-v','ON_ERROR_STOP=1','-d','freetalk'],input="BEGIN;SET LOCAL lock_timeout='5s';SET LOCAL statement_timeout='60s';\n"+grants+'COMMIT;\n',text=True,check=True,timeout=90)
 PY
 mv "$current" "$rollback"
 mv "$stage" "$current"
@@ -173,6 +184,7 @@ for _ in $(seq 1 20); do
 done
 test "$healthy" = true
 test "$(curl -sS --connect-timeout 1 --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:8790/v1/me/subscription)" = 401
+python3 "$script_dir/api58_database_access.py" check "$(systemctl show --property=MainPID --value freetalk-api)" "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["apiDatabaseRole"])' "$baseline")"
 python3 - "$baseline" <<'PY'
 from pathlib import Path
 from hashlib import sha256
