@@ -141,7 +141,20 @@
       "reauthentication before publication",
       "revoked plan rejected after mirror"
     ],
-    "isolatedLinuxIntegration": "Owned by the HA task; still pending at this source commit"
+    "isolatedLinuxIntegration": {
+      "passed": true,
+      "ciRun": "47521056959",
+      "apiSource": "8d5a3acc51328da7a0fa8abc44a8d5847c319e05",
+      "haSource": "1c7c1f615419652e7034475130b966d9281bcf40",
+      "bytes": 1073741824,
+      "parts": 128,
+      "realPhysicalReplication": true,
+      "pausedReplicaAdmissionBarrier": "passed",
+      "postPromotionRange206": "passed",
+      "caddyVersions": ["2.11.7", "2.11.9"],
+      "realProductionSshFencing": false,
+      "productionTraffic": false
+    }
   },
   "metadataAdmissionRegression": {
     "source": "8d5a3acc51328da7a0fa8abc44a8d5847c319e05",
@@ -154,6 +167,6 @@
     "apiTypecheckLintFormatBuild": "passed",
     "artifactSha256": "93fd600b20fc05f8e64a0506a77bbeb88e2a53394d92dcbb1ee70aa581a97320",
     "artifactDiffFromPriorLifetime": ["dist/chat-file-uploads.js", "dist/chat-file-uploads.js.map"],
-    "haIntegrationWithThisSource": "Owned by the HA task; rerun required after admission fix"
+    "haIntegrationWithThisSource": "passed in isolated CI47521056959"
   }
 }
