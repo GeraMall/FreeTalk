@@ -823,6 +823,30 @@
     "ka": "დაკვრა",
     "es": "Reproducir"
   },
+  "Показать в папке": {
+    "en": "Show in folder",
+    "zh-CN": "在文件夹中显示",
+    "kk": "Қалтада көрсету",
+    "be": "Паказаць у папцы",
+    "ka": "საქაღალდეში ჩვენება",
+    "es": "Mostrar en la carpeta"
+  },
+  "Показать в папке: {name}": {
+    "en": "Show in folder: {name}",
+    "zh-CN": "在文件夹中显示：{name}",
+    "kk": "Қалтада көрсету: {name}",
+    "be": "Паказаць у папцы: {name}",
+    "ka": "საქაღალდეში ჩვენება: {name}",
+    "es": "Mostrar en la carpeta: {name}"
+  },
+  "Не удалось найти скачанный файл. Возможно, он перемещён или удалён.": {
+    "en": "The downloaded file could not be found. It may have been moved or deleted.",
+    "zh-CN": "找不到已下载的文件。文件可能已被移动或删除。",
+    "kk": "Жүктелген файл табылмады. Ол жылжытылған немесе жойылған болуы мүмкін.",
+    "be": "Не ўдалося знайсці спампаваны файл. Магчыма, ён перамешчаны або выдалены.",
+    "ka": "ჩამოტვირთული ფაილი ვერ მოიძებნა. შესაძლოა ის გადატანილია ან წაშლილია.",
+    "es": "No se encontró el archivo descargado. Es posible que se haya movido o eliminado."
+  },
   "Файл скачан": {
     "en": "File downloaded",
     "zh-CN": "文件已下载",

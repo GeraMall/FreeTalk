@@ -709,6 +709,80 @@ export class AccountClient {
     return transfer.promise;
   }
 
+  async streamChatFile(
+    messageId: string,
+    expectedBytes: number,
+    write: (chunk: Uint8Array) => Promise<void>,
+    onProgress?: (progress: FileDownloadProgress) => void,
+  ) {
+    if (!Number.isSafeInteger(expectedBytes) || expectedBytes < 1 || expectedBytes > 1024 ** 3)
+      throw new Error('Invalid download size');
+    const generation = this.sessionGeneration;
+    const controller = new AbortController();
+    this.fileTransfers.add(controller);
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let received = 0;
+    const started = performance.now();
+    let reported = -Infinity;
+    const touch = () => {
+      clearTimeout(timeout);
+      timeout = setTimeout(() => controller.abort(), 30_000);
+    };
+    const publish = (force = false) => {
+      const now = performance.now();
+      if (!force && now - reported < 100) return;
+      reported = now;
+      onProgress?.({
+        received,
+        total: expectedBytes,
+        bytesPerSecond: (received * 1000) / Math.max(1, now - started),
+      });
+    };
+    try {
+      touch();
+      const response = await this.authenticatedFetch(
+        `/v1/messages/${encodeURIComponent(messageId)}/file`,
+        { signal: controller.signal },
+      );
+      this.assertSession(generation);
+      if (!response.ok) return await decode<never>(response);
+      const declared = response.headers.get('content-length');
+      if (declared !== null && Number(declared) !== expectedBytes)
+        throw new Error('Download size differs from the message');
+      if (!response.body) throw new Error('Streamed downloads are unavailable');
+      reader = response.body.getReader();
+      publish(true);
+      for (;;) {
+        touch();
+        const { done, value } = await reader.read();
+        this.assertSession(generation);
+        if (controller.signal.aborted) throw new DOMException('Download aborted', 'AbortError');
+        if (done) break;
+        if (received + value.byteLength > expectedBytes) throw new Error('Download is too large');
+        // Bound IPC memory and await each write: a 1 GiB attachment never becomes a Blob.
+        for (let offset = 0; offset < value.byteLength; offset += 256 * 1024) {
+          this.assertSession(generation);
+          if (controller.signal.aborted) throw new DOMException('Download aborted', 'AbortError');
+          touch();
+          const chunk = value.subarray(offset, Math.min(value.byteLength, offset + 256 * 1024));
+          await write(chunk);
+          received += chunk.byteLength;
+          publish();
+        }
+      }
+      this.assertSession(generation);
+      if (received !== expectedBytes) throw new Error('Download is incomplete');
+      publish(true);
+    } finally {
+      clearTimeout(timeout);
+      controller.abort();
+      await reader?.cancel().catch(() => undefined);
+      reader?.releaseLock();
+      this.fileTransfers.delete(controller);
+    }
+  }
+
   async chatFileDownloadUrl(messageId: string) {
     const controller = new AbortController();
     this.fileTransfers.add(controller);
