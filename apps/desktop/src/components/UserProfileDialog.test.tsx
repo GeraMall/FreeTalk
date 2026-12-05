@@ -57,10 +57,7 @@ describe('UserProfileDialog', () => {
         onClose={() => {}}
       />,
     );
-    expect(page.getByLabelText('Trlka Plus').closest('.full-profile-cover')).toBeTruthy();
-    expect(
-      page.container.ownerDocument.querySelector('.full-profile-dialog.is-plus-profile'),
-    ).toBeTruthy();
+    expect(page.getByLabelText('Trlka Plus').closest('h2')).toBeTruthy();
     page.unmount();
     const revoked = render(
       <UserProfileDialog
@@ -71,11 +68,8 @@ describe('UserProfileDialog', () => {
       />,
     );
     expect(revoked.queryByLabelText('Trlka Plus')).toBeNull();
-    expect(
-      revoked.container.ownerDocument.querySelector('.full-profile-dialog.is-plus-profile'),
-    ).toBeNull();
   });
-  it('keeps the trusted Plus appearance while a profile request is pending and responds to target changes', async () => {
+  it('keeps the trusted Plus mark while a profile request is pending and responds to target changes', async () => {
     vi.spyOn(accountClient, 'request').mockImplementation(() => new Promise<never>(() => {}));
     const page = render(
       <UserProfileDialog
@@ -85,7 +79,6 @@ describe('UserProfileDialog', () => {
       />,
     );
     await waitFor(() => expect(page.getByLabelText('Trlka Plus')).toBeTruthy());
-    expect(document.querySelector('.full-profile-dialog.is-plus-profile')).toBeTruthy();
     page.rerender(
       <UserProfileDialog
         viewerId="11111111-1111-4111-8111-111111111111"
@@ -94,7 +87,6 @@ describe('UserProfileDialog', () => {
       />,
     );
     await waitFor(() => expect(page.queryByLabelText('Trlka Plus')).toBeNull());
-    expect(document.querySelector('.full-profile-dialog.is-plus-profile')).toBeNull();
   });
   it('switches social tabs and runs existing friend actions', async () => {
     const onMessage = vi.fn();
