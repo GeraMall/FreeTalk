@@ -61,10 +61,10 @@ jobs:
           file candidate/*.AppImage | grep -E 'ELF 64-bit.*x86-64'
       - uses: actions/checkout@v4
         with:
-          ref: 325c763227548d232a766e2dc2f344ccceda28f9
+          ref: 2bdd29ad32f74b4806ca80de0b0b920a6095af6b
           path: previous-source
           persist-credentials: false
-      - name: Build isolated installed clients from the released beta.236 source
+      - name: Build isolated installed clients from the released beta.238 source
         run: |
           version=$(node -p 'require("./apps/linux-desktop/package.json").version')
           mkdir -m 700 "$RUNNER_TEMP/trlka-test-key"
@@ -78,7 +78,7 @@ jobs:
             pnpm install --frozen-lockfile
             pnpm --filter @freetalk/desktop build
             bash scripts/linux/build-updater-packages.sh "$destination" \
-              "$RUNNER_TEMP/trlka-isolated" 0.4.0-beta.236 "$key.pub"
+              "$RUNNER_TEMP/trlka-isolated" 0.4.0-beta.238 "$key.pub"
           )
           node scripts/linux/create-update-feed.mjs --assets candidate \
             --output fixtures/cases --version "$version" \
@@ -197,7 +197,7 @@ jobs:
 
   signed-stage:
     needs: [package, upgrade]
-    if: github.repository == 'GeraMall/FreeTalk' && github.ref == 'refs/heads/fix/linux-incoming238'
+    if: github.repository == 'GeraMall/FreeTalk' && github.ref == 'refs/heads/feat/linux-plus-239'
     runs-on: ubuntu-22.04
     timeout-minutes: 12
     steps:
@@ -217,7 +217,7 @@ jobs:
           version=$(node -p 'require("./apps/linux-desktop/package.json").version')
           node scripts/linux/create-update-feed.mjs \
             --assets signed-linux --output signed-linux --version "$version" \
-            --notes 'Восстановлены входящие звонки, видимость приглашения поверх окон и звук вызова.'
+            --notes 'Trlka Plus: тарифы и загрузка больших файлов; исправлено переключение языка без перезапуска. Оплата пока недоступна.'
           (cd signed-linux; sha256sum ./*.deb ./*.AppImage ./*.sig latest.json > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
