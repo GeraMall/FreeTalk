@@ -6,12 +6,14 @@ import { createRequire } from 'node:module';
 import { mkdirSync, openSync, closeSync, readFileSync, writeFileSync, statSync, existsSync, unlinkSync, renameSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
 assert.equal(process.env.TRLKA_PRIVATE_FIXTURE, 'isolated-ci');
 const workspace = resolve('.'), apiSource = join(workspace, 'api-source');
 const fixture = join(process.env.RUNNER_TEMP, 'trlka-private-fixture');
 const apiRequire = createRequire(join(apiSource, 'apps/api/package.json'));
+const tsx = pathToFileURL(join(apiSource,'apps/api/node_modules/tsx/dist/loader.mjs')).href;
 const { Pool } = apiRequire('pg');
 const pepper = randomBytes(40).toString('hex');
 const baseEnv = { ...process.env, NODE_ENV:'test', API_HOST:'127.0.0.1',
@@ -22,8 +24,8 @@ const baseEnv = { ...process.env, NODE_ENV:'test', API_HOST:'127.0.0.1',
 const children=[], checks=[];let db;
 const report={passed:false,scope:'Isolated real API58 + PG16 physical replication + private mirror-before-publication and snapshots; no real SSH provider fencing or full HA chaos',apiSource:'e47303f3094936b0c64a2bf227630c377c04335f',productionTraffic:false,checks};
 function run(file,args,env=baseEnv,cwd=workspace){ return execFileSync(file,args,{env,cwd,encoding:'utf8',timeout:90000,stdio:['ignore','pipe','pipe']}); }
-function start(name,file,args,env=baseEnv,cwd=workspace){ const fd=openSync(join(fixture,name+'.log'),'w');try{const child=spawn(file,args,{env,cwd,stdio:['ignore',fd,fd]});children.push(child);return child;}finally{closeSync(fd);} }
-async function healthy(url,child){for(let i=0;i<100;i++){assert.equal(child.exitCode,null,'Isolated process exited');try{if((await fetch(url+'/health')).ok)return;}catch{}await delay(100);}throw Error('Fixture health timeout');}
+function start(name,file,args,env=baseEnv,cwd=workspace){ const filePath=join(fixture,name+'.log');const fd=openSync(filePath,'w');try{const child=spawn(file,args,{env,cwd,stdio:['ignore',fd,fd]});child.fixtureLog=filePath;children.push(child);return child;}finally{closeSync(fd);} }
+async function healthy(url,child){for(let i=0;i<100;i++){if(child.exitCode!==null){const text=readFileSync(child.fixtureLog,'utf8');throw Error('Isolated process exited: '+(text.match(/Error[^\n]*|ERR_[A-Z_]+|Cannot find[^\n]+/g)??[]).slice(0,8).join('; '));}try{if((await fetch(url+'/health')).ok)return;}catch{}await delay(100);}throw Error('Fixture health timeout');}
 function privateCommand(action,port,expectSuccess=true,extra=[]){let out,error;try{out=run('python3',['scripts/ha/private_fixture.py',action,...extra],{...baseEnv,PGHOST:'127.0.0.1',PGPORT:String(port)});}catch(e){error=e;}if(expectSuccess){if(error)throw error;return JSON.parse(out);}assert(error,'Expected private consistency check to refuse missing data');return true;}
 function pg(args){return run('runuser',['-u','postgres','--','/usr/lib/postgresql/16/bin/'+args[0],...args.slice(1)]);}
 async function request(port,token,path,{method='GET',body,raw,headers={}}={}){
@@ -42,7 +44,7 @@ try{
  const chat=randomUUID();await db.query("INSERT INTO chats(id,type,title,created_by) VALUES($1,'group','Isolated HA',$2)",[chat,people.sender.id]);await db.query("INSERT INTO chat_members(chat_id,user_id,role) VALUES($1,$2,'owner'),($1,$3,'member')",[chat,people.sender.id,people.viewer.id]);
  pg(['pg_basebackup','-h','127.0.0.1','-p','54329','-U','postgres','-D','/var/tmp/trlka-private-pg-reserve','-X','stream','-R','--checkpoint=fast','--no-password']);
  pg(['pg_ctl','-D','/var/tmp/trlka-private-pg-reserve','-l','/var/tmp/trlka-private-pg-reserve/server.log','-o','-h 127.0.0.1 -p 54330 -k /var/run/postgresql','-w','start']);
- const source=start('source-api',process.execPath,['apps/api/dist/server.js'],env,apiSource);await healthy('http://127.0.0.1:18892',source);
+ const source=start('source-api',process.execPath,['--import',tsx,'apps/api/dist/server.js'],env,apiSource);await healthy('http://127.0.0.1:18892',source);
  const CHUNK=8*1024**2, first=Buffer.alloc(CHUNK,0x5a),last=Buffer.alloc(37,0x6b),size=CHUNK+last.length;
  const created=await request(18892,people.sender.token,`/v1/chats/${chat}/file-uploads`,{method:'POST',body:{filename:'ha-fixture.bin',mime:'application/octet-stream',size}});assert.equal(created.status,201);const upload=payload(created).upload.id;
  const uploadPath=`/v1/chats/${chat}/file-uploads/${upload}`;
@@ -89,7 +91,7 @@ try{
  // Promotion is confined to this disposable test PostgreSQL, never a live HA controller/provider.
  pg(['psql','-h','127.0.0.1','-p','54330','-d','freetalk','-Atc','SELECT pg_promote(true,10)']);
  const reserveEnv={...env,DATABASE_URL:'postgresql://postgres@127.0.0.1:54330/freetalk',API_PORT:'18893',API_PUBLIC_URL:'http://127.0.0.1:18893',CHAT_UPLOAD_STORAGE_DIR:join(fixture,'reserve')};
- const restored=start('reserve-api',process.execPath,['apps/api/dist/server.js'],reserveEnv,apiSource);await healthy('http://127.0.0.1:18893',restored);
+ const restored=start('reserve-api',process.execPath,['--import',tsx,'apps/api/dist/server.js'],reserveEnv,apiSource);await healthy('http://127.0.0.1:18893',restored);
  const startByte=CHUNK-5,endByte=CHUNK+11;const range=await request(18893,people.viewer.token,`/v1/messages/${message}/file`,{headers:{range:`bytes=${startByte}-${endByte}`}});assert.equal(range.status,206);assert.equal(range.headers.get('content-range'),`bytes ${startByte}-${endByte}/${size}`);assert(range.bytes.equals(Buffer.concat([first.subarray(CHUNK-5),last.subarray(0,12)])));
  checks.push('Actual API Range206 download spans the chunk boundary after isolated DB promotion and private-file restore');
  report.passed=true;report.fileBytes=size;report.parts=2;report.realPhysicalReplication=true;report.realProviderFencing=false;
