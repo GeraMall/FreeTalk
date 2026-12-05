@@ -36,6 +36,7 @@ export const accountSubscriptionSchema = z.object({
     plan: z.enum(SUBSCRIPTION_PLANS),
     displayName: z.enum(['Basic', 'Trlka Plus']),
     expiresAt: z.string().datetime().nullable(),
+    lifetime: z.boolean().optional(),
     source: z.enum(['none', 'admin']),
     status: z.literal('active'),
   }),
