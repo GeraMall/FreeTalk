@@ -10,6 +10,7 @@ import type {
 import { App } from './App';
 import type { HomeSidebarState } from './components/HomeView';
 import { requestSubscriptionStore } from './lib/subscription-navigation';
+import { NativeSessionError } from './lib/native-auth-session';
 
 const harness = vi.hoisted(() => ({
   mobile: false,
@@ -302,6 +303,19 @@ afterEach(() => {
 });
 
 describe('application call ownership', () => {
+  it.each(['STORAGE_FAILED', 'REFRESH_UNCERTAIN'])(
+    'shows the safe native %s message without mislabeling it as a network outage',
+    async (code) => {
+      const error = new NativeSessionError(code, 503);
+      harness.restore.mockRejectedValue(error);
+      harness.canRestart.mockReturnValue(code === 'REFRESH_UNCERTAIN');
+      const page = render(<App />);
+      await page.findByText('Не удалось восстановить вход');
+      expect(page.getByText(error.message)).toBeTruthy();
+      expect(page.queryByText('Нет соединения с сервером')).toBeNull();
+      expect(harness.logout).not.toHaveBeenCalled();
+    },
+  );
   it('captures logout before pending cache cleanup can let a newer account replace its context', async () => {
     let finishCache!: () => void;
     harness.clearImages.mockImplementation(
