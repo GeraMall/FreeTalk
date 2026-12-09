@@ -1,14 +1,7 @@
 const { app, BrowserWindow, ipcMain, Notification, safeStorage, shell } = require('electron');
-const { Buffer } = require('node:buffer');
-const { randomUUID } = require('node:crypto');
-const { mkdir, readFile, rename, rm, writeFile } = require('node:fs/promises');
-const { dirname, join } = require('node:path');
 const { createDownloadStore, registerDownloadHandlers } = require('./download-store.cjs');
-
-function encryptionAvailable() {
-  const backend = safeStorage.getSelectedStorageBackend();
-  return backend !== 'basic_text' && backend !== 'unknown' && safeStorage.isEncryptionAvailable();
-}
+const { createSessionVault } = require('./session-vault.cjs');
+const { createSessionCoordinator, registerNativeAuthHandlers } = require('./native-auth.cjs');
 
 function registerDesktopBridge(isTrusted) {
   registerDownloadHandlers({
@@ -19,56 +12,30 @@ function registerDesktopBridge(isTrusted) {
       showItemInFolder: (path) => shell.showItemInFolder(path),
     }),
   });
-  const tokenFile = join(app.getPath('userData'), 'session', 'refresh-token.encrypted');
-  let sessionToken;
-  let pending = Promise.resolve();
-
-  const handle = (channel, operation) => {
+  const coordinator = createSessionCoordinator({
+    vault: createSessionVault({ userData: app.getPath('userData'), safeStorage }),
+    onChanged: (notice) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (window.isDestroyed()) continue;
+        const contents = window.webContents;
+        if (isTrusted({ sender: contents, senderFrame: contents.mainFrame })) {
+          contents.send('trlka:session-changed', notice);
+        }
+      }
+    },
+  });
+  registerNativeAuthHandlers({ ipcMain, isTrusted, coordinator });
+  for (const [channel, operation] of [
+    ['trlka:version', () => app.getVersion()],
+    ['trlka:session-read', () => coordinator.legacyRead()],
+    ['trlka:session-save', (token) => coordinator.legacySave(token)],
+    ['trlka:session-clear', () => coordinator.legacyClear()],
+  ]) {
     ipcMain.handle(channel, (event, ...args) => {
       if (!isTrusted(event)) throw new Error('Untrusted TRLKA window');
-      const result = pending.then(() => operation(...args));
-      pending = result.catch(() => undefined);
-      return result;
+      return operation(...args);
     });
-  };
-
-  handle('trlka:version', () => app.getVersion());
-  handle('trlka:session-read', async () => {
-    if (sessionToken !== undefined) return sessionToken;
-    if (!encryptionAvailable()) return null;
-    try {
-      const ciphertext = await readFile(tokenFile);
-      sessionToken = safeStorage.decryptString(ciphertext);
-      return sessionToken;
-    } catch (error) {
-      if (error.code !== 'ENOENT') console.warn('Could not restore the Linux session');
-      return null;
-    }
-  });
-  handle('trlka:session-save', async (token) => {
-    if (typeof token !== 'string' || !token || Buffer.byteLength(token) > 16_384) {
-      throw new Error('Invalid TRLKA session');
-    }
-    sessionToken = token;
-    if (!encryptionAvailable()) {
-      // The active session remains usable without an OS keyring.
-      return;
-    }
-    const temporary = `${tokenFile}.${randomUUID()}.tmp`;
-    try {
-      const ciphertext = safeStorage.encryptString(token);
-      await mkdir(dirname(tokenFile), { recursive: true, mode: 0o700 });
-      await writeFile(temporary, ciphertext, { mode: 0o600, flag: 'wx' });
-      await rename(temporary, tokenFile);
-    } catch {
-      console.warn('Could not store the Linux session in the keyring');
-      await rm(temporary, { force: true }).catch(() => undefined);
-    }
-  });
-  handle('trlka:session-clear', async () => {
-    sessionToken = null;
-    await rm(tokenFile, { force: true });
-  });
+  }
 
   let chatNotification;
   ipcMain.handle('trlka:notification-show', (event, preview) => {

@@ -36,6 +36,8 @@ jobs:
         with: { node-version: 22, cache: pnpm }
       - name: Verify bounded native downloads and Linux path safety
         run: node --test apps/linux-desktop/download-store.test.cjs
+      - name: Verify native session ownership and encrypted recovery
+        run: node --test apps/linux-desktop/native-auth.test.cjs apps/linux-desktop/session-vault.test.cjs
       - uses: actions/cache@v4
         with:
           path: |

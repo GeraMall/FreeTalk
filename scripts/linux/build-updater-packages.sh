@@ -9,7 +9,7 @@ source_dir="$PWD/apps/linux-desktop"
 test ! -e "$stage/package.json"
 mkdir -p "$out_dir" "$stage"
 
-cp "$source_dir"/{main.cjs,preload.cjs,desktop-bridge.cjs,download-store.cjs,linux-updater.cjs} "$stage/"
+cp "$source_dir"/{main.cjs,preload.cjs,desktop-bridge.cjs,native-auth.cjs,session-vault.cjs,download-store.cjs,linux-updater.cjs} "$stage/"
 cp "$source_dir"/{capture-picker.html,capture-picker.cjs,package.json,package-lock.json} "$stage/"
 cp "$source_dir/update-config.json" "$stage/"
 if [[ -f "$source_dir/capture-picker.css" ]]; then

@@ -27,6 +27,13 @@ contextBridge.exposeInMainWorld('trlkaLinuxDesktop', {
     },
   },
   session: {
+    // Keep the envelope intact: Electron otherwise strips custom Error properties across IPC.
+    invoke: (command, args) => ipcRenderer.invoke('trlka:session-invoke', command, args),
+    onChanged: (onChanged) => {
+      const listener = (_event, notice) => onChanged(notice);
+      ipcRenderer.on('trlka:session-changed', listener);
+      return () => ipcRenderer.removeListener('trlka:session-changed', listener);
+    },
     read: () => ipcRenderer.invoke('trlka:session-read'),
     save: (token) => ipcRenderer.invoke('trlka:session-save', token),
     clear: () => ipcRenderer.invoke('trlka:session-clear'),

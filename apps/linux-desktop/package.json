@@ -36,6 +36,8 @@
       "main.cjs",
       "preload.cjs",
       "desktop-bridge.cjs",
+      "native-auth.cjs",
+      "session-vault.cjs",
       "download-store.cjs",
       "linux-updater.cjs",
       "update-config.json",
