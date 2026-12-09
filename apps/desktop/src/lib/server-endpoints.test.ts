@@ -49,4 +49,84 @@ it('preserves HTTP errors and does not treat authentication failure as node fail
   const pool = new ServerEndpoints(['https://main.test/api', 'https://reserve.test/api'], fetcher);
   expect((await pool.fetch('/v1/me')).status).toBe(401);
   expect(pool.current).toBe('https://main.test/api');
+  expect(pool.availabilitySnapshot()).toBe('online');
+});
+
+it('reports offline only after both health probes fail and online after recovery', async () => {
+  const fetcher = vi.fn().mockRejectedValue(new TypeError('offline'));
+  const pool = new ServerEndpoints(['https://main.test/api', 'https://reserve.test/api'], fetcher);
+  const states: string[] = [];
+  pool.subscribeAvailability(() => states.push(pool.availabilitySnapshot()));
+  expect(pool.availabilitySnapshot()).toBe('checking');
+  await expect(pool.ready()).rejects.toThrow('offline');
+  expect(pool.availabilitySnapshot()).toBe('offline');
+  fetcher.mockResolvedValueOnce(health());
+  await pool.ready();
+  expect(states).toEqual(['offline', 'checking', 'online']);
+});
+
+it('keeps verified availability while a routine health refresh is pending', async () => {
+  let now = 0;
+  let finish!: (response: Response) => void;
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(health())
+    .mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    );
+  const pool = new ServerEndpoints(
+    ['https://main.test/api', 'https://reserve.test/api'],
+    fetcher,
+    () => now,
+  );
+  await pool.ready();
+  now = 20_000;
+  const recheck = pool.ready();
+  expect(pool.availabilitySnapshot()).toBe('online');
+  finish(health());
+  await recheck;
+  expect(pool.availabilitySnapshot()).toBe('online');
+});
+
+it('does not retain a healthy badge when the subsequent authenticated request fails', async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(health())
+    .mockResolvedValueOnce(new Response('', { status: 503 }));
+  const pool = new ServerEndpoints(['https://main.test/api', 'https://reserve.test/api'], fetcher);
+  expect((await pool.fetch('/v1/auth/refresh', { method: 'POST' })).status).toBe(503);
+  expect(pool.availabilitySnapshot()).toBe('offline');
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it('reports failure of the fallback request rather than leaving its successful probe online', async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(health())
+    .mockRejectedValueOnce(new TypeError('first request failed'))
+    .mockResolvedValueOnce(health())
+    .mockRejectedValueOnce(new TypeError('fallback request failed'));
+  const pool = new ServerEndpoints(['https://main.test/api', 'https://reserve.test/api'], fetcher);
+  await expect(pool.fetch('/v1/me')).rejects.toThrow('fallback request failed');
+  expect(pool.availabilitySnapshot()).toBe('offline');
+  expect(fetcher).toHaveBeenCalledTimes(4);
+});
+
+it('does not classify a caller cancellation as a server outage', async () => {
+  const controller = new AbortController();
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(health())
+    .mockImplementationOnce(() => {
+      controller.abort();
+      throw new DOMException('Cancelled', 'AbortError');
+    });
+  const pool = new ServerEndpoints(['https://main.test/api', 'https://reserve.test/api'], fetcher);
+  await expect(pool.fetch('/v1/me', { signal: controller.signal })).rejects.toMatchObject({
+    name: 'AbortError',
+  });
+  expect(pool.availabilitySnapshot()).toBe('online');
 });
