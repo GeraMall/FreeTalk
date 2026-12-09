@@ -21,8 +21,8 @@ assert.equal(
   'Run the update smoke in an isolated Linux graphical session',
 );
 
-const oldVersion = '0.4.0-beta.239';
-const newVersion = '0.4.0-beta.240';
+const oldVersion = '0.4.0-beta.240';
+const newVersion = '0.4.0-beta.242';
 const feedOrigin = 'http://127.0.0.1:41230';
 const cdpOrigin = 'http://127.0.0.1:41231';
 const rendererUrl = 'tauri://localhost/index.html';

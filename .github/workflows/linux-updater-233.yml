@@ -65,10 +65,10 @@ jobs:
           file candidate/*.AppImage | grep -E 'ELF 64-bit.*x86-64'
       - uses: actions/checkout@v4
         with:
-          ref: 9d80285f1189c11c4ada2c133d08f2a6327b049b
+          ref: 6c0721dcb962a2443ce747da52ce9225df50051a
           path: previous-source
           persist-credentials: false
-      - name: Build isolated installed clients from the released beta.239 source
+      - name: Build isolated installed clients from the released beta.240 source
         run: |
           version=$(node -p 'require("./apps/linux-desktop/package.json").version')
           mkdir -m 700 "$RUNNER_TEMP/trlka-test-key"
@@ -82,7 +82,7 @@ jobs:
             pnpm install --frozen-lockfile
             pnpm --filter @freetalk/desktop build
             bash scripts/linux/build-updater-packages.sh "$destination" \
-              "$RUNNER_TEMP/trlka-isolated" 0.4.0-beta.239 "$key.pub"
+              "$RUNNER_TEMP/trlka-isolated" 0.4.0-beta.240 "$key.pub"
           )
           node scripts/linux/create-update-feed.mjs --assets candidate \
             --output fixtures/cases --version "$version" \
@@ -201,7 +201,7 @@ jobs:
 
   signed-stage:
     needs: [package, upgrade]
-    if: github.repository == 'GeraMall/FreeTalk' && github.ref == 'refs/heads/feat/linux-plus-profile-240'
+    if: github.repository == 'GeraMall/FreeTalk' && github.ref == 'refs/heads/fix/linux-native-auth-242'
     runs-on: ubuntu-22.04
     timeout-minutes: 12
     steps:
@@ -221,7 +221,7 @@ jobs:
           version=$(node -p 'require("./apps/linux-desktop/package.json").version')
           node scripts/linux/create-update-feed.mjs \
             --assets signed-linux --output signed-linux --version "$version" \
-            --notes 'Trlka: копирование выделенного текста, открытие папки скачанного файла, компактный значок Plus и корректный статус профиля.'
+            --notes 'Trlka beta.242: устойчивый вход, общее обновление сессии для окон программы и защита сохранённого аккаунта при сбоях сети.'
           (cd signed-linux; sha256sum ./*.deb ./*.AppImage ./*.sig latest.json > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
