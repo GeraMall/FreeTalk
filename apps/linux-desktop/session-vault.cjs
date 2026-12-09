@@ -33,6 +33,11 @@ function createSessionVault({ userData, safeStorage }) {
     let descriptor;
     try {
       descriptor = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+    } catch (error) {
+      if (error.code === 'ENOENT') return null;
+      throw Error();
+    }
+    try {
       const info = fs.fstatSync(descriptor);
       if (!info.isFile() || info.size > 65_536) throw Error();
       if (!encryptionAvailable()) throw Error();
@@ -48,8 +53,7 @@ function createSessionVault({ userData, safeStorage }) {
       const value = safeStorage.decryptString(ciphertext.subarray(0, size));
       if (typeof value !== 'string' || Buffer.byteLength(value) > limit) throw Error();
       return value;
-    } catch (error) {
-      if (error.code === 'ENOENT') return null;
+    } catch {
       throw Error();
     } finally {
       if (descriptor !== undefined) fs.closeSync(descriptor);
@@ -104,10 +108,11 @@ function createSessionVault({ userData, safeStorage }) {
     if (!checkDirectory(false)) return;
     try {
       fs.unlinkSync(file);
-      syncDirectory();
     } catch (error) {
-      if (error.code !== 'ENOENT') throw Error();
+      if (error.code === 'ENOENT') return;
+      throw Error();
     }
+    syncDirectory();
   }
   return {
     readRefresh: () => read(refreshFile, 256),

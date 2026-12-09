@@ -122,6 +122,32 @@ test('failed encryption cannot replace a working credential or leave a temporary
   assert.deepEqual(fs.readdirSync(f.directory), ['refresh-token.encrypted']);
 });
 
+test('only a missing credential file is absent; coded downstream failures preserve ciphertext', (t) => {
+  const f = fixture(t);
+  assert.equal(f.vault.readRefresh(), null);
+  f.vault.writeRefresh('r'.repeat(64));
+  const original = fs.readFileSync(f.refreshFile);
+  const missing = () => Object.assign(new Error('synthetic storage failure'), { code: 'ENOENT' });
+  const decrypt = f.safeStorage.decryptString;
+  f.safeStorage.decryptString = () => {
+    throw missing();
+  };
+  assert.throws(() => f.vault.readRefresh());
+  assert.deepEqual(fs.readFileSync(f.refreshFile), original);
+  f.safeStorage.decryptString = decrypt;
+  for (const operation of ['fstatSync', 'readSync', 'closeSync']) {
+    const actual = fs[operation];
+    t.mock.method(fs, operation, (...args) => {
+      if (operation === 'closeSync') actual(...args);
+      throw missing();
+    });
+    assert.throws(() => f.vault.readRefresh());
+    t.mock.restoreAll();
+    assert.deepEqual(fs.readFileSync(f.refreshFile), original);
+  }
+  assert.equal(f.vault.readRefresh(), 'r'.repeat(64));
+});
+
 test('oversized records fail without modifying the existing credential', (t) => {
   const f = fixture(t);
   f.vault.writeRefresh('r'.repeat(64));
