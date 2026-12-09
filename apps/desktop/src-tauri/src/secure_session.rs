@@ -3,26 +3,237 @@ const SERVICE: &str = "io.freetalk.desktop.refresh-token";
 
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
-pub fn secure_session_set(refresh_token: String) -> Result<(), String> {
+pub fn secure_session_set(
+    window: tauri::WebviewWindow,
+    refresh_token: String,
+) -> Result<(), String> {
+    authorize_window(&window).map_err(|error| error.message.to_owned())?;
     if refresh_token.len() < 32 || refresh_token.len() > 256 {
         return Err("invalid refresh token".into());
     }
-    platform::set(refresh_token.as_bytes())
+    let coordinator = native_coordinator().map_err(|error| error.message.to_owned())?;
+    let before = coordinator.notification_state();
+    let result = coordinator
+        .legacy_set(&refresh_token)
+        .map_err(|error| error.message.to_owned());
+    announce_epoch_change(&window, &coordinator, before);
+    result
 }
 
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
-pub fn secure_session_get() -> Result<Option<String>, String> {
-    platform::get()?
-        .map(String::from_utf8)
-        .transpose()
-        .map_err(|_| "invalid stored token".into())
+pub fn secure_session_get(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
+    authorize_window(&window).map_err(|error| error.message.to_owned())?;
+    let coordinator = native_coordinator().map_err(|error| error.message.to_owned())?;
+    let before = coordinator.notification_state();
+    let result = coordinator
+        .legacy_get()
+        .map_err(|error| error.message.to_owned());
+    announce_epoch_change(&window, &coordinator, before);
+    result
 }
 
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
-pub fn secure_session_clear() -> Result<(), String> {
-    platform::delete()
+pub fn secure_session_clear(window: tauri::WebviewWindow) -> Result<(), String> {
+    authorize_window(&window).map_err(|error| error.message.to_owned())?;
+    let coordinator = native_coordinator().map_err(|error| error.message.to_owned())?;
+    let before = coordinator.notification_state();
+    let result = coordinator
+        .legacy_clear()
+        .map_err(|error| error.message.to_owned());
+    announce_epoch_change(&window, &coordinator, before);
+    result
+}
+
+#[cfg(not(target_os = "android"))]
+const PENDING_SERVICE: &str = "io.freetalk.desktop.refresh-pending-v1";
+
+#[cfg(not(target_os = "android"))]
+struct NativeVault;
+#[cfg(not(target_os = "android"))]
+impl crate::native_auth::Vault for NativeVault {
+    fn read_refresh(&self) -> Result<Option<String>, ()> {
+        platform::get(SERVICE)
+            .map_err(|_| ())?
+            .map(String::from_utf8)
+            .transpose()
+            .map_err(|_| ())
+    }
+    fn write_refresh(&self, value: &str) -> Result<(), ()> {
+        platform::set(SERVICE, value.as_bytes()).map_err(|_| ())
+    }
+    fn clear_refresh(&self) -> Result<(), ()> {
+        platform::delete(SERVICE).map_err(|_| ())
+    }
+    fn read_pending(&self) -> Result<Option<crate::native_auth::PendingRefresh>, ()> {
+        platform::get(PENDING_SERVICE)
+            .map_err(|_| ())?
+            .map(|bytes| {
+                if bytes.len() > 4096 {
+                    return Err(());
+                }
+                serde_json::from_slice(&bytes).map_err(|_| ())
+            })
+            .transpose()
+    }
+    fn write_pending(&self, value: &crate::native_auth::PendingRefresh) -> Result<(), ()> {
+        let bytes = serde_json::to_vec(value).map_err(|_| ())?;
+        if bytes.len() > 4096 {
+            return Err(());
+        }
+        platform::set(PENDING_SERVICE, &bytes).map_err(|_| ())
+    }
+    fn clear_pending(&self) -> Result<(), ()> {
+        platform::delete(PENDING_SERVICE).map_err(|_| ())
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn native_coordinator(
+) -> Result<std::sync::Arc<crate::native_auth::SessionCoordinator>, crate::native_auth::AuthError> {
+    use crate::native_auth::{NativeHttp, SecureAttemptIds, SessionCoordinator, SystemClock};
+    use std::sync::{Arc, OnceLock};
+    static COORDINATOR: OnceLock<Arc<SessionCoordinator>> = OnceLock::new();
+    if let Some(coordinator) = COORDINATOR.get() {
+        return Ok(coordinator.clone());
+    }
+    let coordinator = Arc::new(SessionCoordinator::new(
+        Arc::new(NativeVault),
+        Arc::new(NativeHttp::new()?),
+        Arc::new(SystemClock::default()),
+        Arc::new(SecureAttemptIds),
+    ));
+    let _ = COORDINATOR.set(coordinator);
+    COORDINATOR
+        .get()
+        .cloned()
+        .ok_or_else(crate::native_auth::AuthError::forbidden)
+}
+
+#[cfg(not(target_os = "android"))]
+fn authorize_window(window: &tauri::WebviewWindow) -> Result<(), crate::native_auth::AuthError> {
+    let url = window
+        .url()
+        .map_err(|_| crate::native_auth::AuthError::forbidden())?;
+    if !crate::native_auth::trusted_surface(window.label(), url.as_str(), cfg!(debug_assertions)) {
+        return Err(crate::native_auth::AuthError::forbidden());
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "android"))]
+fn announce_epoch_change(
+    window: &tauri::WebviewWindow,
+    coordinator: &crate::native_auth::SessionCoordinator,
+    before: Option<crate::native_auth::SessionState>,
+) {
+    use tauri::{Emitter, Manager};
+    let Some(after) = coordinator.notification_state() else {
+        return;
+    };
+    if before.is_some_and(|state| state.epoch == after.epoch) {
+        return;
+    }
+    // No credential, identity, response or vault metadata is broadcast.
+    let notice = serde_json::json!({ "epoch": after.epoch, "revision": after.revision });
+    for label in ["main", "call-popout", "call-placeholder-window"] {
+        let _ = window
+            .app_handle()
+            .emit_to(label, "session-native-changed", &notice);
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub fn session_native_state(
+    window: tauri::WebviewWindow,
+) -> Result<crate::native_auth::SessionState, crate::native_auth::AuthError> {
+    authorize_window(&window)?;
+    let coordinator = native_coordinator()?;
+    let before = coordinator.notification_state();
+    let result = coordinator.snapshot();
+    announce_epoch_change(&window, &coordinator, before);
+    result
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub async fn session_native_access(
+    window: tauri::WebviewWindow,
+    api_base: String,
+    expected_epoch: Option<u64>,
+    rejected_access_token: Option<String>,
+) -> Result<crate::native_auth::AccessSnapshot, crate::native_auth::AuthError> {
+    authorize_window(&window)?;
+    let coordinator = native_coordinator()?;
+    let before = coordinator.notification_state();
+    let result = coordinator
+        .access(api_base, expected_epoch, rejected_access_token)
+        .await;
+    announce_epoch_change(&window, &coordinator, before);
+    result
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub fn session_native_begin_login(
+    window: tauri::WebviewWindow,
+    expected_epoch: Option<u64>,
+) -> Result<crate::native_auth::SessionState, crate::native_auth::AuthError> {
+    authorize_window(&window)?;
+    let coordinator = native_coordinator()?;
+    let before = coordinator.notification_state();
+    let result = coordinator.begin_login(expected_epoch);
+    announce_epoch_change(&window, &coordinator, before);
+    result
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub fn session_native_commit_login(
+    window: tauri::WebviewWindow,
+    expected_epoch: u64,
+    session: crate::native_auth::SessionTokens,
+    user_id: String,
+) -> Result<crate::native_auth::AccessSnapshot, crate::native_auth::AuthError> {
+    authorize_window(&window)?;
+    let coordinator = native_coordinator()?;
+    let before = coordinator.notification_state();
+    let result = coordinator.commit_login(expected_epoch, session, user_id);
+    announce_epoch_change(&window, &coordinator, before);
+    result
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub fn session_native_bind_user(
+    window: tauri::WebviewWindow,
+    expected_epoch: u64,
+    expected_revision: u64,
+    user_id: String,
+) -> Result<crate::native_auth::SessionState, crate::native_auth::AuthError> {
+    authorize_window(&window)?;
+    let coordinator = native_coordinator()?;
+    let before = coordinator.notification_state();
+    let result = coordinator.bind_user(expected_epoch, expected_revision, user_id);
+    announce_epoch_change(&window, &coordinator, before);
+    result
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub fn session_native_clear(
+    window: tauri::WebviewWindow,
+    expected_epoch: u64,
+    expected_revision: Option<u64>,
+) -> Result<crate::native_auth::SessionState, crate::native_auth::AuthError> {
+    authorize_window(&window)?;
+    let coordinator = native_coordinator()?;
+    let before = coordinator.notification_state();
+    let result = coordinator.clear(expected_epoch, expected_revision);
+    announce_epoch_change(&window, &coordinator, before);
+    result
 }
 
 #[cfg(target_os = "android")]
@@ -57,7 +268,6 @@ pub fn secure_session_clear(app: tauri::AppHandle) -> Result<(), String> {
 
 #[cfg(target_os = "windows")]
 mod platform {
-    use super::SERVICE;
     use std::{ffi::c_void, os::windows::ffi::OsStrExt, ptr, slice};
 
     const CRED_TYPE_GENERIC: u32 = 1;
@@ -99,15 +309,15 @@ mod platform {
         fn CredFree(buffer: *mut c_void);
     }
 
-    fn target() -> Vec<u16> {
-        std::ffi::OsStr::new(SERVICE)
+    fn target(service: &str) -> Vec<u16> {
+        std::ffi::OsStr::new(service)
             .encode_wide()
             .chain(Some(0))
             .collect()
     }
 
-    pub fn set(secret: &[u8]) -> Result<(), String> {
-        let mut target = target();
+    pub fn set(service: &str, secret: &[u8]) -> Result<(), String> {
+        let mut target = target(service);
         let mut user: Vec<u16> = std::ffi::OsStr::new("Trlka")
             .encode_wide()
             .chain(Some(0))
@@ -134,8 +344,8 @@ mod platform {
         }
     }
 
-    pub fn get() -> Result<Option<Vec<u8>>, String> {
-        let target = target();
+    pub fn get(service: &str) -> Result<Option<Vec<u8>>, String> {
+        let target = target(service);
         let mut credential = ptr::null_mut();
         let read = unsafe { CredReadW(target.as_ptr(), CRED_TYPE_GENERIC, 0, &mut credential) };
         if read == 0 {
@@ -157,8 +367,8 @@ mod platform {
         Ok(Some(value))
     }
 
-    pub fn delete() -> Result<(), String> {
-        let target = target();
+    pub fn delete(service: &str) -> Result<(), String> {
+        let target = target(service);
         let deleted = unsafe { CredDeleteW(target.as_ptr(), CRED_TYPE_GENERIC, 0) };
         if deleted != 0 {
             return Ok(());
@@ -174,7 +384,6 @@ mod platform {
 
 #[cfg(target_os = "macos")]
 mod platform {
-    use super::SERVICE;
     use std::{ffi::c_void, ptr, slice};
 
     type ItemRef = *mut c_void;
@@ -217,12 +426,17 @@ mod platform {
         fn CFRelease(value: *const c_void);
     }
 
-    fn find(password_len: &mut u32, password_data: &mut *mut c_void, item: &mut ItemRef) -> i32 {
+    fn find(
+        service: &str,
+        password_len: &mut u32,
+        password_data: &mut *mut c_void,
+        item: &mut ItemRef,
+    ) -> i32 {
         unsafe {
             SecKeychainFindGenericPassword(
                 ptr::null(),
-                SERVICE.len() as u32,
-                SERVICE.as_ptr(),
+                service.len() as u32,
+                service.as_ptr(),
                 ACCOUNT.len() as u32,
                 ACCOUNT.as_ptr(),
                 password_len,
@@ -232,11 +446,11 @@ mod platform {
         }
     }
 
-    pub fn set(secret: &[u8]) -> Result<(), String> {
+    pub fn set(service: &str, secret: &[u8]) -> Result<(), String> {
         let mut length = 0;
         let mut data = ptr::null_mut();
         let mut item = ptr::null_mut();
-        let status = find(&mut length, &mut data, &mut item);
+        let status = find(service, &mut length, &mut data, &mut item);
         if status == 0 {
             unsafe {
                 SecKeychainItemFreeContent(ptr::null(), data);
@@ -262,8 +476,8 @@ mod platform {
         let added = unsafe {
             SecKeychainAddGenericPassword(
                 ptr::null(),
-                SERVICE.len() as u32,
-                SERVICE.as_ptr(),
+                service.len() as u32,
+                service.as_ptr(),
                 ACCOUNT.len() as u32,
                 ACCOUNT.as_ptr(),
                 secret.len() as u32,
@@ -278,11 +492,11 @@ mod platform {
         }
     }
 
-    pub fn get() -> Result<Option<Vec<u8>>, String> {
+    pub fn get(service: &str) -> Result<Option<Vec<u8>>, String> {
         let mut length = 0;
         let mut data = ptr::null_mut();
         let mut item = ptr::null_mut();
-        let status = find(&mut length, &mut data, &mut item);
+        let status = find(service, &mut length, &mut data, &mut item);
         if status == ERR_ITEM_NOT_FOUND {
             return Ok(None);
         }
@@ -297,11 +511,11 @@ mod platform {
         Ok(Some(value))
     }
 
-    pub fn delete() -> Result<(), String> {
+    pub fn delete(service: &str) -> Result<(), String> {
         let mut length = 0;
         let mut data = ptr::null_mut();
         let mut item = ptr::null_mut();
-        let status = find(&mut length, &mut data, &mut item);
+        let status = find(service, &mut length, &mut data, &mut item);
         if status == ERR_ITEM_NOT_FOUND {
             return Ok(());
         }
@@ -323,13 +537,13 @@ mod platform {
 
 #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "android")))]
 mod platform {
-    pub fn set(_: &[u8]) -> Result<(), String> {
+    pub fn set(_service: &str, _: &[u8]) -> Result<(), String> {
         Err("secure storage is unsupported".into())
     }
-    pub fn get() -> Result<Option<Vec<u8>>, String> {
+    pub fn get(service: &str) -> Result<Option<Vec<u8>>, String> {
         Err("secure storage is unsupported".into())
     }
-    pub fn delete() -> Result<(), String> {
+    pub fn delete(service: &str) -> Result<(), String> {
         Ok(())
     }
 }

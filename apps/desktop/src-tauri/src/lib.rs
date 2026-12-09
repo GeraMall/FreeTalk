@@ -7,6 +7,8 @@ mod food_webview;
 #[cfg(desktop)]
 mod macos_screen_audio;
 mod secure_session;
+#[cfg(desktop)]
+mod native_auth;
 mod signaling;
 #[cfg(desktop)]
 mod windows_screen;
@@ -493,6 +495,12 @@ pub fn run() {
             secure_session::secure_session_set,
             secure_session::secure_session_get,
             secure_session::secure_session_clear,
+            secure_session::session_native_state,
+            secure_session::session_native_access,
+            secure_session::session_native_begin_login,
+            secure_session::session_native_commit_login,
+            secure_session::session_native_bind_user,
+            secure_session::session_native_clear,
             macos_screen_audio_start,
             macos_screen_audio_stop,
             windows_screen::windows_screen_sources,
