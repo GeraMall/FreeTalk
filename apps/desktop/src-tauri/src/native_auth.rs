@@ -329,6 +329,15 @@ impl SessionCoordinator {
         let current = self.sync_vault(&mut state)?;
         Ok(Self::public_state(&state, &current))
     }
+    /// A scheduled native window transition must still belong to its captured account.
+    /// This short in-memory check never waits for HTTP, storage or the refresh gate.
+    pub fn guard_epoch(&self, expected_epoch: u64) -> Result<(), AuthError> {
+        let state = self.state.lock().map_err(|_| AuthError::storage())?;
+        if state.epoch != expected_epoch {
+            return Err(AuthError::changed());
+        }
+        Ok(())
+    }
     pub fn begin_login(&self, expected_epoch: Option<u64>) -> Result<SessionState, AuthError> {
         let mut state = self.state.lock().map_err(|_| AuthError::storage())?;
         let current = self.sync_vault(&mut state)?;

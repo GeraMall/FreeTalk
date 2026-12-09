@@ -695,6 +695,52 @@ async fn login_commit_invalidates_an_old_account_bootstrapped_during_login() {
     assert_eq!(fixture.transport.posts(), 1);
     assert!(committed.user_id.as_deref() == Some("new-account"));
 }
+#[tokio::test]
+async fn a_scheduled_call_boundary_rejects_login_logout_changes_but_accepts_refresh_and_guests() {
+    let fixture = Fixture::new(true);
+    let owner = fixture.coordinator.snapshot().unwrap();
+    fixture.coordinator.guard_epoch(owner.epoch).unwrap();
+    fixture.access().await.unwrap();
+    fixture.coordinator.guard_epoch(owner.epoch).unwrap();
+    let intent = fixture.coordinator.begin_login(Some(owner.epoch)).unwrap();
+    assert_eq!(
+        fixture
+            .coordinator
+            .guard_epoch(owner.epoch)
+            .err()
+            .unwrap()
+            .code,
+        "SESSION_CHANGED"
+    );
+    fixture.coordinator.guard_epoch(intent.epoch).unwrap();
+    let login = fixture
+        .coordinator
+        .commit_login(intent.epoch, tokens(9), "new-account".into())
+        .unwrap();
+    assert_eq!(
+        fixture
+            .coordinator
+            .guard_epoch(intent.epoch)
+            .err()
+            .unwrap()
+            .code,
+        "SESSION_CHANGED"
+    );
+    fixture.coordinator.guard_epoch(login.epoch).unwrap();
+    let guest = fixture.coordinator.clear(login.epoch, None).unwrap();
+    assert_eq!(
+        fixture
+            .coordinator
+            .guard_epoch(login.epoch)
+            .err()
+            .unwrap()
+            .code,
+        "SESSION_CHANGED"
+    );
+    assert!(!guest.has_session);
+    fixture.coordinator.guard_epoch(guest.epoch).unwrap();
+    assert_eq!(fixture.transport.posts(), 1);
+}
 #[test]
 fn only_local_trusted_windows_and_packaged_api_origins_are_eligible() {
     for label in ["main", "call-popout", "call-placeholder-window"] {
@@ -748,6 +794,39 @@ impl Transport for HeldTransport {
             })
         })
     }
+}
+#[tokio::test]
+async fn a_call_owner_boundary_does_not_wait_for_an_unrelated_refresh_http_request() {
+    let vault = Arc::new(MemoryVault::new());
+    let transport = Arc::new(HeldTransport {
+        arrived: tokio::sync::Notify::new(),
+        release: tokio::sync::Notify::new(),
+        reject: false,
+    });
+    let coordinator = Arc::new(SessionCoordinator::new(
+        vault,
+        transport.clone(),
+        Arc::new(TestClock(AtomicU64::new(START))),
+        Arc::new(TestIds(AtomicU64::new(0))),
+    ));
+    let owner = coordinator.snapshot().unwrap();
+    let work = coordinator.clone();
+    let pending = tokio::spawn(async move {
+        work.access(API_BASES[0].into(), Some(owner.epoch), None)
+            .await
+    });
+    transport.arrived.notified().await;
+    let start = Instant::now();
+    coordinator.guard_epoch(owner.epoch).unwrap();
+    let intent = coordinator.begin_login(Some(owner.epoch)).unwrap();
+    assert_eq!(
+        coordinator.guard_epoch(owner.epoch).err().unwrap().code,
+        "SESSION_CHANGED"
+    );
+    coordinator.guard_epoch(intent.epoch).unwrap();
+    assert!(start.elapsed() < Duration::from_secs(1));
+    pending.abort();
+    assert!(pending.await.err().unwrap().is_cancelled());
 }
 #[tokio::test]
 async fn late_success_or_401_after_another_window_login_preserves_the_new_credential() {

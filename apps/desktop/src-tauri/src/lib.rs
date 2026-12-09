@@ -300,9 +300,17 @@ fn restore_call_popout(app: &tauri::AppHandle) -> Result<(), String> {
 }
 
 #[cfg(desktop)]
-fn open_call_popout(app: &tauri::AppHandle) -> Result<(), String> {
+fn open_call_popout(
+    app: &tauri::AppHandle,
+    caller: &tauri::WebviewWindow,
+    expected_auth_epoch: u64,
+) -> Result<(), String> {
     use tauri::{webview::Color, Emitter, Manager, WindowBuilder};
 
+    // The command is scheduled after its response leaves the originating WebView.
+    // A login/logout in that interval must not reveal the prior account's placeholder.
+    secure_session::guard_call_owner_epoch(caller, expected_auth_epoch)
+        .map_err(|error| error.code.to_owned())?;
     let main_window = app
         .get_window("main")
         .ok_or_else(|| "main window is unavailable".to_string())?;
@@ -367,11 +375,20 @@ fn open_call_popout(app: &tauri::AppHandle) -> Result<(), String> {
         let _ = restore_call_popout(&app);
         return Err(error.to_string());
     }
+    if let Err(error) = secure_session::guard_call_owner_epoch(caller, expected_auth_epoch) {
+        let _ = restore_call_popout(&app);
+        return Err(error.code.to_owned());
+    }
+    // The placeholder revalidates this explicit owner boundary before remounting its UI.
+    // The global epoch-change event only tears down old UI; it never adopts another account.
+    let _ = placeholder.emit(
+        "call-placeholder-shown",
+        serde_json::json!({ "authEpoch": expected_auth_epoch }),
+    );
     if let Err(error) = placeholder.show() {
         let _ = restore_call_popout(&app);
         return Err(error.to_string());
     }
-    let _ = placeholder.emit("call-placeholder-shown", ());
     if let Err(error) = popout.show() {
         let _ = restore_call_popout(&app);
         return Err(error.to_string());
@@ -381,11 +398,14 @@ fn open_call_popout(app: &tauri::AppHandle) -> Result<(), String> {
 }
 
 #[cfg(desktop)]
-fn schedule_call_popout_transition(
+fn schedule_call_popout_transition<F>(
     app: tauri::AppHandle,
     name: &'static str,
-    transition: fn(&tauri::AppHandle) -> Result<(), String>,
-) -> Result<(), String> {
+    transition: F,
+) -> Result<(), String>
+where
+    F: FnOnce(&tauri::AppHandle) -> Result<(), String> + Send + 'static,
+{
     use std::sync::atomic::Ordering;
     use tauri::{Emitter, Manager};
 
@@ -432,8 +452,16 @@ fn schedule_call_popout_transition(
 
 #[cfg(desktop)]
 #[tauri::command]
-fn call_popout_open(app: tauri::AppHandle) -> Result<(), String> {
-    schedule_call_popout_transition(app, "open", open_call_popout)
+fn call_popout_open(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    expected_auth_epoch: u64,
+) -> Result<(), String> {
+    secure_session::guard_call_owner_epoch(&window, expected_auth_epoch)
+        .map_err(|error| error.code.to_owned())?;
+    schedule_call_popout_transition(app, "open", move |app| {
+        open_call_popout(app, &window, expected_auth_epoch)
+    })
 }
 
 #[cfg(desktop)]

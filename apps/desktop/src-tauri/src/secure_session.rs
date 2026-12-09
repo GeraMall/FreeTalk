@@ -122,6 +122,15 @@ fn authorize_window(window: &tauri::WebviewWindow) -> Result<(), crate::native_a
     Ok(())
 }
 
+#[cfg(desktop)]
+pub(crate) fn guard_call_owner_epoch(
+    window: &tauri::WebviewWindow,
+    expected_epoch: u64,
+) -> Result<(), crate::native_auth::AuthError> {
+    authorize_window(window)?;
+    native_coordinator()?.guard_epoch(expected_epoch)
+}
+
 #[cfg(not(target_os = "android"))]
 fn announce_epoch_change(
     window: &tauri::WebviewWindow,
