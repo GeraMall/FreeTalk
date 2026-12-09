@@ -117,6 +117,7 @@ import {
   saveBrowserActiveCall,
 } from './lib/active-call-resume';
 import { useMobileLayout } from './lib/mobile-layout';
+import { useSessionRestoreRetry } from './lib/use-session-restore-retry';
 const signalingUrl = import.meta.env.VITE_SIGNALING_URL || 'ws://127.0.0.1:8787/ws';
 const inviteBaseUrl = import.meta.env.VITE_INVITE_BASE_URL || DEFAULT_INVITE_BASE_URL;
 const NO_LOCAL_VIDEO: LocalVideoState = {
@@ -214,6 +215,19 @@ export function App() {
   const [restoreFailed, setRestoreFailed] = useState(false);
   const [restoreAttempt, setRestoreAttempt] = useState(0);
   const restoreFailedRef = useRef(false);
+  const [restoreError, setRestoreError] = useState<unknown>();
+  const retrySavedSession = useCallback(() => {
+    if (!restoreFailedRef.current) return false;
+    restoreFailedRef.current = false;
+    setRestoreAttempt((attempt) => attempt + 1);
+    return true;
+  }, []);
+  const retryRestoreManually = useSessionRestoreRetry({
+    failed: restoreFailed,
+    busy: !accountReady,
+    error: restoreError,
+    retry: retrySavedSession,
+  });
   const [authBusy, setAuthBusy] = useState(false);
   const [captchaRequired, setCaptchaRequired] = useState(false);
   const [guestMode, setGuestMode] = useState(false);
@@ -438,6 +452,7 @@ export function App() {
     restoreFailedRef.current = false;
     setAccountReady(false);
     setRestoreFailed(false);
+    setRestoreError(undefined);
     void accountClient
       .restore()
       .then(async (user) => {
@@ -455,9 +470,10 @@ export function App() {
         if (!user) setActiveAccountMediaScope(undefined);
         setAccountReady(true);
       })
-      .catch(() => {
+      .catch((caught: unknown) => {
         if (disposed) return;
         restoreFailedRef.current = true;
+        setRestoreError(caught);
         setRestoreFailed(true);
         setAccountReady(true);
       });
@@ -465,14 +481,6 @@ export function App() {
       disposed = true;
     };
   }, [updateSettings, restoreAttempt]);
-
-  useEffect(() => {
-    const retry = () => {
-      if (restoreFailedRef.current) setRestoreAttempt((attempt) => attempt + 1);
-    };
-    window.addEventListener('online', retry);
-    return () => window.removeEventListener('online', retry);
-  }, []);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -2386,7 +2394,7 @@ export function App() {
               <h1>{t('Нет соединения с сервером')}</h1>
               <p>{t('Ваш вход сохранён. Проверьте интернет и повторите подключение.')}</p>
               <div className="browser-platform-form">
-                <button type="button" onClick={() => setRestoreAttempt((attempt) => attempt + 1)}>
+                <button type="button" onClick={retryRestoreManually}>
                   {t('Повторить подключение')}
                 </button>
               </div>
