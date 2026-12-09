@@ -1,9 +1,9 @@
-name: macOS background call checks
+name: macOS native call and session checks
 
 on:
   workflow_dispatch:
   push:
-    branches: [feat/macos-background-calls-237]
+    branches: [feat/macos-background-calls-237, fix/macos-native-auth-242]
     paths:
       - apps/desktop/src-tauri/**
       - apps/desktop/src/lib/macos-background-calls*
@@ -12,6 +12,7 @@ on:
       - apps/desktop/src/lib/signaling-transport*
       - apps/desktop/src/App.tsx
       - scripts/macos/**
+      - scripts/qa/native-auth-session242/**
       - .github/workflows/macos-background-calls.yml
 
 permissions:
@@ -52,12 +53,17 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             apps/desktop/src-tauri/target
-          key: macos-background-native-v1-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
+            scripts/qa/native-auth-session242/target
+          key: macos-background-native-v1-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock', 'scripts/qa/native-auth-session242/Cargo.lock') }}
           restore-keys: macos-background-native-v1-
+      - name: Test native session races and isolated Keychain error handling
+        run: |
+          set -o pipefail
+          cargo test --manifest-path scripts/qa/native-auth-session242/Cargo.toml --locked 2>&1 | tee outputs/macos/background-calls/native-auth-session.log
       - run: pnpm install --frozen-lockfile
       - name: Compile production frontend assets
         run: pnpm --filter @freetalk/desktop build
-      - name: Run native Rust transport and state regressions
+      - name: Compile real macOS Tauri and Swift ABI and run native state regressions
         run: |
           set -o pipefail
           cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --lib -- --test-threads=1 2>&1 | tee outputs/macos/background-calls/rust-tests.log
