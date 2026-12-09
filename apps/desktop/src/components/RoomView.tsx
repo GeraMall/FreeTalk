@@ -1,5 +1,6 @@
 import { createPortal } from 'react-dom';
 import { t } from '../lib/app-language';
+import { accountClient } from '../lib/api-client';
 import { PublicPlusMark } from './PublicPlusMark';
 import {
   useCallback,
@@ -615,7 +616,13 @@ export function RoomView({
     }
     const nextDetached = !callDetached;
     setCallDetached(nextDetached);
-    await invoke(nextDetached ? 'call_popout_open' : 'call_popout_restore').catch(() => {
+    await (
+      nextDetached
+        ? accountClient
+            .callOwnerEpoch()
+            .then((expectedAuthEpoch) => invoke('call_popout_open', { expectedAuthEpoch }))
+        : invoke('call_popout_restore')
+    ).catch(() => {
       setCallDetached(!nextDetached);
     });
   };

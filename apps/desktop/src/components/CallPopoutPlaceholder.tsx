@@ -1,6 +1,9 @@
 import { t } from '../lib/app-language';
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { flushSync } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
+import { clearAccountView } from '../lib/account-view-cache';
+import { clearChatImageCache } from '../lib/chat-image-cache';
 import { listen } from '@tauri-apps/api/event';
 import { PictureInPicture2 } from 'lucide-react';
 import { accountClient, type AccountUser } from '../lib/api-client';
@@ -19,6 +22,29 @@ export function CallPopoutPlaceholder() {
   const [activeChatId, setActiveChatId] = useState<string>();
   const [sidebarState, setSidebarState] = useState<HomeSidebarState>();
   const [notice, setNotice] = useState('');
+  const sessionEnded = useRef(false);
+  const viewEpoch = useRef<number | undefined>(undefined);
+  const viewGeneration = useRef(0);
+  const currentUser = useRef(user);
+  currentUser.current = user;
+  useEffect(
+    () =>
+      accountClient.subscribeSessionInvalidation((previousUserId) => {
+        sessionEnded.current = true;
+        viewGeneration.current++;
+        setActive(false);
+        if (previousUserId) {
+          clearAccountView(previousUserId);
+          void clearChatImageCache(previousUserId).catch(() => undefined);
+        }
+        setUser(undefined);
+        setPage('home');
+        setActiveChatId(undefined);
+        setSidebarState(undefined);
+        setNotice('');
+      }),
+    [],
+  );
   const {
     width: sidebarWidth,
     startResize,
@@ -32,8 +58,38 @@ export function CallPopoutPlaceholder() {
     let disposed = false;
     const unlisteners: Array<() => void> = [];
     void Promise.all([
-      listen('call-placeholder-shown', () => setActive(true)),
-      listen('call-placeholder-hidden', () => setActive(false)),
+      listen<{ authEpoch?: number }>('call-placeholder-shown', (event) => {
+        const epoch = event.payload?.authEpoch;
+        if (!Number.isSafeInteger(epoch) || Number(epoch) < 0) return;
+        const generation = ++viewGeneration.current;
+        const oldId = currentUser.current?.id;
+        flushSync(() => {
+          setActive(false);
+          setUser(undefined);
+          setPage('home');
+          setActiveChatId(undefined);
+          setSidebarState(undefined);
+          setNotice('');
+        });
+        if (oldId) {
+          clearAccountView(oldId);
+          void clearChatImageCache(oldId).catch(() => undefined);
+        }
+        // A trusted new-call event establishes a NEW account view, never a token swap in old UI.
+        void accountClient
+          .resetNativeView(epoch!)
+          .then(() => {
+            if (disposed || generation !== viewGeneration.current) return;
+            viewEpoch.current = epoch;
+            sessionEnded.current = false;
+            setActive(true);
+          })
+          .catch(() => undefined);
+      }),
+      listen('call-placeholder-hidden', () => {
+        viewGeneration.current++;
+        setActive(false);
+      }),
     ]).then((listeners) => {
       if (disposed) listeners.forEach((unlisten) => unlisten());
       else unlisteners.push(...listeners);
@@ -45,12 +101,13 @@ export function CallPopoutPlaceholder() {
   }, []);
 
   useEffect(() => {
-    if (!active || user) return;
+    if (!active || user || sessionEnded.current) return;
     let disposed = false;
+    const generation = viewGeneration.current;
     void accountClient
       .restore()
       .then((restored) => {
-        if (!disposed && restored) setUser(restored);
+        if (!disposed && generation === viewGeneration.current && restored) setUser(restored);
       })
       .catch(() => undefined);
     return () => {
@@ -115,6 +172,7 @@ export function CallPopoutPlaceholder() {
             </button>
           )}
           <HomeView
+            key={`placeholder:${viewEpoch.current}:${user.id}`}
             embedded
             page={page}
             user={user}

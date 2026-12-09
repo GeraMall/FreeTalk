@@ -17,6 +17,7 @@ const harness = vi.hoisted(() => ({
     | undefined
     | {
         onJoinRoom(code: string, chatId?: string): void;
+        onLogout?(): void;
         page?: string;
         onActiveChatChange?(id: string): void;
         onSidebarStateChange?(state: HomeSidebarState): void;
@@ -39,24 +40,30 @@ const harness = vi.hoisted(() => ({
   request: vi.fn(),
   ring: vi.fn(),
   stopRing: vi.fn(),
+  invalidate: undefined as ((previousUserId?: string) => void) | undefined,
+  logout: vi.fn(),
+  restore: vi.fn(),
+  canRestart: vi.fn(),
+  restart: vi.fn(),
+  clearImages: vi.fn(),
   realtime: [] as Array<{ event(message: ChatRealtimeServerMessage): void; ready(): void }>,
   clients: [] as Array<{ message(message: ServerMessage): Promise<void>; close(): void }>,
 }));
 vi.mock('./lib/api-client', async (original) => ({
   ...(await original<typeof import('./lib/api-client')>()),
   accountClient: {
-    restore: async () => ({
-      id: '11111111-1111-4111-8111-111111111111',
-      displayName: 'QA',
-      username: 'qa',
-      email: 'qa@example.invalid',
-      emailVerified: true,
-      canAccessStore: false,
-      avatarUrl: null,
-      registeredAt: '2026-01-01T00:00:00Z',
-    }),
+    restore: harness.restore,
     request: harness.request,
     realtimeAccessToken: harness.token,
+    logout: harness.logout,
+    canRestartSavedLogin: harness.canRestart,
+    restartSavedLogin: harness.restart,
+    subscribeSessionInvalidation: (listener: (previousUserId?: string) => void) => {
+      harness.invalidate = listener;
+      return () => {
+        if (harness.invalidate === listener) harness.invalidate = undefined;
+      };
+    },
   },
 }));
 vi.mock('./lib/account-media-cache', () => ({
@@ -65,6 +72,7 @@ vi.mock('./lib/account-media-cache', () => ({
   warmAccountMediaCache: async () => {},
   clearAccountMediaCache: async () => {},
 }));
+vi.mock('./lib/chat-image-cache', () => ({ clearChatImageCache: harness.clearImages }));
 vi.mock('./lib/mobile-layout', () => ({ useMobileLayout: () => harness.mobile }));
 vi.mock('./lib/chat-realtime', () => ({
   ChatRealtimeClient: class {
@@ -170,12 +178,30 @@ vi.mock('./components/RoomView', () => ({
   },
 }));
 vi.mock('./components/SettingsPanel', () => ({ SettingsPanel: () => null }));
+vi.mock('./components/WelcomeScreen', () => ({
+  WelcomeScreen: () => <main data-testid="welcome" />,
+}));
 vi.mock('./components/BrowserNotificationPrompt', () => ({
   BrowserNotificationPrompt: () => <div data-testid="notifications" />,
 }));
 
 beforeEach(() => {
   harness.mobile = false;
+  harness.invalidate = undefined;
+  harness.logout.mockReset().mockResolvedValue(undefined);
+  harness.clearImages.mockReset().mockResolvedValue(undefined);
+  harness.restart.mockReset().mockResolvedValue(undefined);
+  harness.canRestart.mockReset().mockReturnValue(false);
+  harness.restore.mockReset().mockResolvedValue({
+    id: '11111111-1111-4111-8111-111111111111',
+    displayName: 'QA',
+    username: 'qa',
+    email: 'qa@example.invalid',
+    emailVerified: true,
+    canAccessStore: false,
+    avatarUrl: null,
+    registeredAt: '2026-01-01T00:00:00Z',
+  });
   harness.home = undefined;
   harness.room = undefined;
   harness.send.mockReset().mockReturnValue(true);
@@ -276,6 +302,81 @@ afterEach(() => {
 });
 
 describe('application call ownership', () => {
+  it('captures logout before pending cache cleanup can let a newer account replace its context', async () => {
+    let finishCache!: () => void;
+    harness.clearImages.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finishCache = resolve;
+        }),
+    );
+    const page = render(<App />);
+    await page.findByTestId('home');
+    act(() => harness.home!.onLogout!());
+    // No cache promise has completed: the old account logout must already be bound in the client.
+    expect(harness.clearImages).toHaveBeenCalledOnce();
+    expect(harness.logout).toHaveBeenCalledOnce();
+    await act(async () => finishCache());
+    expect(harness.logout).toHaveBeenCalledOnce();
+  });
+  it('stops old-account media and signaling after native epoch invalidation without clearing the shared login', async () => {
+    const page = render(<App />);
+    await page.findByTestId('home');
+    act(() => harness.home!.onJoinRoom('ABCDEFGH2345', 'old-account-chat'));
+    await page.findByTestId('call');
+    await waitFor(() => expect(harness.clients).toHaveLength(1));
+    const close = vi.spyOn(harness.clients[0]!, 'close');
+    act(() => harness.invalidate!('11111111-1111-4111-8111-111111111111'));
+    await page.findByTestId('welcome');
+    expect(page.queryByTestId('call')).toBeNull();
+    expect(page.queryByTestId('home')).toBeNull();
+    expect(harness.stop).toHaveBeenCalled();
+    expect(close).toHaveBeenCalled();
+    expect(harness.logout).not.toHaveBeenCalled();
+  });
+
+  it('does not resurrect an old account when its bootstrap completes after another-window logout', async () => {
+    let finish!: (value: unknown) => void;
+    harness.restore.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const page = render(<App />);
+    await waitFor(() => expect(harness.invalidate).toBeTypeOf('function'));
+    act(() => harness.invalidate!());
+    await page.findByTestId('welcome');
+    await act(async () =>
+      finish({ id: 'old-account', displayName: 'Old account', avatarUrl: null }),
+    );
+    expect(page.queryByTestId('home')).toBeNull();
+    expect(page.getByTestId('welcome')).toBeTruthy();
+    expect(harness.logout).not.toHaveBeenCalled();
+  });
+
+  it('does not offer a destructive re-login for an ordinary network failure', async () => {
+    harness.restore.mockRejectedValueOnce(new TypeError('Offline'));
+    const page = render(<App />);
+    await page.findByText('Нет соединения с сервером');
+    expect(page.queryByRole('button', { name: 'Войти заново' })).toBeNull();
+    expect(harness.logout).not.toHaveBeenCalled();
+  });
+
+  it('keeps the recovery screen and shows a vault failure instead of pretending re-login cleared it', async () => {
+    harness.restore.mockRejectedValueOnce(new Error('Uncertain'));
+    harness.canRestart.mockReturnValue(true);
+    harness.restart.mockRejectedValueOnce(
+      new Error('Не удалось получить доступ к сохранённому входу. Повторите попытку.'),
+    );
+    const page = render(<App />);
+    fireEvent.click(await page.findByRole('button', { name: 'Войти заново' }));
+    await page.findByText('Не удалось получить доступ к сохранённому входу. Повторите попытку.');
+    expect(page.queryByTestId('welcome')).toBeNull();
+    expect(page.getByText('Нет соединения с сервером')).toBeTruthy();
+    expect(harness.logout).not.toHaveBeenCalled();
+  });
+
   it('opens Plus from the call without stopping audio or replacing its signaling session', async () => {
     harness.mobile = true;
     const page = render(<App />);
