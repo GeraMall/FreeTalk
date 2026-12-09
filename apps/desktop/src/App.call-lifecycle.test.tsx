@@ -415,6 +415,45 @@ describe('incoming call presentation', () => {
     expect(harness.nativeResolve).toHaveBeenCalledWith(invitation.invitationId);
   });
 
+  it('stops Mac background calls and rejects an old native accept result after the auth epoch changes', async () => {
+    harness.mac = true;
+    harness.sdkUserId = '11111111-1111-4111-8111-111111111111';
+    const invitation = incoming();
+    let finishLookup!: (value: unknown) => void;
+    harness.request.mockImplementation((path: string) =>
+      path === `/v1/call-invitations/${invitation.invitationId}`
+        ? new Promise((resolve) => {
+            finishLookup = resolve;
+          })
+        : Promise.resolve({ invitations: [], chats: [], friends: [], calls: [] }),
+    );
+    const page = render(<App />);
+    await page.findByTestId('home');
+    await waitFor(() => expect(harness.nativeAction).toBeTypeOf('function'));
+    act(() => harness.nativeAction!({ invitationId: invitation.invitationId, action: 'accept' }));
+    await waitFor(() => expect(finishLookup).toBeTypeOf('function'));
+    const stops = harness.nativeStop.mock.calls.length;
+    act(() => harness.invalidate!(harness.sdkUserId));
+    await page.findByTestId('welcome');
+    expect(harness.nativeStop.mock.calls.length).toBeGreaterThan(stops);
+    await act(async () =>
+      finishLookup({
+        invitation: {
+          ...invitation,
+          id: invitation.invitationId,
+          callUUID: invitation.invitationId,
+          recipientId: harness.sdkUserId,
+          status: 'pending',
+        },
+      }),
+    );
+    expect(harness.clients).toHaveLength(0);
+    expect(harness.request.mock.calls.some(([path]) => String(path).endsWith('/respond'))).toBe(
+      false,
+    );
+    expect(harness.logout).not.toHaveBeenCalled();
+  });
+
   it('reconciles native unlock without replacing a live socket and reconnects on actual wake', async () => {
     harness.mac = true;
     const invitation = incoming();
