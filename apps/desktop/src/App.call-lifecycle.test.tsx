@@ -289,6 +289,7 @@ describe('incoming call presentation', () => {
     );
     const page = render(<App />);
     await page.findByTestId('home');
+    await waitFor(() => expect(harness.realtime).toHaveLength(1));
     act(() => harness.realtime[0]!.ready());
     await page.findByRole('dialog', { name: 'Друг' });
     expect(harness.ring).toHaveBeenCalledOnce();
@@ -315,6 +316,7 @@ describe('incoming call presentation', () => {
     );
     const page = render(<App />);
     await page.findByTestId('home');
+    await waitFor(() => expect(harness.realtime).toHaveLength(1));
     act(() => harness.realtime[0]!.ready());
     await waitFor(() => expect(complete).toBeTypeOf('function'));
     act(() => harness.realtime[0]!.event(incoming()));
@@ -326,6 +328,7 @@ describe('incoming call presentation', () => {
   it('preserves the newest incoming call when a previous call resolves late', async () => {
     const page = render(<App />);
     await page.findByTestId('home');
+    await waitFor(() => expect(harness.realtime).toHaveLength(1));
     const first = incoming(undefined, 'Первый', 20_000);
     const second = incoming('66666666-6666-4666-8666-666666666666', 'Второй');
     act(() => harness.realtime[0]!.event(first));
