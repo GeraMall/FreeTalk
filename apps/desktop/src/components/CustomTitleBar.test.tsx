@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const windowApi = vi.hoisted(() => ({
@@ -17,6 +17,21 @@ const windowApi = vi.hoisted(() => ({
 
 const coreApi = vi.hoisted(() => ({
   invoke: vi.fn().mockResolvedValue(undefined),
+}));
+
+const availability = vi.hoisted(() => ({
+  value: 'checking' as 'checking' | 'online' | 'offline',
+  listeners: new Set<() => void>(),
+}));
+
+vi.mock('../lib/server-endpoints', () => ({
+  serverEndpoints: {
+    availabilitySnapshot: () => availability.value,
+    subscribeAvailability: (listener: () => void) => {
+      availability.listeners.add(listener);
+      return () => availability.listeners.delete(listener);
+    },
+  },
 }));
 
 vi.mock('@tauri-apps/api/core', () => coreApi);
@@ -39,6 +54,7 @@ beforeEach(() => {
   windowApi.setPosition.mockResolvedValue(undefined);
   windowApi.toggleMaximize.mockResolvedValue(undefined);
   coreApi.invoke.mockResolvedValue(undefined);
+  availability.value = 'checking';
 });
 
 afterEach(() => {
@@ -47,11 +63,21 @@ afterEach(() => {
 });
 
 describe('CustomTitleBar', () => {
-  it('shows service availability and the compact app version beside navigation', () => {
+  it('does not claim online before a real result and follows failure and recovery', () => {
     const { getByText } = render(<CustomTitleBar />);
 
-    expect(getByText('Сервисы доступны')).toBeTruthy();
+    expect(getByText('Проверяем соединение…')).toBeTruthy();
     expect(getByText(/^Beta \d+$/)).toBeTruthy();
+    act(() => {
+      availability.value = 'offline';
+      availability.listeners.forEach((listener) => listener());
+    });
+    expect(getByText('Нет соединения').dataset.availability).toBe('offline');
+    act(() => {
+      availability.value = 'online';
+      availability.listeners.forEach((listener) => listener());
+    });
+    expect(getByText('Сервисы доступны').dataset.availability).toBe('online');
   });
 
   it('keeps minimize, maximize and background close connected to the native window', async () => {

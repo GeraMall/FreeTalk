@@ -7,6 +7,11 @@ import { localizedServiceBody } from './service-chat';
 afterEach(() => localStorage.removeItem('trlka.ui-language'));
 describe('Word review translations', () => {
   for (const language of Object.keys(appLanguages).filter((lang) => lang !== 'ru')) {
+    it(`translates actual connection availability in ${language}`, () => {
+      localStorage.setItem('trlka.ui-language', language);
+      for (const label of ['Проверяем соединение…', 'Нет соединения', 'Сервисы доступны'])
+        expect(t(label)).not.toBe(label);
+    });
     it(`translates legal documents and service commands in ${language}`, () => {
       localStorage.setItem('trlka.ui-language', language);
       for (const document of Object.values(registrationLegalDocuments)) {
