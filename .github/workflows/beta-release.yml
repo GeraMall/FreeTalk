@@ -52,6 +52,8 @@ jobs:
           restore-keys: windows-native-v2-
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+      - name: Test coordinated native sessions and secure storage error handling
+        run: cargo test --locked --manifest-path scripts/qa/native-auth-session242/Cargo.toml
       - name: Test native chat download storage and path safety
         shell: python
         run: |
