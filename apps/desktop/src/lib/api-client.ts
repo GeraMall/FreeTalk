@@ -9,6 +9,13 @@ import { dataUrlToBlob } from './profile';
 import { currentApiAsset, knownApiBase, serverEndpoints } from './server-endpoints';
 import { accountSubscriptionSchema } from '@freetalk/protocol';
 import { uploadFileResumable } from './resumable-file-upload';
+import {
+  NativeSessionBinding,
+  NativeSessionError,
+  usesNativeSessionCoordinator,
+  type NativeAccessSnapshot,
+  type NativeSessionContext,
+} from './native-auth-session';
 
 export function protectedGifAssetId(sourceUrl: string) {
   try {
@@ -79,6 +86,14 @@ interface SessionPayload {
   refreshToken: string;
   accessExpiresAt: string;
   refreshExpiresAt: string;
+}
+interface AuthenticationAttempt {
+  generation: number;
+  nativeEpoch?: number;
+}
+interface DeferredAuthentication {
+  generation: number;
+  epoch: number;
 }
 
 export class ApiError extends Error {
@@ -203,6 +218,112 @@ export class AccountClient {
   private accessExpiresAt = 0;
   private readonly chatHistoryRequests = new Map<string, Promise<unknown>>();
   user?: AccountUser;
+  private nativeSession?: NativeSessionBinding;
+  private readonly nativeInvalidationListeners = new Set<(previousUserId?: string) => void>();
+  private readonly nativeResponseContexts = new WeakMap<Response, NativeSessionContext>();
+  private readonly nativeFailureContexts = new WeakMap<object, NativeSessionContext>();
+  private readonly qrNativeAttempts = new Map<string, DeferredAuthentication>();
+  private readonly passkeyNativeAttempts = new Map<string, DeferredAuthentication>();
+
+  subscribeSessionInvalidation = (listener: (previousUserId?: string) => void) => {
+    this.nativeInvalidationListeners.add(listener);
+    return () => {
+      this.nativeInvalidationListeners.delete(listener);
+    };
+  };
+
+  private nativeBinding() {
+    if (!usesNativeSessionCoordinator()) return undefined;
+    this.nativeSession ??= new NativeSessionBinding(() => this.clearLocalNativeSession());
+    return this.nativeSession;
+  }
+
+  private clearLocalNativeSession() {
+    const previousUserId = this.user?.id;
+    this.beginSession();
+    this.accessToken = undefined;
+    this.accessExpiresAt = 0;
+    this.user = undefined;
+    this.nativeInvalidationListeners.forEach((listener) => listener(previousUserId));
+  }
+
+  private adoptNativeAccess(snapshot: NativeAccessSnapshot, generation: number) {
+    this.assertSession(generation);
+    this.accessToken = snapshot.accessToken;
+    this.accessExpiresAt = Date.parse(snapshot.accessExpiresAt);
+  }
+
+  private async beginAuthentication(expectedNativeEpoch?: number): Promise<AuthenticationAttempt> {
+    const generation = this.beginSession();
+    const native = this.nativeBinding();
+    if (!native) return { generation };
+    // Explicit account replacement stops the old UI locally; OS credentials stay until CAS commit.
+    const previousUserId = this.user?.id;
+    this.accessToken = undefined;
+    this.accessExpiresAt = 0;
+    this.user = undefined;
+    if (previousUserId)
+      this.nativeInvalidationListeners.forEach((listener) => listener(previousUserId));
+    const expected = expectedNativeEpoch ?? (await native.captureEpoch());
+    this.assertSession(generation);
+    const intent = await native.beginLogin(expected);
+    try {
+      this.assertSession(generation);
+    } catch (error) {
+      await native.finishIntent(intent.epoch);
+      throw error;
+    }
+    return { generation, nativeEpoch: intent.epoch };
+  }
+
+  private async finishAuthentication(attempt: AuthenticationAttempt) {
+    if (attempt.nativeEpoch !== undefined)
+      await this.nativeSession?.finishIntent(attempt.nativeEpoch);
+  }
+
+  canRestartSavedLogin(error: unknown) {
+    return (
+      error instanceof NativeSessionError &&
+      error.code === 'REFRESH_UNCERTAIN' &&
+      this.nativeFailureContexts.has(error)
+    );
+  }
+
+  async restartSavedLogin(error: unknown) {
+    if (!this.canRestartSavedLogin(error)) throw new NativeSessionError('SESSION_CHANGED', 409);
+    const expected = this.nativeFailureContexts.get(error as object)!;
+    const generation = this.sessionGeneration;
+    const native = this.nativeBinding()!;
+    await native.clear(expected, true);
+    this.assertSession(generation);
+    this.clearLocalNativeSession();
+  }
+
+  async callOwnerEpoch() {
+    const native = this.nativeBinding();
+    if (!native) throw new NativeSessionError('FORBIDDEN', 403);
+    return (await native.bootstrap()).epoch;
+  }
+
+  /** Only a trusted new-call owner event may create a fresh, fully cleared placeholder view. */
+  async resetNativeView(expectedEpoch: number) {
+    if (
+      !usesNativeSessionCoordinator() ||
+      !Number.isSafeInteger(expectedEpoch) ||
+      expectedEpoch < 0
+    )
+      throw new NativeSessionError('INVALID_ARGUMENT', 400);
+    const generation = this.beginSession();
+    this.accessToken = undefined;
+    this.accessExpiresAt = 0;
+    this.user = undefined;
+    this.nativeSession?.dispose();
+    const native = new NativeSessionBinding(() => this.clearLocalNativeSession(), expectedEpoch);
+    this.nativeSession = native;
+    const result = await native.bootstrap();
+    this.assertSession(generation);
+    return result;
+  }
 
   get authenticated() {
     return Boolean(this.user && this.accessToken);
@@ -215,6 +336,13 @@ export class AccountClient {
   async realtimeAccessToken() {
     const generation = this.sessionGeneration;
     if (!this.accessToken) throw new ApiError('UNAUTHORIZED', 'Требуется вход', 401);
+    const native = this.nativeBinding();
+    if (native) {
+      this.adoptNativeAccess(await native.getAccess(await serverEndpoints.ready()), generation);
+      await native.current();
+      this.assertSession(generation);
+      return this.accessToken!;
+    }
     if (Date.now() >= this.accessExpiresAt - 30_000) {
       const refreshToken = await readRefreshToken();
       this.assertSession(generation);
@@ -236,6 +364,8 @@ export class AccountClient {
   }
 
   private async restoreStoredSession() {
+    const native = this.nativeBinding();
+    if (native) return this.restoreNativeSession(native);
     const generation = this.sessionGeneration;
     const refreshToken = await readRefreshToken();
     this.assertSession(generation);
@@ -273,6 +403,58 @@ export class AccountClient {
         (error instanceof Error || error instanceof DOMException) &&
         !(error instanceof ApiError && error.status < 500 && ![408, 429].includes(error.status))
       )
+        throw new RetryableSessionRestoreError('preflight', error);
+      throw error;
+    } finally {
+      window.clearTimeout(timeout);
+    }
+  }
+
+  private async restoreNativeSession(native: NativeSessionBinding) {
+    const generation = this.sessionGeneration;
+    const initial = await native.bootstrap();
+    this.assertSession(generation);
+    if (!initial.hasSession) return null;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 15_000);
+    let nativeStarted = false;
+    let attempted: NativeSessionContext = initial;
+    try {
+      const apiBase = await serverEndpoints.ready();
+      controller.signal.throwIfAborted();
+      this.assertSession(generation);
+      nativeStarted = true;
+      const snapshot = await native.getAccess(apiBase);
+      attempted = snapshot;
+      this.adoptNativeAccess(snapshot, generation);
+      const result = await this.request<{ user: AccountUser }>('/v1/me', {
+        signal: controller.signal,
+      });
+      await native.bindUser(result.user.id);
+      this.assertSession(generation);
+      this.user = result.user;
+      return result.user;
+    } catch (error) {
+      if (generation !== this.sessionGeneration) throw error;
+      const nativeFailure =
+        error instanceof NativeSessionError && error.context?.epoch === initial.epoch
+          ? error.context
+          : undefined;
+      const failed =
+        error && typeof error === 'object'
+          ? (this.nativeFailureContexts.get(error) ?? nativeFailure ?? attempted)
+          : attempted;
+      if (error && typeof error === 'object') this.nativeFailureContexts.set(error, failed);
+      if (
+        (error instanceof ApiError && [401, 403].includes(error.status)) ||
+        (error instanceof NativeSessionError && error.code === 'UNAUTHORIZED')
+      ) {
+        await native.clear(failed, true);
+        this.assertSession(generation);
+        this.clearLocalNativeSession();
+        return null;
+      }
+      if (!nativeStarted && error instanceof Error && !(error instanceof NativeSessionError))
         throw new RetryableSessionRestoreError('preflight', error);
       throw error;
     } finally {
@@ -319,49 +501,95 @@ export class AccountClient {
   }
 
   async verifyEmail(email: string, code: string) {
-    const generation = this.beginSession();
-    const result = await this.publicRequest<{
-      verified: true;
-      user: AccountUser;
-      session: SessionPayload;
-    }>('/v1/auth/verify-email', {
-      method: 'POST',
-      body: JSON.stringify({ email, code }),
-    });
-    await this.acceptSession(result.session, generation);
-    this.user = result.user;
-    return result.user;
+    const attempt = await this.beginAuthentication();
+    try {
+      const result = await this.publicRequest<{
+        verified: true;
+        user: AccountUser;
+        session: SessionPayload;
+      }>('/v1/auth/verify-email', { method: 'POST', body: JSON.stringify({ email, code }) });
+      await this.acceptSession(
+        result.session,
+        attempt.generation,
+        attempt.nativeEpoch,
+        result.user.id,
+      );
+      this.user = result.user;
+      return result.user;
+    } finally {
+      await this.finishAuthentication(attempt);
+    }
   }
 
   async login(login: string, password: string, captchaToken?: string) {
-    const generation = this.beginSession();
-    const result = await this.publicRequest<{ user: AccountUser; session: SessionPayload }>(
-      '/v1/auth/login',
-      { method: 'POST', body: JSON.stringify({ login, password, captchaToken }) },
-    );
-    await this.acceptSession(result.session, generation);
-    this.user = result.user;
-    return result.user;
+    const attempt = await this.beginAuthentication();
+    try {
+      const result = await this.publicRequest<{ user: AccountUser; session: SessionPayload }>(
+        '/v1/auth/login',
+        { method: 'POST', body: JSON.stringify({ login, password, captchaToken }) },
+      );
+      await this.acceptSession(
+        result.session,
+        attempt.generation,
+        attempt.nativeEpoch,
+        result.user.id,
+      );
+      this.user = result.user;
+      return result.user;
+    } finally {
+      await this.finishAuthentication(attempt);
+    }
   }
 
-  startQrLogin(signal: AbortSignal) {
-    return this.publicRequest<{ challenge: string; pollToken: string; expiresIn: number }>(
-      '/v1/auth/qr/start',
-      { method: 'POST', signal, body: '{}' },
-    );
+  async startQrLogin(signal: AbortSignal) {
+    const native = this.nativeBinding();
+    const generation = this.sessionGeneration;
+    const epoch = native ? await native.captureEpoch() : undefined;
+    const result = await this.publicRequest<{
+      challenge: string;
+      pollToken: string;
+      expiresIn: number;
+    }>('/v1/auth/qr/start', { method: 'POST', signal, body: '{}' });
+    if (epoch !== undefined) {
+      this.assertSession(generation);
+      this.qrNativeAttempts.set(result.pollToken, { generation, epoch });
+      if (this.qrNativeAttempts.size > 4)
+        this.qrNativeAttempts.delete(this.qrNativeAttempts.keys().next().value!);
+    }
+    return result;
   }
 
   async redeemQrLogin(pollToken: string, signal: AbortSignal) {
     const generation = this.sessionGeneration;
+    const native = this.nativeBinding();
+    const deferred = native ? this.qrNativeAttempts.get(pollToken) : undefined;
+    if (
+      native &&
+      (!deferred ||
+        deferred.generation !== generation ||
+        (await native.captureEpoch()) !== deferred.epoch)
+    )
+      throw new NativeSessionError('SESSION_CHANGED', 409);
     const result = await this.publicRequest<
       | { status: 'pending' | 'expired' }
       | { status: 'approved'; user: AccountUser; session: SessionPayload }
     >('/v1/auth/qr/redeem', { method: 'POST', signal, body: JSON.stringify({ pollToken }) });
     if (result.status !== 'approved') return result;
     signal.throwIfAborted();
-    await this.acceptSession(result.session, generation);
-    this.user = result.user;
-    return { status: 'approved', user: result.user } as const;
+    this.assertSession(generation);
+    const attempt = deferred ? await this.beginAuthentication(deferred.epoch) : { generation };
+    try {
+      await this.acceptSession(
+        result.session,
+        attempt.generation,
+        attempt.nativeEpoch,
+        result.user.id,
+      );
+      this.user = result.user;
+      return { status: 'approved', user: result.user } as const;
+    } finally {
+      await this.finishAuthentication(attempt);
+    }
   }
 
   approveQrLogin(challenge: string) {
@@ -395,38 +623,91 @@ export class AccountClient {
     });
   }
 
-  startPasskeyLogin(desktopChallenge?: string) {
-    return this.publicRequest<{ state: string; options: PublicKeyCredentialRequestOptionsJSON }>(
-      '/v1/auth/passkey/start',
-      { method: 'POST', body: JSON.stringify({ desktopChallenge }) },
-    );
+  async startPasskeyLogin(desktopChallenge?: string) {
+    const native = this.nativeBinding();
+    const generation = this.sessionGeneration;
+    const epoch = native ? await native.captureEpoch() : undefined;
+    const result = await this.publicRequest<{
+      state: string;
+      options: PublicKeyCredentialRequestOptionsJSON;
+    }>('/v1/auth/passkey/start', { method: 'POST', body: JSON.stringify({ desktopChallenge }) });
+    if (epoch !== undefined) {
+      this.assertSession(generation);
+      this.passkeyNativeAttempts.set(result.state, { generation, epoch });
+      if (this.passkeyNativeAttempts.size > 4)
+        this.passkeyNativeAttempts.delete(this.passkeyNativeAttempts.keys().next().value!);
+    }
+    return result;
   }
 
   async finishPasskeyLogin(state: string, response: AuthenticationResponseJSON) {
-    const generation = this.beginSession();
+    const native = this.nativeBinding();
+    const deferred = native ? this.passkeyNativeAttempts.get(state) : undefined;
+    if (
+      native &&
+      (!deferred ||
+        deferred.generation !== this.sessionGeneration ||
+        (await native.captureEpoch()) !== deferred.epoch)
+    )
+      throw new NativeSessionError('SESSION_CHANGED', 409);
+    const generation = native ? this.sessionGeneration : this.beginSession();
     const result = await this.publicRequest<
       { approved: true } | { user: AccountUser; session: SessionPayload }
     >('/v1/auth/passkey/finish', { method: 'POST', body: JSON.stringify({ state, response }) });
     if ('approved' in result) return;
-    await this.acceptSession(result.session, generation);
-    this.user = result.user;
-    return result.user;
+    this.assertSession(generation);
+    const attempt = deferred ? await this.beginAuthentication(deferred.epoch) : { generation };
+    try {
+      await this.acceptSession(
+        result.session,
+        attempt.generation,
+        attempt.nativeEpoch,
+        result.user.id,
+      );
+      this.user = result.user;
+      return result.user;
+    } finally {
+      await this.finishAuthentication(attempt);
+    }
   }
 
   async mobileBetaLogin(login: string, password: string, key?: string) {
-    const generation = this.beginSession();
-    const result = await this.publicRequest<{ user: AccountUser; session: SessionPayload }>(
-      '/v1/mobile-beta/login',
-      { method: 'POST', body: JSON.stringify({ login, password, key: key || undefined }) },
-    );
-    await this.acceptSession(result.session, generation);
-    this.user = result.user;
-    return result.user;
+    const attempt = await this.beginAuthentication();
+    try {
+      const result = await this.publicRequest<{ user: AccountUser; session: SessionPayload }>(
+        '/v1/mobile-beta/login',
+        { method: 'POST', body: JSON.stringify({ login, password, key: key || undefined }) },
+      );
+      await this.acceptSession(
+        result.session,
+        attempt.generation,
+        attempt.nativeEpoch,
+        result.user.id,
+      );
+      this.user = result.user;
+      return result.user;
+    } finally {
+      await this.finishAuthentication(attempt);
+    }
   }
 
   async logout() {
     const token = this.accessToken;
-    await this.clear();
+    const native = this.nativeBinding();
+    if (native) {
+      const generation = this.beginSession();
+      const expected = native.logoutCaptured;
+      if (expected) {
+        try {
+          await native.clear(expected, false);
+        } catch (error) {
+          if (!(error instanceof NativeSessionError && error.code === 'SESSION_CHANGED'))
+            throw error;
+        }
+      }
+      this.assertSession(generation);
+      this.clearLocalNativeSession();
+    } else await this.clear();
     if (!token) return;
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 10_000);
@@ -901,7 +1182,16 @@ export class AccountClient {
 
   async request<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
     const generation = this.sessionGeneration;
-    const result = await decode<T>(await this.authenticatedFetch(path, init, retry));
+    const response = await this.authenticatedFetch(path, init, retry);
+    let result: T;
+    try {
+      result = await decode<T>(response);
+    } catch (error) {
+      const captured = this.nativeResponseContexts.get(response);
+      if (captured && error && typeof error === 'object')
+        this.nativeFailureContexts.set(error, captured);
+      throw error;
+    }
     this.assertSession(generation);
     return result;
   }
@@ -913,6 +1203,34 @@ export class AccountClient {
   ): Promise<Response> {
     const generation = this.sessionGeneration;
     if (!this.accessToken) throw new ApiError('UNAUTHORIZED', 'Требуется вход', 401);
+    const native = this.nativeBinding();
+    if (native) {
+      const snapshot = await native.getAccess(await serverEndpoints.ready());
+      this.adoptNativeAccess(snapshot, generation);
+      const used = { epoch: snapshot.epoch, revision: snapshot.revision };
+      const usedToken = snapshot.accessToken;
+      const response = await serverEndpoints.fetch(path, {
+        ...init,
+        headers: {
+          ...(path === '/v1/chats' ? { 'x-trlka-chat-collections': '1' } : {}),
+          ...(typeof init.body === 'string' ? { 'content-type': 'application/json' } : {}),
+          ...init.headers,
+          authorization: `Bearer ${usedToken}`,
+        },
+      });
+      this.assertSession(generation);
+      await native.current(used);
+      this.assertSession(generation);
+      if (response.status === 401 && retry) {
+        this.adoptNativeAccess(
+          await native.getAccess(await serverEndpoints.ready(), usedToken),
+          generation,
+        );
+        return this.authenticatedFetch(path, init, false);
+      }
+      this.nativeResponseContexts.set(response, used);
+      return response;
+    }
     const response = await serverEndpoints.fetch(path, {
       ...init,
       headers: {
@@ -980,10 +1298,13 @@ export class AccountClient {
     this.restoreInFlight = undefined;
     this.chatHistoryRequests.clear();
     this.fileDownloads.clear();
+    this.qrNativeAttempts.clear();
+    this.passkeyNativeAttempts.clear();
     return ++this.sessionGeneration;
   }
 
   private persistSession(token: string | undefined, generation: number) {
+    if (usesNativeSessionCoordinator()) throw new NativeSessionError('SESSION_CHANGED', 409);
     const write = this.sessionWrites
       .catch(() => undefined)
       .then(async () => {
@@ -993,8 +1314,23 @@ export class AccountClient {
     return write;
   }
 
-  private async acceptSession(session: SessionPayload, generation: number) {
+  private async acceptSession(
+    session: SessionPayload,
+    generation: number,
+    nativeEpoch?: number,
+    userId?: string,
+  ) {
     this.assertSession(generation);
+    const native = this.nativeBinding();
+    if (native) {
+      if (nativeEpoch === undefined || !userId)
+        throw new NativeSessionError('SESSION_CHANGED', 409);
+      const snapshot = await native.commitLogin(nativeEpoch, session, userId);
+      this.assertSession(generation);
+      await native.current(snapshot);
+      this.adoptNativeAccess(snapshot, generation);
+      return;
+    }
     this.accessToken = session.accessToken;
     this.accessExpiresAt = new Date(session.accessExpiresAt).getTime();
     await this.persistSession(session.refreshToken, generation);
@@ -1002,6 +1338,15 @@ export class AccountClient {
   }
 
   private async clear() {
+    const native = this.nativeBinding();
+    if (native) {
+      const expected = native.captured;
+      const generation = this.beginSession();
+      if (expected) await native.clear(expected, false);
+      this.assertSession(generation);
+      this.clearLocalNativeSession();
+      return;
+    }
     const generation = this.beginSession();
     this.accessToken = undefined;
     this.accessExpiresAt = 0;

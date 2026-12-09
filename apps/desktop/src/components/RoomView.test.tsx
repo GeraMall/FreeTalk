@@ -57,9 +57,11 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
 });
 
 beforeEach(() => {
+  vi.spyOn(accountClient, 'callOwnerEpoch').mockResolvedValue(7);
   invokeMock.mockReset().mockResolvedValue(undefined);
   listenMock.mockReset().mockResolvedValue(vi.fn());
   isWindowFullscreenMock.mockReset().mockResolvedValue(false);
@@ -828,7 +830,9 @@ describe('RoomView media layouts', () => {
 
     fireEvent.click(getByRole('button', { name: 'Открыть звонок в отдельном окне' }));
 
-    expect(invokeMock).toHaveBeenCalledWith('call_popout_open');
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('call_popout_open', { expectedAuthEpoch: 7 }),
+    );
     fireEvent.click(await findByRole('button', { name: 'Вернуть звонок в основное окно' }));
     expect(invokeMock).toHaveBeenCalledWith('call_popout_restore');
   });
@@ -1255,7 +1259,9 @@ describe('RoomView media layouts', () => {
     );
 
     fireEvent.click(getByRole('button', { name: 'Открыть звонок в отдельном окне' }));
-    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('call_popout_open'));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('call_popout_open', { expectedAuthEpoch: 7 }),
+    );
     fireEvent.click(getByLabelText('Экран Друг'));
 
     const stageShell = getByLabelText('Экран Друг').closest('.screen-stage-shell');
