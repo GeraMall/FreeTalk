@@ -6,7 +6,7 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const version = readJson('package.json').version;
 const desktop = readJson('apps/desktop/package.json');
 const config = readJson('apps/desktop/src-tauri/tauri.conf.json');
-assert.equal(version, '0.4.0-beta.240');
+assert.equal(version, '0.4.0-beta.242');
 assert.equal(desktop.version, version);
 assert.equal(config.version, version);
 assert.equal(config.identifier, 'io.freetalk.desktop');
