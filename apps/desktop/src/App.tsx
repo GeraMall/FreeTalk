@@ -2581,8 +2581,18 @@ export function App() {
         ) : restoreFailed ? (
           <main className="browser-platform-gate">
             <section className="browser-platform-card" role="alert">
-              <h1>{t('Нет соединения с сервером')}</h1>
-              <p>{t('Ваш вход сохранён. Проверьте интернет и повторите подключение.')}</p>
+              <h1>
+                {t(
+                  restoreError instanceof NativeSessionError
+                    ? 'Не удалось восстановить вход'
+                    : 'Нет соединения с сервером',
+                )}
+              </h1>
+              <p>
+                {restoreError instanceof NativeSessionError
+                  ? restoreError.message
+                  : t('Ваш вход сохранён. Проверьте интернет и повторите подключение.')}
+              </p>
               {error && (
                 <p className="browser-platform-error" role="alert">
                   {t(error)}
