@@ -92,6 +92,7 @@ import {
   type AccountPage,
 } from './components/AccountSidebar';
 import { accountClient, ApiError, type AccountUser } from './lib/api-client';
+import { NativeSessionError } from './lib/native-auth-session';
 import { useAccountSubscription, useSubscription } from './lib/subscription';
 import { setRoomPlanLimits } from './lib/subscription-state';
 import { planLimitsSchema } from '@freetalk/protocol';
@@ -215,6 +216,7 @@ export function App() {
   const mobileLayout = useMobileLayout();
   const [settings, setSettings] = useState(loadSettings);
   const [accountUser, setAccountUser] = useState<AccountUser>();
+  const accountViewGeneration = useRef(0);
   useAccountSubscription(accountUser?.id);
   const subscription = useSubscription();
   useEffect(() => interfaceTheme.connect(accountUser?.id), [accountUser?.id]);
@@ -463,6 +465,7 @@ export function App() {
 
   useEffect(() => {
     let disposed = false;
+    const viewGeneration = accountViewGeneration.current;
     restoreFailedRef.current = false;
     setAccountReady(false);
     setRestoreFailed(false);
@@ -470,10 +473,10 @@ export function App() {
     void accountClient
       .restore()
       .then(async (user) => {
-        if (disposed) return;
+        if (disposed || accountViewGeneration.current !== viewGeneration) return;
         if (user) {
           await warmInitialAccountMedia(user);
-          if (disposed) return;
+          if (disposed || accountViewGeneration.current !== viewGeneration) return;
           setAccountUser(user);
           setName(user.displayName);
           updateSettings({
@@ -485,7 +488,7 @@ export function App() {
         setAccountReady(true);
       })
       .catch((caught: unknown) => {
-        if (disposed) return;
+        if (disposed || accountViewGeneration.current !== viewGeneration) return;
         restoreFailedRef.current = true;
         setRestoreError(caught);
         setRestoreFailed(true);
@@ -742,6 +745,40 @@ export function App() {
     setCallExiting(true);
     callExitTimer.current = window.setTimeout(cleanup, 220);
   }, [cleanup]);
+
+  useEffect(
+    () =>
+      accountClient.subscribeSessionInvalidation((previousUserId) => {
+        accountViewGeneration.current++;
+        nativeCallEpoch.current += 1;
+        macBackgroundCalls.current.stop();
+        incomingCallRef.current = undefined;
+        incomingCallState.current?.stop();
+        incomingResponse.current = undefined;
+        incomingCallRingtone.current.stop();
+        setIncomingCall(undefined);
+        browserResume.current = undefined;
+        clearBrowserActiveCall();
+        cleanup();
+        callChatRef.current = undefined;
+        setCallChatId(undefined);
+        pendingChatRing.current = false;
+        if (previousUserId) {
+          clearAccountView(previousUserId);
+          void clearChatImageCache(previousUserId).catch(() => undefined);
+        }
+        setActiveAccountMediaScope(undefined);
+        setAccountUser(undefined);
+        setGuestMode(false);
+        restoreFailedRef.current = false;
+        setRestoreFailed(false);
+        setRestoreError(undefined);
+        setAccountReady(true);
+        setError('');
+        setNotice('');
+      }),
+    [cleanup],
+  );
 
   useEffect(() => (accountUser?.id ? startServiceDelivery() : undefined), [accountUser?.id]);
 
@@ -1831,7 +1868,10 @@ export function App() {
   };
 
   const completeAccountLogin = async (user: AccountUser) => {
+    const viewGeneration = ++accountViewGeneration.current;
     await warmInitialAccountMedia(user);
+    if (accountViewGeneration.current !== viewGeneration)
+      throw new NativeSessionError('SESSION_CHANGED', 409);
     setAccountUser(user);
     setName(user.displayName);
     updateSettings({ displayName: user.displayName, avatarDataUrl: user.avatarUrl ?? '' });
@@ -1891,11 +1931,7 @@ export function App() {
     setError('');
     try {
       const user = await accountClient.verifyEmail(email, code);
-      await warmInitialAccountMedia(user);
-      setAccountUser(user);
-      setName(user.displayName);
-      updateSettings({ displayName: user.displayName, avatarDataUrl: user.avatarUrl ?? '' });
-      setGuestMode(false);
+      await completeAccountLogin(user);
       setNotice('Почта подтверждена. Добро пожаловать в Trlka!');
       return true;
     } catch (caught) {
@@ -1907,6 +1943,7 @@ export function App() {
   };
 
   const logoutAccount = async () => {
+    const viewGeneration = ++accountViewGeneration.current;
     nativeCallEpoch.current += 1;
     macBackgroundCalls.current.stop();
     incomingCallState.current?.stop();
@@ -1922,13 +1959,35 @@ export function App() {
     pendingChatRing.current = false;
     if (accountUser) {
       clearAccountView(accountUser.id);
-      await clearChatImageCache(accountUser.id);
+      // Bind logout to this user intent before any asynchronous cache cleanup can finish.
+      void clearChatImageCache(accountUser.id).catch(() => undefined);
     }
-    await accountClient.logout();
+    try {
+      await accountClient.logout();
+    } catch (caught) {
+      if (accountViewGeneration.current === viewGeneration)
+        setError(caught instanceof Error ? caught.message : 'Не удалось выйти из аккаунта');
+      return;
+    }
+    if (accountViewGeneration.current !== viewGeneration) return;
     setActiveAccountMediaScope(undefined);
     setAccountUser(undefined);
     setGuestMode(false);
     setNotice('Вы вышли из аккаунта');
+  };
+
+  const restartSavedLogin = async () => {
+    const failed = restoreError;
+    setAuthBusy(true);
+    try {
+      await accountClient.restartSavedLogin(failed);
+    } catch (caught) {
+      if (caught instanceof NativeSessionError && caught.code === 'SESSION_CHANGED')
+        retryRestoreManually();
+      setError(caught instanceof Error ? caught.message : 'Не удалось выйти из аккаунта');
+    } finally {
+      setAuthBusy(false);
+    }
   };
 
   const copyInvite = async () => {
@@ -2524,10 +2583,25 @@ export function App() {
             <section className="browser-platform-card" role="alert">
               <h1>{t('Нет соединения с сервером')}</h1>
               <p>{t('Ваш вход сохранён. Проверьте интернет и повторите подключение.')}</p>
+              {error && (
+                <p className="browser-platform-error" role="alert">
+                  {t(error)}
+                </p>
+              )}
               <div className="browser-platform-form">
-                <button type="button" onClick={retryRestoreManually}>
+                <button type="button" onClick={retryRestoreManually} disabled={authBusy}>
                   {t('Повторить подключение')}
                 </button>
+                {accountClient.canRestartSavedLogin(restoreError) && (
+                  <button
+                    type="button"
+                    className="browser-platform-text-action"
+                    disabled={authBusy}
+                    onClick={() => void restartSavedLogin()}
+                  >
+                    {t('Войти заново')}
+                  </button>
+                )}
               </div>
             </section>
           </main>
