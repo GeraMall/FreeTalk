@@ -540,6 +540,17 @@ body {
       0 0 18px var(--ui-shadow-62, rgba(141, 166, 220, 0.62));
   }
 }
+.titlebar-service-status[data-availability='checking'] i,
+.titlebar-service-status[data-availability='offline'] i {
+  box-shadow: none;
+  animation: none;
+}
+.titlebar-service-status[data-availability='checking'] i {
+  opacity: 0.55;
+}
+.titlebar-service-status[data-availability='offline'] i {
+  background: var(--ft-error);
+}
 @media (prefers-reduced-motion: reduce) {
   .titlebar-service-status i {
     animation: none;

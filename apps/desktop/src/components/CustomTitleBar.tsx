@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type MouseEvent as ReactMouseEvent,
 } from 'react';
 import { ChevronLeft, ChevronRight, Copy, Minus, Square, X } from 'lucide-react';
@@ -13,8 +14,19 @@ import { PhysicalPosition } from '@tauri-apps/api/dpi';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { compactVersionLabel } from '../lib/version-label';
 import { BrandLogo } from './BrandLogo';
+import { serverEndpoints } from '../lib/server-endpoints';
 
 export function CustomTitleBar() {
+  const availability = useSyncExternalStore(
+    serverEndpoints.subscribeAvailability,
+    serverEndpoints.availabilitySnapshot,
+  );
+  const availabilityLabel =
+    availability === 'online'
+      ? 'Сервисы доступны'
+      : availability === 'offline'
+        ? 'Нет соединения'
+        : 'Проверяем соединение…';
   const [maximized, setMaximized] = useState(false);
   const appWindow = useMemo(() => getCurrentWindow(), []);
   const windowPosition = useRef({ x: 0, y: 0 });
@@ -134,8 +146,8 @@ export function CustomTitleBar() {
         </button>
       </nav>
       <div className="titlebar-meta" aria-label={t('Состояние приложения')}>
-        <span className="titlebar-service-status">
-          <i aria-hidden="true" /> {t('Сервисы доступны')}
+        <span className="titlebar-service-status" data-availability={availability} role="status">
+          <i aria-hidden="true" /> {t(availabilityLabel)}
         </span>
         <span className="titlebar-version-badge">
           {compactVersionLabel(__FREETALK_APP_VERSION__)}

@@ -2,6 +2,7 @@ const MOSCOW = 'https://freetalk.185-225-201-129.sslip.io/api';
 const PETERSBURG = 'https://freetalk.191-44-38-60.sslip.io/api';
 const PRODUCTION_BASES = [MOSCOW, PETERSBURG] as const;
 const configuredBase = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8790').replace(/\/$/, '');
+export type ServerAvailability = 'checking' | 'online' | 'offline';
 
 /** Only explicitly packaged servers may receive account credentials. */
 export class ServerEndpoints {
@@ -9,6 +10,23 @@ export class ServerEndpoints {
   private checkedUntil = 0;
   private checking?: Promise<string>;
   private readonly unavailableUntil = new Map<string, number>();
+  private availability: ServerAvailability = 'checking';
+  private readonly availabilityListeners = new Set<() => void>();
+
+  availabilitySnapshot = () => this.availability;
+
+  subscribeAvailability = (listener: () => void) => {
+    this.availabilityListeners.add(listener);
+    return () => {
+      this.availabilityListeners.delete(listener);
+    };
+  };
+
+  private updateAvailability(value: ServerAvailability) {
+    if (this.availability === value) return;
+    this.availability = value;
+    this.availabilityListeners.forEach((listener) => listener());
+  }
 
   constructor(
     readonly bases: readonly string[],
@@ -29,6 +47,11 @@ export class ServerEndpoints {
 
   failed(base: string) {
     if (!this.recognizes(base)) return;
+    this.updateAvailability('offline');
+    this.markFailed(base);
+  }
+
+  private markFailed(base: string) {
     this.unavailableUntil.set(base, this.now() + 10_000);
     if (base !== this.selected) return;
     this.checkedUntil = 0;
@@ -51,6 +74,8 @@ export class ServerEndpoints {
   }
 
   private async check() {
+    // A routine refresh does not turn a recently verified connection into a new outage.
+    if (this.availability !== 'online') this.updateAvailability('checking');
     const candidates = [this.selected, ...this.bases.filter((base) => base !== this.selected)];
     let lastError: unknown;
     for (const base of candidates) {
@@ -69,12 +94,14 @@ export class ServerEndpoints {
         this.selected = base;
         this.checkedUntil = this.now() + 15_000;
         this.unavailableUntil.delete(base);
+        this.updateAvailability('online');
         return base;
       } catch (error) {
         lastError = error;
-        this.failed(base);
+        this.markFailed(base);
       }
     }
+    this.updateAvailability('offline');
     throw lastError ?? new Error('TRLKA servers are unavailable');
   }
 
@@ -84,6 +111,7 @@ export class ServerEndpoints {
     const safeToRetry = ['GET', 'HEAD'].includes((init.method ?? 'GET').toUpperCase());
     try {
       const response = await this.request(`${base}${path}`, { ...init, redirect: 'error' });
+      this.updateAvailability(response.status >= 500 ? 'offline' : 'online');
       if (![502, 503, 504].includes(response.status)) return response;
       this.failed(base);
       if (!safeToRetry || this.bases.length === 1) return response;
@@ -94,7 +122,14 @@ export class ServerEndpoints {
       if (!safeToRetry || this.bases.length === 1) throw error;
     }
     const fallback = await this.ready();
-    return this.request(`${fallback}${path}`, { ...init, redirect: 'error' });
+    try {
+      const response = await this.request(`${fallback}${path}`, { ...init, redirect: 'error' });
+      this.updateAvailability(response.status >= 500 ? 'offline' : 'online');
+      return response;
+    } catch (error) {
+      if (!init.signal?.aborted) this.updateAvailability('offline');
+      throw error;
+    }
   }
 }
 
