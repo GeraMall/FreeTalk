@@ -281,6 +281,9 @@ async fn lost_response_reuses_the_durable_same_operation_and_identical_rotation(
     assert_eq!(error.epoch, Some(original.epoch));
     assert_eq!(error.revision, Some(original.revision));
     let pending = fixture.vault.0.lock().unwrap().pending.clone().unwrap();
+    let PendingOperation::RecoveryV1 { attempt_id, .. } = &pending.operation else {
+        panic!("expected recoverable operation");
+    };
     assert!(fixture.vault.0.lock().unwrap().refresh.as_deref() == Some(token('r', 0).as_str()));
     let result = fixture.access().await.unwrap();
     assert!(result.access_token == token('a', 1));
@@ -300,12 +303,7 @@ async fn lost_response_reuses_the_durable_same_operation_and_identical_rotation(
         .filter(|(_, path, _)| path == "/v1/auth/refresh")
         .map(|(_, _, id)| id.as_deref())
         .collect();
-    assert!(
-        ids == vec![
-            Some(pending.attempt_id.as_str()),
-            Some(pending.attempt_id.as_str())
-        ]
-    );
+    assert!(ids == vec![Some(attempt_id.as_str()), Some(attempt_id.as_str())]);
 }
 #[tokio::test]
 async fn a_restart_resumes_the_same_secure_pending_operation() {
@@ -378,10 +376,117 @@ async fn legacy_unknown_response_is_not_replayed_or_declared_retryable() {
     assert_eq!(error.code, "REFRESH_UNCERTAIN");
     assert!(!error.retryable);
     assert_eq!(fixture.transport.posts(), 1);
-    let server = fixture.transport.state.lock().unwrap();
-    assert!(server.requests.last().unwrap().2.is_none());
-    assert!(fixture.vault.0.lock().unwrap().pending.is_none());
+    assert!(fixture
+        .transport
+        .state
+        .lock()
+        .unwrap()
+        .requests
+        .last()
+        .unwrap()
+        .2
+        .is_none());
+    let marker = fixture.vault.0.lock().unwrap().pending.clone().unwrap();
+    assert!(matches!(
+        marker.operation,
+        PendingOperation::LegacyNonReplayable
+    ));
+    // The actual OS adapter serializes this durable record across process restarts.
+    let encoded = serde_json::to_vec(&marker).unwrap();
+    let decoded: PendingRefresh = serde_json::from_slice(&encoded).unwrap();
+    fixture.vault.0.lock().unwrap().pending = Some(decoded);
+    let next_window = fixture.access().await.err().unwrap();
+    assert_eq!(next_window.code, "REFRESH_UNCERTAIN");
+    assert!(!next_window.retryable);
+    assert_eq!(fixture.transport.posts(), 1);
+    assert_eq!(fixture.vault.0.lock().unwrap().clear_count, 0);
     assert!(fixture.vault.0.lock().unwrap().refresh.is_some());
+}
+#[tokio::test]
+async fn a_legacy_marker_survives_restart_and_cannot_upgrade_to_a_recovery_operation() {
+    let fixture = Fixture::new(false);
+    fixture.transport.state.lock().unwrap().lose_response = true;
+    assert_eq!(
+        fixture.access().await.err().unwrap().code,
+        "REFRESH_UNCERTAIN"
+    );
+    fixture.transport.state.lock().unwrap().recovery = true;
+    let restarted = SessionCoordinator::new(
+        fixture.vault.clone(),
+        fixture.transport.clone(),
+        fixture.clock.clone(),
+        Arc::new(TestIds(AtomicU64::new(999))),
+    );
+    let error = restarted
+        .access(API_BASES[1].into(), None, None)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.code, "REFRESH_UNCERTAIN");
+    assert!(!error.retryable);
+    assert_eq!(fixture.transport.posts(), 1);
+    assert_eq!(fixture.transport.state.lock().unwrap().mutations, 1);
+    assert_eq!(fixture.vault.0.lock().unwrap().clear_count, 0);
+    assert!(matches!(
+        fixture
+            .vault
+            .0
+            .lock()
+            .unwrap()
+            .pending
+            .as_ref()
+            .unwrap()
+            .operation,
+        PendingOperation::LegacyNonReplayable
+    ));
+}
+#[tokio::test]
+async fn a_legacy_marker_must_be_durable_before_post_and_is_removed_only_after_success() {
+    let fixture = Fixture::new(false);
+    fixture.vault.0.lock().unwrap().fail_pending_write = true;
+    assert_eq!(fixture.access().await.err().unwrap().code, "STORAGE_FAILED");
+    assert_eq!(fixture.transport.posts(), 0);
+    fixture.vault.0.lock().unwrap().fail_pending_write = false;
+    assert!(fixture.access().await.is_ok());
+    assert_eq!(fixture.transport.posts(), 1);
+    assert!(fixture.vault.0.lock().unwrap().refresh.as_deref() == Some(token('r', 1).as_str()));
+    assert!(fixture.vault.0.lock().unwrap().pending.is_none());
+}
+#[tokio::test]
+async fn explicit_login_or_logout_can_resolve_a_nonreplayable_legacy_marker_with_cas() {
+    for login in [false, true] {
+        let fixture = Fixture::new(false);
+        fixture.transport.state.lock().unwrap().lose_response = true;
+        assert!(fixture.access().await.is_err());
+        let state = fixture.coordinator.snapshot().unwrap();
+        if login {
+            let begin = fixture.coordinator.begin_login(Some(state.epoch)).unwrap();
+            let committed = fixture
+                .coordinator
+                .commit_login(begin.epoch, tokens(9), "new-user".into())
+                .unwrap();
+            assert!(committed.access_token == token('a', 9));
+            assert_eq!(
+                fixture
+                    .coordinator
+                    .clear(state.epoch, Some(state.revision))
+                    .err()
+                    .unwrap()
+                    .code,
+                "SESSION_CHANGED"
+            );
+        } else {
+            assert!(
+                !fixture
+                    .coordinator
+                    .clear(state.epoch, Some(state.revision))
+                    .unwrap()
+                    .has_session
+            );
+        }
+        assert!(fixture.vault.0.lock().unwrap().pending.is_none());
+        assert_eq!(fixture.transport.posts(), 1);
+    }
 }
 #[tokio::test]
 async fn corrupt_cache_and_expired_tickets_do_not_clear_credentials_or_invent_operations() {
@@ -758,6 +863,78 @@ async fn cancelling_a_committed_request_keeps_the_durable_operation_for_the_next
         .await
         .is_ok());
     assert_eq!(backend.state.lock().unwrap().mutations, 1);
+}
+
+#[tokio::test]
+async fn a_queued_window_cannot_repost_a_cancelled_committed_legacy_operation() {
+    let vault = Arc::new(MemoryVault::new());
+    let backend = Arc::new(MockTransport::new(false));
+    let transport = Arc::new(CancelTransport {
+        backend: backend.clone(),
+        entered: tokio::sync::Notify::new(),
+        hold_first: AtomicBool::new(true),
+    });
+    let coordinator = Arc::new(SessionCoordinator::new(
+        vault.clone(),
+        transport.clone(),
+        Arc::new(TestClock(AtomicU64::new(START))),
+        Arc::new(TestIds(AtomicU64::new(0))),
+    ));
+    let first = coordinator.clone();
+    let active = tokio::spawn(async move { first.access(API_BASES[0].into(), None, None).await });
+    transport.entered.notified().await;
+    let second = coordinator.clone();
+    let queued = tokio::spawn(async move { second.access(API_BASES[0].into(), None, None).await });
+    tokio::task::yield_now().await;
+    assert!(!queued.is_finished());
+    active.abort();
+    assert!(active.await.err().unwrap().is_cancelled());
+    let error = queued.await.unwrap().err().unwrap();
+    assert_eq!(error.code, "REFRESH_UNCERTAIN");
+    assert!(!error.retryable);
+    assert_eq!(backend.posts(), 1);
+    assert_eq!(backend.state.lock().unwrap().mutations, 1);
+    assert_eq!(vault.0.lock().unwrap().clear_count, 0);
+    assert!(matches!(
+        vault.0.lock().unwrap().pending.as_ref().unwrap().operation,
+        PendingOperation::LegacyNonReplayable
+    ));
+}
+
+#[tokio::test]
+async fn a_legacy_http_deadline_preserves_a_marker_that_no_later_window_can_repost() {
+    let vault = Arc::new(MemoryVault::new());
+    let backend = Arc::new(MockTransport::new(false));
+    let transport = Arc::new(CancelTransport {
+        backend: backend.clone(),
+        entered: tokio::sync::Notify::new(),
+        hold_first: AtomicBool::new(true),
+    });
+    let coordinator = SessionCoordinator::new(
+        vault.clone(),
+        transport,
+        Arc::new(TestClock(AtomicU64::new(START))),
+        Arc::new(TestIds(AtomicU64::new(0))),
+    );
+    let error = coordinator
+        .access(API_BASES[0].into(), None, None)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.code, "REFRESH_UNCERTAIN");
+    assert!(!error.retryable);
+    assert_eq!(
+        coordinator
+            .access(API_BASES[0].into(), None, None)
+            .await
+            .err()
+            .unwrap()
+            .code,
+        "REFRESH_UNCERTAIN"
+    );
+    assert_eq!(backend.posts(), 1);
+    assert_eq!(vault.0.lock().unwrap().clear_count, 0);
+    assert!(vault.0.lock().unwrap().pending.is_some());
 }
 
 #[tokio::test]

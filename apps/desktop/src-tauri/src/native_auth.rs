@@ -157,10 +157,24 @@ pub struct SessionState {
 pub struct PendingRefresh {
     pub schema: u8,
     pub refresh_token: String,
-    pub attempt_id: String,
     pub api_base: String,
     pub created_at_ms: u64,
-    pub replay_window_seconds: u64,
+    pub operation: PendingOperation,
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum PendingOperation {
+    RecoveryV1 {
+        attempt_id: String,
+        replay_window_seconds: u64,
+    },
+    // Legacy servers cannot prove whether a failed POST rotated the credential.
+    // Persist this before sending; it must never become a replayable operation.
+    LegacyNonReplayable,
 }
 pub trait Vault: Send + Sync {
     fn read_refresh(&self) -> Result<Option<String>, ()>;
@@ -529,6 +543,29 @@ impl SessionCoordinator {
         started: &AtomicBool,
         recoverable: &AtomicBool,
     ) -> Result<AccessSnapshot, AuthError> {
+        let prior = {
+            let mut state = self.state.lock().map_err(|_| AuthError::storage())?;
+            self.check_capture(&mut state, &capture)?;
+            match self
+                .vault
+                .read_pending()
+                .map_err(|_| AuthError::storage())?
+            {
+                Some(old) if old.refresh_token == capture.refresh => Some(old),
+                Some(_) => {
+                    let _ = self.vault.clear_pending();
+                    None
+                }
+                None => None,
+            }
+        };
+        if prior
+            .as_ref()
+            .is_some_and(|old| matches!(old.operation, PendingOperation::LegacyNonReplayable))
+        {
+            // Even a capability upgrade cannot make an earlier legacy POST replayable.
+            return Err(AuthError::uncertain(false));
+        }
         // A fresh capability read precedes every possible POST/replay; old59 ignores unknown fields.
         let capabilities = self
             .transport
@@ -543,29 +580,24 @@ impl SessionCoordinator {
         let pending = {
             let mut state = self.state.lock().map_err(|_| AuthError::storage())?;
             self.check_capture(&mut state, &capture)?;
-            let old = self
-                .vault
-                .read_pending()
-                .map_err(|_| AuthError::storage())?;
-            let old = match old {
-                Some(old) if old.refresh_token == capture.refresh => Some(old),
-                Some(_) => {
-                    let _ = self.vault.clear_pending();
-                    None
-                }
-                None => None,
-            };
-            if let Some(old) = old {
+            if let Some(old) = prior {
+                let PendingOperation::RecoveryV1 {
+                    attempt_id,
+                    replay_window_seconds,
+                } = &old.operation
+                else {
+                    return Err(AuthError::uncertain(false));
+                };
                 if old.schema != 1
                     || !API_BASES.contains(&old.api_base.as_str())
-                    || !valid_attempt(&old.attempt_id)
-                    || old.replay_window_seconds == 0
-                    || old.replay_window_seconds > 600
+                    || !valid_attempt(attempt_id)
+                    || *replay_window_seconds == 0
+                    || *replay_window_seconds > 600
                     || self.clock.utc_ms() < old.created_at_ms
                     || self.clock.utc_ms()
                         >= old
                             .created_at_ms
-                            .saturating_add(old.replay_window_seconds * 1_000)
+                            .saturating_add(replay_window_seconds * 1_000)
                 {
                     return Err(AuthError::uncertain(false));
                 }
@@ -574,32 +606,38 @@ impl SessionCoordinator {
                 if window.is_none() {
                     return Err(AuthError::uncertain(true));
                 }
-                Some(old)
-            } else if let Some(window) = window {
-                let attempt_id = self.ids.next().map_err(|_| AuthError::storage())?;
-                if !valid_attempt(&attempt_id) {
-                    return Err(AuthError::storage());
-                }
+                old
+            } else {
+                let operation = if let Some(window) = window {
+                    let attempt_id = self.ids.next().map_err(|_| AuthError::storage())?;
+                    if !valid_attempt(&attempt_id) {
+                        return Err(AuthError::storage());
+                    }
+                    PendingOperation::RecoveryV1 {
+                        attempt_id,
+                        replay_window_seconds: window,
+                    }
+                } else {
+                    PendingOperation::LegacyNonReplayable
+                };
                 let pending = PendingRefresh {
                     schema: 1,
                     refresh_token: capture.refresh.clone(),
-                    attempt_id,
                     api_base: api_base.to_owned(),
                     created_at_ms: self.clock.utc_ms(),
-                    replay_window_seconds: window,
+                    operation,
                 };
                 self.vault
                     .write_pending(&pending)
                     .map_err(|_| AuthError::storage())?;
-                Some(pending)
-            } else {
-                None
+                pending
             }
         };
-        recoverable.store(pending.is_some(), Ordering::Relaxed);
+        let replayable = matches!(pending.operation, PendingOperation::RecoveryV1 { .. });
+        recoverable.store(replayable, Ordering::Relaxed);
         let mut body = json!({ "refreshToken": capture.refresh });
-        if let Some(pending) = pending.as_ref() {
-            body["refreshAttemptId"] = Value::String(pending.attempt_id.clone());
+        if let PendingOperation::RecoveryV1 { attempt_id, .. } = &pending.operation {
+            body["refreshAttemptId"] = Value::String(attempt_id.clone());
         }
         started.store(true, Ordering::Relaxed);
         let response = self
@@ -610,7 +648,7 @@ impl SessionCoordinator {
                 body: Some(body),
             })
             .await
-            .map_err(|_| AuthError::uncertain(pending.is_some()))?;
+            .map_err(|_| AuthError::uncertain(replayable))?;
         let mut state = self.state.lock().map_err(|_| AuthError::storage())?;
         self.check_capture(&mut state, &capture)?;
         let invalid_session = response.status == 401
@@ -637,17 +675,17 @@ impl SessionCoordinator {
             return Err(AuthError::unauthorized());
         }
         if response.status != 200 || response.body.len() > MAX_BODY {
-            return Err(AuthError::uncertain(pending.is_some()));
+            return Err(AuthError::uncertain(replayable));
         }
         let session: SessionTokens = serde_json::from_slice::<RefreshReply>(&response.body)
-            .map_err(|_| AuthError::uncertain(pending.is_some()))?
+            .map_err(|_| AuthError::uncertain(replayable))?
             .session;
-        validate_tokens(&session).map_err(|_| AuthError::uncertain(pending.is_some()))?;
+        validate_tokens(&session).map_err(|_| AuthError::uncertain(replayable))?;
         self.vault
             .write_refresh(&session.refresh_token)
             .map_err(|_| {
                 let mut error = AuthError::storage();
-                error.retryable = pending.is_some();
+                error.retryable = replayable;
                 error
             })?;
         state.observed_refresh = Some(session.refresh_token.clone());
@@ -729,6 +767,7 @@ impl NativeHttp {
     pub fn new() -> Result<Self, AuthError> {
         reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
             .connect_timeout(Duration::from_secs(5))
             .timeout(Duration::from_secs(15))
             .build()
