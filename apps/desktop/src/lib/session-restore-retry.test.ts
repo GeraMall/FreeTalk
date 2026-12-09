@@ -53,26 +53,28 @@ it.each(['transport', 'server'])(
   },
 );
 
-it('retries profile loading with the valid access token after saving its refresh rotation', async () => {
+it('keeps a profile failure manual and preserves the original refresh flow on that later attempt', async () => {
   localStorage.setItem('trlka.browser.refresh-token', 'old-test-refresh');
   const fetcher = vi
     .fn()
     .mockResolvedValueOnce(session())
     .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    .mockResolvedValueOnce(session())
     .mockResolvedValueOnce(new Response(JSON.stringify({ user: { id: 'test-account' } })));
   vi.stubGlobal('fetch', fetcher);
   const client = new AccountClient();
-  await expect(client.restore()).rejects.toMatchObject({
-    name: 'RetryableSessionRestoreError',
-    stage: 'profile',
-  });
+  const error = await client.restore().catch((caught: unknown) => caught);
+  expect(error).toBeInstanceOf(TypeError);
+  expect(error).not.toBeInstanceOf(RetryableSessionRestoreError);
   expect(localStorage.getItem('trlka.browser.refresh-token')).toBe('new-test-refresh');
   await expect(client.restore()).resolves.toMatchObject({ id: 'test-account' });
   expect(fetcher.mock.calls.map(([, init]) => init.method ?? 'GET')).toEqual([
     'POST',
     'GET',
+    'POST',
     'GET',
   ]);
+  expect(JSON.parse(fetcher.mock.calls[2][1].body).refreshToken).toBe('new-test-refresh');
 });
 
 it.each([401, 403])(
@@ -82,10 +84,30 @@ it.each([401, 403])(
     const fetcher = vi
       .fn()
       .mockResolvedValueOnce(session())
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 'UNAUTHORIZED' }), { status }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ code: 'UNAUTHORIZED' }), { status }));
     vi.stubGlobal('fetch', fetcher);
     await expect(new AccountClient().restore()).resolves.toBeNull();
-    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher).toHaveBeenCalledTimes(status === 401 ? 3 : 2);
     expect(localStorage.getItem('trlka.browser.refresh-token')).toBeNull();
   },
 );
+
+it('preserves the existing one-refresh recovery when another window invalidates the access token', async () => {
+  localStorage.setItem('trlka.browser.refresh-token', 'old-test-refresh');
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(session())
+    .mockResolvedValueOnce(new Response(JSON.stringify({ code: 'UNAUTHORIZED' }), { status: 401 }))
+    .mockResolvedValueOnce(session())
+    .mockResolvedValueOnce(new Response(JSON.stringify({ user: { id: 'test-account' } })));
+  vi.stubGlobal('fetch', fetcher);
+  await expect(new AccountClient().restore()).resolves.toMatchObject({ id: 'test-account' });
+  expect(fetcher.mock.calls.map(([, init]) => init.method ?? 'GET')).toEqual([
+    'POST',
+    'GET',
+    'POST',
+    'GET',
+  ]);
+  expect(localStorage.getItem('trlka.browser.refresh-token')).toBe('new-test-refresh');
+});

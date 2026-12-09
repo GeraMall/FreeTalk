@@ -93,10 +93,10 @@ export class ApiError extends Error {
   }
 }
 
-/** A restore can resume only before refresh was sent, or after its rotation was saved. */
+/** Only a failed preflight, before a refresh mutation was sent, can resume automatically. */
 export class RetryableSessionRestoreError extends Error {
   constructor(
-    public readonly stage: 'preflight' | 'profile',
+    public readonly stage: 'preflight',
     public readonly cause: unknown,
   ) {
     super(
@@ -237,23 +237,17 @@ export class AccountClient {
     if (!refreshToken) return null;
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 15_000);
-    let stage: 'preflight' | 'refresh' | 'profile' = 'preflight';
+    let refreshStarted = false;
     try {
       // A failed probe has sent no refresh mutation and is safe to retry later.
       await serverEndpoints.ready();
       controller.signal.throwIfAborted();
       this.assertSession(generation);
-      stage = 'refresh';
-      if (!this.accessToken || Date.now() >= this.accessExpiresAt - 30_000)
-        await this.refresh(refreshToken, controller.signal, generation);
-      stage = 'profile';
-      const result = await this.request<{ user: AccountUser }>(
-        '/v1/me',
-        {
-          signal: controller.signal,
-        },
-        false,
-      );
+      refreshStarted = true;
+      await this.refresh(refreshToken, controller.signal, generation);
+      const result = await this.request<{ user: AccountUser }>('/v1/me', {
+        signal: controller.signal,
+      });
       this.assertSession(generation);
       this.user = result.user;
       return this.user;
@@ -270,11 +264,11 @@ export class AccountClient {
       }
       if (
         generation === this.sessionGeneration &&
-        (stage === 'preflight' || stage === 'profile') &&
+        !refreshStarted &&
         (error instanceof Error || error instanceof DOMException) &&
         !(error instanceof ApiError && error.status < 500 && ![408, 429].includes(error.status))
       )
-        throw new RetryableSessionRestoreError(stage, error);
+        throw new RetryableSessionRestoreError('preflight', error);
       throw error;
     } finally {
       window.clearTimeout(timeout);
