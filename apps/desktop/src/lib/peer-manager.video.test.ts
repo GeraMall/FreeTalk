@@ -685,12 +685,13 @@ describe('PeerManager video sender lifecycle', () => {
     const remoteVoice = track('audio', 'remote-voice');
     const remoteScreenAudio = track('audio', 'remote-system-audio');
     const voiceStream = new FakeStream([remoteVoice]) as unknown as MediaStream;
+    const voiceReceiver = { track: remoteVoice };
     const incompleteScreenStream = new FakeStream([remoteScreenAudio]) as unknown as MediaStream;
 
     onRemoteTrack?.({
       track: remoteVoice,
       streams: [voiceStream],
-      transceiver: { sender: connection.senders[0], mid: 'voice' },
+      transceiver: { sender: connection.senders[0], receiver: voiceReceiver, mid: 'voice' },
     } as unknown as RTCTrackEvent);
     onRemoteTrack?.({
       track: remoteScreenAudio,
@@ -699,7 +700,12 @@ describe('PeerManager video sender lifecycle', () => {
     } as unknown as RTCTrackEvent);
 
     expect(onTrack).toHaveBeenCalledOnce();
-    expect(onTrack).toHaveBeenCalledWith(expect.any(String), voiceStream);
+    expect(onTrack).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(MediaStream),
+      voiceReceiver,
+    );
+    expect((onTrack.mock.calls[0]![1] as MediaStream).getAudioTracks()).toEqual([remoteVoice]);
     expect(onScreenAudioTrack).toHaveBeenCalledOnce();
     expect(onScreenAudioTrack).toHaveBeenCalledWith(expect.any(String), expect.any(MediaStream));
     expect((onScreenAudioTrack.mock.calls[0]![1] as MediaStream).getAudioTracks()).toEqual([
