@@ -15,6 +15,9 @@ on:
 
 env:
   VITE_CALL_LAYOUT_PREVIEW: 'false'
+  VITE_SIGNALING_URL: ${{ vars.FREETALK_BETA_SIGNALING_URL }}
+  VITE_API_URL: ${{ vars.FREETALK_BETA_API_URL }}
+  VITE_TURNSTILE_SITE_KEY: ${{ vars.FREETALK_TURNSTILE_SITE_KEY }}
   VITE_INVITE_BASE_URL: https://trlka.com
 
 permissions:
@@ -56,6 +59,10 @@ jobs:
       - run: python3 -I apps/linux-desktop/install-update.test.py -v
       - name: Build the exact production packages
         run: |
+          test -n "$VITE_API_URL"
+          test -n "$VITE_SIGNALING_URL"
+          grep -Fq "$VITE_API_URL" apps/desktop/dist/assets/index-*.js
+          grep -Fq "$VITE_SIGNALING_URL" apps/desktop/dist/assets/index-*.js
           version=$(node -p 'require("./apps/linux-desktop/package.json").version')
           bash scripts/linux/build-updater-packages.sh "$PWD/candidate" "$RUNNER_TEMP/trlka-production" "$version"
           test "$(dpkg-deb -f candidate/*.deb Package)" = trlka
