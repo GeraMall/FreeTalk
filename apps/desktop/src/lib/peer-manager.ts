@@ -50,6 +50,7 @@ interface PeerContext {
   operationQueue: Promise<void>;
   disconnectTimer?: number;
   relayTimer?: number;
+  firstOfferTimer?: number;
   triedRelay?: boolean;
   iceRestartAttempts: number;
   diagnosticTimer?: number;
@@ -628,6 +629,7 @@ export class PeerManager {
     if (!context) return;
     if (context.disconnectTimer) window.clearTimeout(context.disconnectTimer);
     window.clearTimeout(context.relayTimer);
+    window.clearTimeout(context.firstOfferTimer);
     this.clearDiagnosticTimer(context);
     this.clearQualityTimer(context);
     context.videoStateChannel?.close();
@@ -717,6 +719,23 @@ export class PeerManager {
 
   private requestNegotiation(peerId: string, context: PeerContext) {
     if (context.connection.signalingState === 'closed') return;
+    // Let the impolite peer send the initial voice offer. Rolling back a
+    // simultaneous offer can discard the only relay candidate in Chromium.
+    if (
+      context.polite &&
+      context.voiceSender &&
+      !context.connection.localDescription &&
+      !context.connection.remoteDescription
+    ) {
+      if (context.firstOfferTimer) return;
+      context.firstOfferTimer = window.setTimeout(() => {
+        context.firstOfferTimer = undefined;
+        if (this.peers.get(peerId) !== context || context.connection.remoteDescription) return;
+        context.negotiationPending = true;
+        this.negotiateWhenStable(peerId, context);
+      }, 450);
+      return;
+    }
     context.negotiationPending = true;
     this.negotiateWhenStable(peerId, context);
   }
