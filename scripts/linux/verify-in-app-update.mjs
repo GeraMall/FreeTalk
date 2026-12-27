@@ -22,7 +22,7 @@ assert.equal(
 );
 
 const oldVersion = '0.4.0-beta.240';
-const newVersion = '0.4.0-beta.243';
+const newVersion = '0.4.0-beta.244';
 const feedOrigin = 'http://127.0.0.1:41230';
 const cdpOrigin = 'http://127.0.0.1:41231';
 const rendererUrl = 'tauri://localhost/index.html';
