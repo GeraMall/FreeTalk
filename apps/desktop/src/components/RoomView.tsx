@@ -2369,7 +2369,8 @@ function ScreenShareStage({
               </label>
               <label>
                 <Volume2 size={15} aria-hidden="true" />
-                <span>{t('Звук демонстрации')}</span>
+                <span className="screen-volume-full-label">{t('Звук демонстрации')}</span>
+                <span className="screen-volume-short-label">{t('Экран')}</span>
                 <input
                   aria-label={t('Громкость демонстрации {p0}', { p0: presenter.name })}
                   type="range"

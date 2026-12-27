@@ -3606,6 +3606,7 @@ input[type='range']:hover::-webkit-slider-thumb {
 }
 .screen-stage {
   position: relative;
+  container-type: inline-size;
   width: 100%;
   min-width: 0;
   min-height: 0;
@@ -3847,6 +3848,29 @@ input[type='range']:hover::-webkit-slider-thumb {
 .screen-stage-volume > label input {
   min-width: 0;
   width: 100%;
+}
+@container (max-width: 300px) {
+  .screen-stage-volume {
+    left: 5px;
+    bottom: 5px;
+    width: calc(100% - 10px);
+    max-width: none;
+    padding: 5px;
+  }
+  .screen-stage-volume > label {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    gap: 5px;
+  }
+  .screen-stage-volume > label > svg,
+  .screen-stage-volume > label > output,
+  .screen-stage-volume .screen-volume-full-label {
+    display: none;
+  }
+}
+@container (width > 300px) {
+  .screen-stage-volume .screen-volume-short-label {
+    display: none;
+  }
 }
 @media (hover: none) {
   .screen-stage .screen-stage-volume {
