@@ -2658,11 +2658,11 @@ function ConnectionStatus({
       window.removeEventListener('offline', update);
     };
   }, []);
-  if (!online || state === 'offline')
+  if (state === 'offline' || (!online && state !== 'connected'))
     return (
       <span className="connection-pill" data-state="offline" data-quality="offline" role="status">
         <i />
-        <span>{t(!online ? 'Нет интернета' : 'Связь с сервером прервана')}</span>
+        <span>{t('Связь с сервером прервана')}</span>
       </span>
     );
   if (

@@ -540,6 +540,10 @@ export function App() {
         nativeCallEpoch.current !== epoch
       )
         return;
+      if (invitation && invitation.roomId === pendingRoomId.current) {
+        state.resolve(invitation.invitationId);
+        return;
+      }
       const previous = incomingCallRef.current;
       incomingCallRef.current = invitation;
       setIncomingCall(invitation);
@@ -2069,6 +2073,7 @@ export function App() {
       if (incomingCallRef.current?.invitationId === invitation.invitationId)
         setIncomingCall(undefined);
       if (action === 'accept') {
+        if (pendingRoomId.current === result.invitation.roomId) return;
         if (roomId) {
           browserResume.current = undefined;
           clearBrowserActiveCall();

@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { IncomingCallDialog } from './IncomingCallDialog';
+import { accountClient } from '../lib/api-client';
 const showModal = vi.fn(function (this: HTMLDialogElement) {
   this.setAttribute('open', '');
 });
@@ -27,6 +28,29 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
+it('shows the group and the three people already in the room', async () => {
+  vi.spyOn(accountClient, 'request').mockResolvedValue({
+    call: {
+      roomId: invitation.roomId,
+      title: 'Созвоны',
+      memberIds: ['a', 'b', 'c', 'd'],
+      participants: ['Пётр', 'Иван', 'Саша'].map((displayName) => ({ displayName })),
+    },
+  });
+  render(
+    <IncomingCallDialog
+      invitation={invitation}
+      secondsLeft={30}
+      busy={false}
+      onAccept={vi.fn()}
+      onDecline={vi.fn()}
+    />,
+  );
+  expect(await screen.findByText('Групповой звонок · 3')).toBeTruthy();
+  expect(screen.getByText('Пётр, Иван, Саша')).toBeTruthy();
+  expect(screen.getByRole('dialog', { name: 'Созвоны' })).toBeTruthy();
+});
+
 it('opens in the browser top layer and preserves the explicit accept/decline actions', () => {
   const accept = vi.fn(),
     decline = vi.fn();

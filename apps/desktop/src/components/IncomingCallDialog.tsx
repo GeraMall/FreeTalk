@@ -1,7 +1,9 @@
 import { t } from '../lib/app-language';
 import { Phone, PhoneOff } from 'lucide-react';
 import { createPortal } from 'react-dom';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { accountClient } from '../lib/api-client';
+import type { ChatCallContext } from './ChatCallWaiting';
 import { CachedMediaImage } from './CachedMedia';
 
 export interface IncomingCallInvitation {
@@ -25,6 +27,30 @@ export function IncomingCallDialog({
   onDecline(): void;
 }) {
   const layer = useRef<HTMLDialogElement>(null);
+  const [context, setContext] = useState<ChatCallContext & { memberIds: string[] }>();
+  const call = context?.roomId === invitation.roomId ? context : undefined;
+  const group = call && (call.memberIds?.length > 2 || call.participants.length > 1);
+  useEffect(() => {
+    let active = true;
+    let timer: number;
+    const refresh = () =>
+      void accountClient
+        .request<{ call: ChatCallContext & { memberIds: string[] } }>(
+          `/v1/calls/${invitation.roomId}/context`,
+        )
+        .then((result) => {
+          if (active && result.call?.roomId === invitation.roomId) setContext(result.call);
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (active) timer = window.setTimeout(refresh, 4000);
+        });
+    refresh();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [invitation.roomId]);
   useEffect(() => {
     const dialog = layer.current;
     if (!dialog) return;
@@ -61,8 +87,15 @@ export function IncomingCallDialog({
           )}
           <i />
         </span>
-        <strong id="incoming-call-name">{invitation.inviter.displayName}</strong>
-        <span>{t('Входящий звонок…')}</span>
+        <strong id="incoming-call-name">
+          {group ? call.title : invitation.inviter.displayName}
+        </strong>
+        <span>
+          {group
+            ? t('Групповой звонок · {count}', { count: call.participants.length })
+            : t('Входящий звонок…')}
+        </span>
+        {group && <small>{call.participants.map((person) => person.displayName).join(', ')}</small>}
         <small>
           {t('Ответьте в течение')} {secondsLeft} {t('сек.')}
         </small>

@@ -948,6 +948,7 @@ export function ChatsPage({
       <section className="active-conversation" aria-label={t('Активный чат')}>
         {activeChat && (
           <ChatCallWaiting
+            group={activeChat.type === 'group'}
             chatId={activeChat.id}
             currentUserId={userId}
             joinedChatId={joinedChatId}
