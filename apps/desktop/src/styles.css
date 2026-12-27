@@ -12979,11 +12979,11 @@ html.notification-overlay-document #root {
   scrollbar-width: none;
   background: transparent;
 }
-.message-scroll-rail {
+.chat-scroll-rail {
   display: none;
 }
 @media (hover: hover) and (pointer: fine) {
-  .message-scroll-rail:not([hidden]) {
+  .chat-scroll-rail:not([hidden]) {
     position: absolute;
     z-index: 5;
     inset: 3px 0;
@@ -12992,7 +12992,7 @@ html.notification-overlay-document #root {
     width: 12px;
     touch-action: none;
   }
-  .message-scroll-thumb {
+  .chat-scroll-thumb {
     position: absolute;
     inset: 0 3px auto;
     border-radius: 999px;
@@ -13000,14 +13000,14 @@ html.notification-overlay-document #root {
     opacity: 0;
     transition: opacity 120ms ease;
   }
-  .message-scroll-shell:hover .message-scroll-thumb,
-  .message-scroll-rail:hover .message-scroll-thumb,
-  .message-scroll-rail[data-dragging] .message-scroll-thumb {
+  .message-scroll-shell:hover .chat-scroll-thumb,
+  .account-sidebar-chat-shell:hover .chat-scroll-thumb,
+  .chat-scroll-rail[data-dragging] .chat-scroll-thumb {
     opacity: 1;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .message-scroll-thumb {
+  .chat-scroll-thumb {
     transition: none;
   }
 }
@@ -15696,14 +15696,29 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
   line-height: 1;
   place-items: center;
 }
+.account-sidebar-chat-shell {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+}
+.account-sidebar-chat-viewport {
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.account-sidebar-chat-viewport::-webkit-scrollbar {
+  display: none;
+}
+.account-sidebar-chat-shell .chat-scroll-rail {
+  width: 10px;
+}
 .account-sidebar-chat-list {
   display: grid;
   align-content: start;
   gap: 2px;
-  min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  padding-right: 2px;
+  padding-right: 10px;
 }
 .account-sidebar-chat-row {
   position: relative;
@@ -16218,25 +16233,7 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
   }
   .account-sidebar-chat-list {
     gap: 4px;
-    padding: 2px 3px 8px 0;
-    scrollbar-color: transparent transparent;
-    scrollbar-width: thin;
-  }
-  .account-sidebar-chat-list::-webkit-scrollbar {
-    width: 5px;
-  }
-  .account-sidebar-chat-list::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  .account-sidebar-chat-list::-webkit-scrollbar-thumb {
-    border-radius: 999px;
-    background: transparent;
-  }
-  .account-sidebar-chat-list:hover {
-    scrollbar-color: rgba(116, 131, 164, 0.36) transparent;
-  }
-  .account-sidebar-chat-list:hover::-webkit-scrollbar-thumb {
-    background: rgba(116, 131, 164, 0.34);
+    padding: 2px 10px 8px 0;
   }
   .account-sidebar-chat-open {
     grid-template-columns: 44px minmax(0, 1fr) auto;
