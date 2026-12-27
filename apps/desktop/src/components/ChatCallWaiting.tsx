@@ -14,6 +14,7 @@ export interface ChatCallContext {
 
 export function ChatCallWaiting({
   chatId,
+  group,
   currentUserId,
   joinedChatId,
   joinedRoomId,
@@ -21,6 +22,7 @@ export function ChatCallWaiting({
   onJoin,
 }: {
   chatId: string;
+  group?: boolean;
   currentUserId?: string;
   joinedChatId?: string;
   joinedRoomId?: string;
@@ -89,9 +91,17 @@ export function ChatCallWaiting({
       </div>
       <div className="chat-call-waiting-copy">
         <strong>
-          {call.participants.length === 1 ? call.participants[0]?.displayName : call.title}
+          {!group && call.participants.length === 1
+            ? call.participants[0]?.displayName
+            : call.title}
         </strong>
-        <p>{call.participants.length === 1 ? t('ждёт вас в звонке') : t('В чате идёт звонок')}</p>
+        <p>
+          {group
+            ? t('Групповой звонок · {count}', { count: call.participants.length })
+            : call.participants.length === 1
+              ? t('ждёт вас в звонке')
+              : t('В чате идёт звонок')}
+        </p>
       </div>
       <button type="button" className="primary" onClick={() => onJoin(call.roomId)}>
         <PhoneCall size={16} aria-hidden="true" />

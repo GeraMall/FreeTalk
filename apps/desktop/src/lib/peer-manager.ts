@@ -1,6 +1,7 @@
 import type { ServerMessage, TelemetryConnectionSample } from '@freetalk/protocol';
 import { limitScreenQuality } from './subscription-state';
 import { connectionDiagnostics } from './connection-diagnostics';
+import { hasTurnServer } from './ice-config';
 import { usesMacDesktop } from './window-chrome';
 import type { VideoMediaSource } from './video-manager';
 import {
@@ -47,6 +48,8 @@ interface PeerContext {
   pendingCandidates: RTCIceCandidateInit[];
   operationQueue: Promise<void>;
   disconnectTimer?: number;
+  relayTimer?: number;
+  triedRelay?: boolean;
   iceRestartAttempts: number;
   diagnosticTimer?: number;
   qualityTimer?: number;
@@ -260,6 +263,7 @@ export class PeerManager {
       });
     connection.oniceconnectionstatechange = () => {
       connectionDiagnostics.record(`ice-connection:${connection.iceConnectionState}`, peerId);
+      if (connection.iceConnectionState === 'checking') this.scheduleRelay(peerId, context);
       if (connection.iceConnectionState === 'checking' && !context.firstConnectivityCheckRecorded) {
         context.firstConnectivityCheckRecorded = true;
         connectionDiagnostics.record('first-connectivity-check', peerId);
@@ -329,6 +333,8 @@ export class PeerManager {
       connectionDiagnostics.record(`connection:${connection.connectionState}`, peerId);
       this.events.onState(peerId, connection.connectionState);
       if (connection.connectionState === 'connected') {
+        window.clearTimeout(context.relayTimer);
+        context.relayTimer = undefined;
         context.iceRestartAttempts = 0;
         this.clearDisconnectTimer(context);
         this.configureNegotiatedMacScreen(peerId, context);
@@ -340,6 +346,7 @@ export class PeerManager {
       ) {
         this.scheduleIceRestart(peerId, context);
       } else if (connection.connectionState === 'closed') {
+        window.clearTimeout(context.relayTimer);
         this.clearDisconnectTimer(context);
       }
     };
@@ -611,6 +618,7 @@ export class PeerManager {
       // already started with STUN can immediately discover relay candidates.
       connectionDiagnostics.record('ice-restart:credentials:start', peerId);
       connection.restartIce();
+      if (connection.iceConnectionState === 'checking') this.scheduleRelay(peerId, context);
     }
   }
 
@@ -618,6 +626,7 @@ export class PeerManager {
     const context = this.peers.get(peerId);
     if (!context) return;
     if (context.disconnectTimer) window.clearTimeout(context.disconnectTimer);
+    window.clearTimeout(context.relayTimer);
     this.clearDiagnosticTimer(context);
     this.clearQualityTimer(context);
     context.videoStateChannel?.close();
@@ -651,6 +660,11 @@ export class PeerManager {
         return;
       context.iceRestartAttempts += 1;
       try {
+        // A blocked TURN route must not exclude direct candidates on the next attempt.
+        const config = context.connection.getConfiguration();
+        if (context.triedRelay && config.iceTransportPolicy === 'relay') {
+          context.connection.setConfiguration({ ...config, iceTransportPolicy: 'all' });
+        }
         connectionDiagnostics.record('ice-restart:recovery:start', peerId, {
           attempt: context.iceRestartAttempts,
         });
@@ -659,6 +673,33 @@ export class PeerManager {
         /* the peer may have closed between the state event and this timer */
       }
     }, delay);
+  }
+
+  private scheduleRelay(peerId: string, context: PeerContext) {
+    if (context.triedRelay || context.relayTimer || !hasTurnServer(this.iceServers)) return;
+    const { connection } = context;
+    context.relayTimer = window.setTimeout(() => {
+      context.relayTimer = undefined;
+      if (
+        this.peers.get(peerId) !== context ||
+        connection.signalingState === 'closed' ||
+        connection.iceConnectionState !== 'checking' ||
+        connection.connectionState === 'connected' ||
+        !context.firstCandidateTypes.has('relay')
+      )
+        return;
+      context.triedRelay = true;
+      try {
+        connection.setConfiguration({
+          ...connection.getConfiguration(),
+          iceTransportPolicy: 'relay',
+        });
+        connectionDiagnostics.record('ice-restart:relay:start', peerId);
+        connection.restartIce();
+      } catch {
+        connectionDiagnostics.record('ice-restart:relay:error', peerId);
+      }
+    }, 4000);
   }
 
   private clearDisconnectTimer(context: PeerContext) {
