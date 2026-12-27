@@ -112,6 +112,36 @@ describe('PeerManager ICE recovery', () => {
     expect(connection.restartIce).not.toHaveBeenCalled();
   });
 
+  it('retries a stalled connection through TURN once, without starting a new peer', () => {
+    vi.useFakeTimers();
+    const peers = manager();
+    peers.updateIceServers([{ urls: 'turns:turn.example.test:443?transport=tcp' }]);
+    const id = '386d39ef-61af-4aca-84b8-47f78b0f554b';
+    peers.ensure(id);
+    const connection = FakePeerConnection.instances[0]!;
+    connection.iceConnectionState = 'checking';
+    connection.onicecandidate?.call(
+      connection as unknown as RTCPeerConnection,
+      {
+        candidate: { type: 'relay', candidate: 'candidate:1 1 udp 1 192.0.2.1 30000 typ relay' },
+      } as RTCPeerConnectionIceEvent,
+    );
+    connection.oniceconnectionstatechange?.call(
+      connection as unknown as RTCPeerConnection,
+      new Event('iceconnectionstatechange'),
+    );
+    vi.advanceTimersByTime(4000);
+    expect(connection.getConfiguration().iceTransportPolicy).toBe('relay');
+    connection.oniceconnectionstatechange?.call(
+      connection as unknown as RTCPeerConnection,
+      new Event('iceconnectionstatechange'),
+    );
+    vi.advanceTimersByTime(10000);
+    expect(connection.restartIce).toHaveBeenCalledOnce();
+    expect(FakePeerConnection.instances).toHaveLength(1);
+    peers.remove(id);
+  });
+
   it('limits automatic ICE restarts after a failed connection', () => {
     vi.useFakeTimers();
     const peers = manager();
