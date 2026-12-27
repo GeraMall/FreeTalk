@@ -264,6 +264,7 @@ export function RoomView({
   const callFullscreenMode = useRef<FullscreenMode | 'detached-window'>('none');
   const callFullscreenBusy = useRef(false);
   const [fullscreenCameraId, setFullscreenCameraId] = useState<string>();
+  const [cameraRatio, setCameraRatio] = useState(16 / 9);
   const [callDetached, setCallDetached] = useState(false);
   const [callControlsVisible, setCallControlsVisible] = useState(true);
   const [presentationParticipantsVisible, setPresentationParticipantsVisible] = useState(true);
@@ -604,6 +605,7 @@ export function RoomView({
 
   const toggleCameraFullscreen = (participantId: string) => {
     setMenuFor(undefined);
+    setCameraRatio(16 / 9);
     setFullscreenCameraId((active) => (active === participantId ? undefined : participantId));
   };
 
@@ -1024,6 +1026,8 @@ export function RoomView({
                     outputDeviceId={settings.outputDeviceId}
                     volume={settings.screenVolumes[presenter.id] ?? 1}
                     onVolume={onScreenVolume}
+                    voiceVolume={settings.peerVolumes[presenter.id] ?? 1}
+                    onVoiceVolume={onPeerVolume}
                   />
                 ))}
               </div>
@@ -1142,55 +1146,75 @@ export function RoomView({
         )}
       </div>
 
-      {focusedCameraParticipant && focusedCameraStream && (
-        <section
-          className={`camera-focus-overlay${embedded && !callFullscreen && !callDetached ? ' media-workspace-fullscreen-shell' : ''}`}
-          aria-label={t('Раскрытая камера {p0}', { p0: focusedCameraParticipant.name })}
-          onClick={(event) => {
-            const target = event.target;
-            if (target instanceof Element && target.closest('button, input, label')) return;
-            closeFocusedCamera();
-          }}
-        >
-          <ParticipantVideo
-            stream={focusedCameraStream}
-            source="camera"
-            name={focusedCameraParticipant.name}
-            mirrored={focusedCameraParticipant.id === selfId && settings.mirrorSelfVideo}
-            muted
-            volume={0}
-            outputDeviceId={settings.outputDeviceId}
-            showExpand={false}
-          />
-          <div className="participant-card-top media-overlay-top">
-            {focusedCameraParticipant.isOwner && conversationType !== 'direct' ? (
-              <CreatorBadge compact group={conversationType === 'group'} />
-            ) : (
-              <span />
-            )}
-            <ParticipantActions
-              participant={focusedCameraParticipant}
-              isSelf={focusedCameraParticipant.id === selfId}
-              canModerate={Boolean(
-                conversationType !== 'direct' &&
-                self?.isOwner &&
-                focusedCameraParticipant.id !== selfId,
-              )}
-              open={menuFor === focusedCameraParticipant.id}
-              onToggle={(event) =>
-                toggleParticipantActions(focusedCameraParticipant.id, event.currentTarget)
-              }
-            />
-          </div>
-          <div className="participant-overlay media-overlay-bottom">
-            <div className="participant-name">
-              <strong>{focusedCameraParticipant.name}</strong>
-              <PublicPlusMark active={focusedCameraParticipant.hasPlus} />
-              {focusedCameraParticipant.id === selfId && <span>{t('вы')}</span>}
+      {focusedCameraParticipant &&
+        focusedCameraStream &&
+        createPortal(
+          <section
+            className={`camera-focus-overlay${embedded && !callFullscreen && !callDetached ? ' media-workspace-fullscreen-shell' : ''}`}
+            aria-label={t('Раскрытая камера {p0}', { p0: focusedCameraParticipant.name })}
+            onClick={(event) => {
+              if (event.target === event.currentTarget) closeFocusedCamera();
+            }}
+          >
+            <div
+              className="camera-focus-frame"
+              style={{ aspectRatio: cameraRatio, width: `min(100%, ${cameraRatio * 100}cqh)` }}
+            >
+              <ParticipantVideo
+                stream={focusedCameraStream}
+                onAspectRatioChange={setCameraRatio}
+                source="camera"
+                name={focusedCameraParticipant.name}
+                mirrored={focusedCameraParticipant.id === selfId && settings.mirrorSelfVideo}
+                muted
+                volume={0}
+                outputDeviceId={settings.outputDeviceId}
+                showExpand={false}
+              />
+              <div className="participant-card-top media-overlay-top">
+                {focusedCameraParticipant.isOwner && conversationType !== 'direct' ? (
+                  <CreatorBadge compact group={conversationType === 'group'} />
+                ) : (
+                  <span />
+                )}
+                <ParticipantActions
+                  participant={focusedCameraParticipant}
+                  isSelf={focusedCameraParticipant.id === selfId}
+                  canModerate={Boolean(
+                    conversationType !== 'direct' &&
+                    self?.isOwner &&
+                    focusedCameraParticipant.id !== selfId,
+                  )}
+                  open={menuFor === focusedCameraParticipant.id}
+                  onToggle={(event) =>
+                    toggleParticipantActions(focusedCameraParticipant.id, event.currentTarget)
+                  }
+                />
+                <button
+                  type="button"
+                  className="inline-icon"
+                  aria-label={t('Закрыть')}
+                  onClick={closeFocusedCamera}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="participant-overlay media-overlay-bottom">
+                <div className="participant-name">
+                  <strong>{focusedCameraParticipant.name}</strong>
+                  <PublicPlusMark active={focusedCameraParticipant.hasPlus} />
+                  {focusedCameraParticipant.id === selfId && <span>{t('вы')}</span>}
+                </div>
+              </div>
             </div>
-          </div>
-        </section>
-      )}
+          </section>,
+          (embedded &&
+            !callFullscreen &&
+            !callDetached &&
+            roomShellRef.current?.closest('.account-room-workspace')) ||
+            roomShellRef.current ||
+            document.body,
+        )}
 
       {actionParticipant &&
         createPortal(
@@ -2131,6 +2155,8 @@ function ScreenShareStage({
   outputDeviceId,
   volume,
   onVolume,
+  voiceVolume,
+  onVoiceVolume,
 }: {
   presenter: Participant;
   stream: MediaStream;
@@ -2140,6 +2166,8 @@ function ScreenShareStage({
   outputDeviceId: string;
   volume: number;
   onVolume(participantId: string, volume: number): void;
+  voiceVolume: number;
+  onVoiceVolume(participantId: string, volume: number): void;
 }) {
   const slotRef = useRef<HTMLDivElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
@@ -2324,20 +2352,36 @@ function ScreenShareStage({
             onPlaybackMetrics={updatePlaybackMetrics}
           />
           {presenter.id !== selfId && (
-            <label className="screen-stage-volume">
-              <Volume2 size={15} aria-hidden="true" />
-              <span>{t('Звук демонстрации')}</span>
-              <input
-                aria-label={t('Громкость демонстрации {p0}', { p0: presenter.name })}
-                type="range"
-                min="0"
-                max="1"
-                step="0.05"
-                value={volume}
-                onChange={(event) => onVolume(presenter.id, Number(event.target.value))}
-              />
-              <output>{Math.round(volume * 100)}%</output>
-            </label>
+            <div className="screen-stage-volume">
+              <label>
+                <Volume2 size={15} aria-hidden="true" />
+                <span>{presenter.name}</span>
+                <input
+                  aria-label={t('Громкость {p0}', { p0: presenter.name })}
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={voiceVolume}
+                  onChange={(event) => onVoiceVolume(presenter.id, Number(event.target.value))}
+                />
+                <output>{Math.round(voiceVolume * 100)}%</output>
+              </label>
+              <label>
+                <Volume2 size={15} aria-hidden="true" />
+                <span>{t('Звук демонстрации')}</span>
+                <input
+                  aria-label={t('Громкость демонстрации {p0}', { p0: presenter.name })}
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={volume}
+                  onChange={(event) => onVolume(presenter.id, Number(event.target.value))}
+                />
+                <output>{Math.round(volume * 100)}%</output>
+              </label>
+            </div>
           )}
         </article>
       </div>

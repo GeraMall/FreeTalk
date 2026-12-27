@@ -1035,7 +1035,7 @@ export function App() {
             signaling.current?.send(clientSignal as ClientMessage);
           },
           {
-            onTrack: (peerId, stream) => {
+            onTrack: (peerId, stream, receiver) => {
               if (!isCurrent() || peers.current !== peerManager) return;
               setPeerState((old) => ({
                 ...old,
@@ -1050,9 +1050,10 @@ export function App() {
                 .attach(
                   peerId,
                   stream,
-                  settings.peerVolumes[peerId] ?? 1,
-                  settings.mutedPeers[peerId] ?? false,
-                  settings.outputDeviceId,
+                  settingsRef.current.peerVolumes[peerId] ?? 1,
+                  settingsRef.current.mutedPeers[peerId] ?? false,
+                  settingsRef.current.outputDeviceId,
+                  receiver,
                 )
                 .then(() => connectionDiagnostics.record('remote-audio-attach:end', peerId))
                 .catch(() => connectionDiagnostics.record('remote-audio-attach:error', peerId));
@@ -1064,9 +1065,9 @@ export function App() {
                 .attach(
                   peerId,
                   stream,
-                  settings.screenVolumes[peerId] ?? 1,
-                  settings.mutedPeers[peerId] ?? false,
-                  settings.outputDeviceId,
+                  settingsRef.current.screenVolumes[peerId] ?? 1,
+                  settingsRef.current.mutedPeers[peerId] ?? false,
+                  settingsRef.current.outputDeviceId,
                 )
                 .then(() => connectionDiagnostics.record('remote-screen-audio-attach:end', peerId))
                 .catch(() =>
