@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
-import { useState } from 'react';
+import { cloneElement, useState } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   Participant,
@@ -676,9 +676,16 @@ describe('RoomView media layouts', () => {
 
   it('lets the listener adjust screen-share audio independently', () => {
     const onScreenVolume = vi.fn();
+    const onPeerVolume = vi.fn();
     const { getByLabelText } = render(
-      view('none', { [peerId]: { screen: stream } }, false, vi.fn(), vi.fn(), onScreenVolume),
+      cloneElement(
+        view('none', { [peerId]: { screen: stream } }, false, vi.fn(), vi.fn(), onScreenVolume),
+        { onPeerVolume },
+      ),
     );
+    fireEvent.change(getByLabelText('Громкость Друг'), { target: { value: '0.65' } });
+    expect(onPeerVolume).toHaveBeenCalledWith(peerId, 0.65);
+    expect(onScreenVolume).not.toHaveBeenCalled();
     const slider = getByLabelText('Громкость демонстрации Друг');
     fireEvent.change(slider, { target: { value: '0.4' } });
     expect(onScreenVolume).toHaveBeenCalledWith(peerId, 0.4);
@@ -1325,6 +1332,8 @@ describe('RoomView media layouts', () => {
     ).then(() => container.querySelector('.camera-focus-overlay'));
     expect(compactCamera?.classList.contains('camera-tile-window-fullscreen')).toBe(false);
     fireEvent.click(within(overlay as HTMLElement).getByLabelText('Камера Друг'));
+    expect(container.querySelector('.camera-focus-overlay')).not.toBeNull();
+    fireEvent.click(overlay!);
     await waitFor(() => expect(container.querySelector('.camera-focus-overlay')).toBeNull());
 
     fireEvent.click(getByLabelText('Камера Друг'));

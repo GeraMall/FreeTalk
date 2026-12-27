@@ -83,7 +83,7 @@ interface PeerContext {
 const ICE_RESTART_DELAYS_MS = [1_000, 3_000, 7_000] as const;
 
 export interface PeerEvents {
-  onTrack(peerId: string, stream: MediaStream): void;
+  onTrack(peerId: string, stream: MediaStream, receiver: RTCRtpReceiver): void;
   onScreenAudioTrack?(peerId: string, stream: MediaStream): void;
   onVideoTrack?(
     peerId: string,
@@ -307,7 +307,7 @@ export class PeerManager {
         });
         this.events.onScreenAudioTrack?.(peerId, new MediaStream([track]));
       } else {
-        this.events.onTrack(peerId, stream);
+        this.events.onTrack(peerId, new MediaStream([track]), transceiver.receiver);
       }
     };
     connection.ondatachannel = ({ channel }) => {
