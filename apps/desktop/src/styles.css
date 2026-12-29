@@ -626,6 +626,7 @@ body {
 }
 
 .profile-account-grid {
+  container-type: inline-size;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
@@ -671,6 +672,23 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
+}
+
+@container (max-width: 320px) {
+  .profile-account-grid article {
+    grid-template-columns: 22px minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .profile-account-grid article > button {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .profile-account-grid :is(strong, em) {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
 }
 
 .profile-media-editor {
@@ -5806,9 +5824,9 @@ input[type='range']:hover::-webkit-slider-thumb {
 .create-group-dialog {
   display: flex;
   width: min(480px, 100%);
-  max-height: min(720px, calc(100vh - 48px));
+  max-height: min(720px, calc(100dvh - 48px));
   flex-direction: column;
-  overflow: hidden;
+  overflow-y: auto;
   border: 1px solid var(--ui-line-100, #29384e);
   border-radius: 18px;
   background: var(--ui-surface1-100, #101a28);
@@ -5929,7 +5947,7 @@ input[type='range']:hover::-webkit-slider-thumb {
 }
 .create-group-friends {
   display: grid;
-  min-height: 0;
+  min-height: 58px;
   margin: 0 14px;
   padding: 0 8px 6px;
   align-content: start;
@@ -6110,9 +6128,9 @@ input[type='range']:hover::-webkit-slider-thumb {
 .call-friends-dialog {
   display: flex;
   width: min(480px, 100%);
-  max-height: min(680px, calc(100vh - 48px));
+  max-height: min(680px, calc(100dvh - 48px));
   flex-direction: column;
-  overflow: hidden;
+  overflow-y: auto;
   border: 1px solid var(--ui-line-25, rgba(141, 166, 220, 0.25));
   border-radius: 19px;
   background:
@@ -6268,7 +6286,7 @@ input[type='range']:hover::-webkit-slider-thumb {
 }
 .call-friends-list {
   display: grid;
-  min-height: 150px;
+  min-height: clamp(64px, 100dvh - 340px, 150px);
   margin: 0 14px;
   padding: 0 8px 8px;
   align-content: start;
@@ -6430,6 +6448,50 @@ input[type='range']:hover::-webkit-slider-thumb {
   background: var(--ui-surface1-64, rgba(12, 25, 39, 0.64));
   box-shadow: none;
 }
+@media (max-width: 440px) {
+  .call-friends-backdrop {
+    padding: 12px;
+  }
+  .call-friends-room-link {
+    grid-template-columns: minmax(0, 1fr) auto;
+    margin-inline: 14px;
+  }
+  .call-friends-room-link-icon {
+    display: none;
+  }
+  .call-friends-room-link code {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+@media (max-height: 500px) {
+  .call-friends-backdrop,
+  .create-group-backdrop {
+    padding: 8px;
+  }
+  .call-friends-dialog,
+  .create-group-dialog {
+    max-height: calc(100dvh - 16px);
+  }
+  :is(.call-friends-dialog, .create-group-dialog) > header {
+    padding-block: 10px;
+  }
+  :is(.call-friends-dialog, .create-group-dialog) > footer {
+    padding-block: 8px;
+    min-height: 58px;
+    margin-top: 0;
+  }
+  .call-friends-room-link,
+  .call-friends-search,
+  .create-group-field {
+    margin-bottom: 6px;
+  }
+}
+@media (max-height: 370px) {
+  .create-group-dialog header p {
+    display: none;
+  }
+}
 .incoming-call-layer {
   position: fixed;
   z-index: 6000;
@@ -6444,6 +6506,8 @@ input[type='range']:hover::-webkit-slider-thumb {
   padding: 24px;
   place-items: center;
   color: inherit;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-y: auto;
   background: var(--ui-surface0-28, rgba(1, 6, 13, 0.28));
   animation: modal-backdrop-in 160ms ease-out;
 }
@@ -6453,6 +6517,8 @@ input[type='range']:hover::-webkit-slider-thumb {
 .incoming-call-dialog {
   display: flex;
   width: min(330px, 100%);
+  text-align: center;
+  overflow-wrap: anywhere;
   min-height: 370px;
   padding: 31px 26px 25px;
   align-items: center;
@@ -6523,6 +6589,7 @@ input[type='range']:hover::-webkit-slider-thumb {
 .incoming-call-actions {
   display: flex;
   width: 100%;
+  padding-top: 14px;
   margin-top: auto;
   justify-content: center;
   gap: 42px;
@@ -6559,6 +6626,21 @@ input[type='range']:hover::-webkit-slider-thumb {
 .incoming-call-actions .accept > svg {
   background: linear-gradient(145deg, #4de0a1, #2bc978);
   box-shadow: 0 12px 28px var(--ui-shadow-24, rgba(43, 201, 120, 0.24));
+}
+@media (max-height: 440px) {
+  .incoming-call-layer {
+    padding: 8px;
+  }
+  .incoming-call-dialog {
+    min-height: 0;
+    padding: 16px;
+  }
+  .incoming-call-avatar {
+    width: 60px;
+    height: 60px;
+    margin-bottom: 12px;
+    font-size: 22px;
+  }
 }
 @keyframes incoming-call-panel-in {
   from {
@@ -7246,6 +7328,26 @@ input[type='range']:hover::-webkit-slider-thumb {
     transform: translateY(0);
   }
 }
+@media (min-width: 701px) and (max-height: 620px) {
+  .full-profile-dialog:not(.full-profile-preview) {
+    min-height: 0;
+    max-height: calc(100dvh - 48px);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .full-profile-dialog:not(.full-profile-preview) .full-profile-identity-card {
+    overflow-y: auto;
+  }
+  .full-profile-dialog:not(.full-profile-preview) .full-profile-cover {
+    flex: none;
+    height: clamp(70px, 22dvh, 135px);
+  }
+  .full-profile-dialog:not(.full-profile-preview) .full-profile-avatar {
+    flex: none;
+    width: 78px;
+    height: 78px;
+    margin-top: -38px;
+  }
+}
 @media (max-width: 700px) {
   .full-profile-backdrop {
     padding: 16px;
@@ -7255,7 +7357,7 @@ input[type='range']:hover::-webkit-slider-thumb {
     width: min(430px, 100%);
     height: auto;
     min-height: 0;
-    max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px);
     overflow-y: auto;
   }
   .full-profile-identity-card {
@@ -7285,7 +7387,7 @@ input[type='range']:hover::-webkit-slider-thumb {
     padding: 16px;
   }
   .create-group-dialog {
-    max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px);
   }
   .create-group-dialog > header,
   .create-group-dialog > footer {
@@ -21117,6 +21219,13 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
 }
 
 /* Keep these sizing rules last so legacy settings breakpoints cannot win. */
+.modal-backdrop:has(> .settings-modal:not(.mobile-settings-modal)) {
+  padding: 10px;
+}
+.settings-modal:not(.mobile-settings-modal) .settings-sidebar {
+  min-height: 0;
+  overflow-y: auto;
+}
 .settings-modal {
   width: min(1320px, calc(100vw - 32px));
   height: min(920px, calc(100vh - 32px));
@@ -21145,6 +21254,14 @@ html[data-chat-message-style='compact'] .message-bubble-row.own .message-bubble 
 @media (max-height: 720px) and (min-width: 761px) {
   .settings-modal {
     height: calc(100vh - 20px);
+  }
+
+  .settings-modal:not(.mobile-settings-modal) .settings-sidebar {
+    padding-block: 14px;
+  }
+
+  .settings-modal:not(.mobile-settings-modal) .settings-sidebar nav {
+    gap: 2px;
   }
 }
 

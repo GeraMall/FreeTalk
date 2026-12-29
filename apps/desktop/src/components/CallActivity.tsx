@@ -32,6 +32,7 @@ import { TableBotControls } from './TableBotControls';
 import { ActivityPointers } from './ActivityPointers';
 import { DeviceControlIcon } from './CallDock';
 import { CachedMediaImage } from './CachedMedia';
+import './table-materials.css';
 const games = {
   chess: 'Шахматы',
   mines: 'Сапёр',

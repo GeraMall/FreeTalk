@@ -1082,6 +1082,7 @@ export function ChatsPage({
               />
               <MessageComposer
                 key={activeChat.id}
+                mobile={mobile}
                 chatId={activeChat.isSaved ? undefined : activeChat.id}
                 disabled={messagesLoading || slowModeRemainingSeconds > 0}
                 onSend={onSendMessage}
@@ -4734,6 +4735,7 @@ const longSendFlightKeyframes = [
 
 function MessageComposer({
   chatId,
+  mobile,
   disabled,
   onSend,
   onSendImage,
@@ -4743,6 +4745,7 @@ function MessageComposer({
   onCancelReply,
 }: {
   chatId?: string;
+  mobile: boolean;
   disabled: boolean;
   onSend(body: string, replyToMessageId?: string): Promise<boolean>;
   onSendImage(
@@ -4797,6 +4800,12 @@ function MessageComposer({
   useLayoutEffect(() => {
     const textarea = textareaRef.current;
     if (!textarea) return;
+    // On narrow screens scrollHeight includes the wrapped placeholder. Keep the
+    // idle composer one row tall and let CSS supply its device-specific height.
+    if (!value) {
+      textarea.style.removeProperty('height');
+      return;
+    }
     const resize = () => {
       const scrollTop = textarea.scrollTop;
       textarea.style.height = '0px';
@@ -5098,7 +5107,7 @@ function MessageComposer({
           disabled={disabled}
           spellCheck={spellCheckEnabled}
           lang={composerLanguage === 'auto' ? undefined : composerLanguage}
-          placeholder={t('Написать сообщение…')}
+          placeholder={mobile ? t('Сообщение') : t('Написать сообщение…')}
           aria-label={t('Сообщение')}
           onChange={(event) => {
             setValue(event.target.value);

@@ -25,16 +25,23 @@ export function usePropertyTypography(ref: RefObject<HTMLDivElement | null>) {
             (parseFloat(css.rowGap) || 0),
         };
       });
-      for (let size = 11; size >= 3.5; size -= 0.25) {
-        board.style.setProperty('--mono-street-size', `${size}px`);
+      // Each probe forces a layout on the entire board. Search in quarter-pixels
+      // instead of stepping through all 31 possible sizes on every resize.
+      let low = 14,
+        high = 44;
+      while (low < high) {
+        const mid = Math.ceil((low + high) / 2);
+        board.style.setProperty('--mono-street-size', `${mid / 4}px`);
         if (
           boxes.every(
             ({ el, height }) =>
               el.scrollWidth <= el.clientWidth + 0.5 && el.scrollHeight <= height + 0.5,
           )
         )
-          break;
+          low = mid;
+        else high = mid - 1;
       }
+      board.style.setProperty('--mono-street-size', `${low / 4}px`);
     };
     fit();
     void document.fonts?.ready.then(fit);

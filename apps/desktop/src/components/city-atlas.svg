@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 480" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <pattern id="blocks" width="152" height="105" patternUnits="userSpaceOnUse" patternTransform="rotate(-28)">
+      <path fill="none" stroke="#88cacb" stroke-width=".75" d="M0 1h152M1 0v105M53 0v105M0 56h152M67 1v55m38-55v105M1 23h52M1 68h152M80 68v37M11 56v49M53 38h99M128 38v30"/>
+      <path fill="#549296" opacity=".48" d="M4 4h46v16H4zm12 23h34v25H16zm54-24h32v31H70zm38 70h41v27h-41z"/>
+    </pattern>
+    <pattern id="water" width="19" height="6" patternUnits="userSpaceOnUse"><path d="M1 3h12" stroke="#94ded6" stroke-width="1" opacity=".28"/></pattern>
+    <path id="river" d="M-30 294C94 125 151 102 178 175S95 396 247 395 413 300 519 367 676 450 728 289 864 129 990 209"/>
+    <g id="bridge" stroke="#c6deda" stroke-width="3"><path d="M-3-22v44M3-22v44"/></g>
+  </defs>
+  <path fill="url(#blocks)" opacity=".29" d="M0 0h960v480H0z"/>
+  <g fill="none" stroke="#9ecdc9" opacity=".46" stroke-width="2">
+    <ellipse cx="470" cy="225" rx="281" ry="194" transform="rotate(-9 470 225)"/>
+    <ellipse cx="470" cy="225" rx="195" ry="133" transform="rotate(-9 470 225)"/>
+    <ellipse cx="470" cy="225" rx="113" ry="81"/>
+    <path d="M33 0l247 112 190 113 273 86 245 12M0 236l470-11L657 10l50-25M211 510l259-285L792 72 976 37M471 224 299 0M472 225l-9 284M477 225l198 274M42 500l38-92 111-61 281-122 480-27"/>
+  </g>
+  <g fill="none">
+    <use href="#river" stroke="#98d9d6" stroke-width="28" opacity=".41"/>
+    <use href="#river" stroke="#106180" stroke-width="25"/>
+    <use href="#river" stroke="url(#water)" stroke-width="24"/>
+    <use href="#bridge" transform="translate(93 161) rotate(-35)"/>
+    <use href="#bridge" transform="translate(173 253) rotate(100)"/>
+    <use href="#bridge" transform="translate(251 395)"/>
+    <use href="#bridge" transform="translate(721 309) rotate(-67)"/>
+    <use href="#bridge" transform="translate(813 179) rotate(-26)"/>
+    <path d="M0 98 85 66 290 61 480 231 707 155 870 6M78 492l45-108 124-100 216-55 200-140L704 0M464 232l207 108 115 16 136 136" stroke="#e4bd78" stroke-width="2.5"/>
+    <g stroke="#f9d490" stroke-width="2.5" fill="#154249">
+      <circle cx="85" cy="66" r="5"/><circle cx="290" cy="61" r="5"/><circle cx="707" cy="155" r="5"/>
+      <circle cx="123" cy="384" r="5"/><circle cx="247" cy="284" r="5"/><circle cx="671" cy="340" r="5"/><circle cx="786" cy="356" r="5"/>
+    </g>
+  </g>
+</svg>
