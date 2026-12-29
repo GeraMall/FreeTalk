@@ -86,7 +86,10 @@ export function ActivityProperty({
     const refresh = () => setNow(Date.now());
     refresh();
     if (!move || Date.now() >= move.until) return;
-    const timer = setInterval(refresh, 25);
+    const timer = setInterval(() => {
+      refresh();
+      if (Date.now() >= move.until) clearInterval(timer);
+    }, 50);
     return () => clearInterval(timer);
   }, [move]);
   useEffect(() => {
@@ -177,28 +180,34 @@ export function ActivityProperty({
           </button>
         </div>
       </header>
-      <div className="mono-players">
-        {table.seats.map((id, i) => (
-          <button
-            type="button"
-            key={id}
-            style={{ '--seat-color': playerColors[i] } as CSSProperties}
-            className={`${table.turn === i ? 'is-turn' : ''} ${table.bankrupt.includes(i) ? 'is-bankrupt' : ''}`}
-            onClick={() => setPortfolio(i)}
-            aria-label={`${playerName(id, participants)}: ${table.money[i]} ¤`}
-          >
-            <PokerAvatar
-              person={participants.find((p) => p.id === id)}
-              moving={false}
-              self={i === seat}
-            />
-            <span>
-              <strong>{playerName(id, participants)}</strong>
-              <b>{table.bankrupt.includes(i) ? t('Банкрот') : `${table.money[i]} ¤`}</b>
-            </span>
-            {table.jail[i]! > 0 && <small>{t('Тюрьма')}</small>}
-          </button>
-        ))}
+      <div
+        className="mono-players"
+        style={{ '--players': Math.max(1, table.seats.filter(Boolean).length) } as CSSProperties}
+      >
+        {table.seats.map(
+          (id, i) =>
+            id && (
+              <button
+                type="button"
+                key={id}
+                style={{ '--seat-color': playerColors[i] } as CSSProperties}
+                className={`${table.turn === i ? 'is-turn' : ''} ${table.bankrupt.includes(i) ? 'is-bankrupt' : ''}`}
+                onClick={() => setPortfolio(i)}
+                aria-label={`${playerName(id, participants)}: ${table.money[i]} ¤`}
+              >
+                <PokerAvatar
+                  person={participants.find((p) => p.id === id)}
+                  moving={false}
+                  self={i === seat}
+                />
+                <span>
+                  <strong>{playerName(id, participants)}</strong>
+                  <b>{table.bankrupt.includes(i) ? t('Банкрот') : `${table.money[i]} ¤`}</b>
+                </span>
+                {table.jail[i]! > 0 && <small>{t('Тюрьма')}</small>}
+              </button>
+            ),
+        )}
       </div>
       <div className="mono-main">
         <PropertyBoard

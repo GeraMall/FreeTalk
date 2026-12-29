@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-const MOBILE_QUERY = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
+export const MOBILE_QUERY = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
 
 export function mobileLayoutMatches() {
   if (typeof window === 'undefined') return false;

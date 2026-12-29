@@ -12,6 +12,28 @@
 .room-shell.mobile-call-layout.conversation-room .room-security {
   display: none;
 }
+/* Standalone rooms show security and duration at the right. Keep the network
+   status on its own side, including when the offline label is longer. */
+.room-shell.mobile-call-layout:not(.conversation-room) > .room-connection-flyout {
+  top: calc(12px + env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  right: auto;
+  transform: none;
+}
+.room-shell.mobile-call-layout:not(.conversation-room) > .room-session-meta {
+  top: calc(12px + env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  height: 24px;
+  gap: 10px;
+}
+@media (max-width: 520px) {
+  .room-shell.mobile-call-layout:not(.conversation-room) .room-security {
+    font-size: 0;
+    gap: 0;
+  }
+}
 /* Video can be dark or bright in either app theme. Give its controls their own
    contrast instead of inheriting dark light-theme text on translucent video. */
 .room-shell.mobile-call-layout:has(.mobile-video-stage) .connection-pill {
@@ -234,6 +256,14 @@
   font-size: 48px;
 }
 @media (orientation: landscape) and (max-height: 520px) {
+  .mobile-voice-stage.list .mobile-voice-person {
+    padding-block: 6px;
+  }
+  .mobile-voice-stage.list .mobile-call-avatar {
+    width: 44px;
+    height: 44px;
+    flex-basis: 44px;
+  }
   .mobile-voice-stage.solo .mobile-voice-person {
     flex-direction: row;
     text-align: left;

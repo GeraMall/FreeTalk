@@ -1,3 +1,5 @@
+import { MOBILE_QUERY } from './mobile-layout';
+
 // iOS pans the visual viewport to a focused composer without resizing 100dvh.
 // Fit the app to the visible area while the keyboard is open; scroll only the
 // message list, then restore the window origin when the keyboard closes.
@@ -8,17 +10,22 @@ export function installMobileViewport(
   const root = document.documentElement;
   const viewport = target.visualViewport;
   let baseline = Math.max(target.innerHeight, viewport?.height ?? 0);
+  let layoutWidth = target.innerWidth;
   let wasOpen = false;
   let frame = 0;
   let blurTimer: ReturnType<typeof setTimeout>;
   const update = () => {
     frame = 0;
-    const mobile = target.matchMedia('(max-width: 760px)').matches;
+    const mobile = target.matchMedia(MOBILE_QUERY).matches;
     const canvas = Boolean(document.querySelector('.mobile-account-shell'));
     const focused =
       document.activeElement instanceof Element &&
       Boolean(document.activeElement.closest('input, textarea, [contenteditable="true"]'));
-    if (!focused) baseline = Math.max(target.innerHeight, viewport?.height ?? 0);
+    // Rotation changes the baseline even when the composer keeps focus.
+    if (!focused || layoutWidth !== target.innerWidth) {
+      layoutWidth = target.innerWidth;
+      baseline = Math.max(target.innerHeight, viewport?.height ?? 0);
+    }
     const open =
       mobile && canvas && focused && Boolean(viewport && baseline - viewport.height > 120);
     root.classList.toggle('mobile-keyboard-open', open);

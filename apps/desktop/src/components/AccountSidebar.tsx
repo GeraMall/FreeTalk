@@ -3,6 +3,7 @@ import { useSubscription } from '../lib/subscription';
 import { subscriptionIsPlus } from '../lib/subscription-state';
 import { PublicPlusMark } from './PublicPlusMark';
 import { SidebarPlusName } from './SidebarPlusName';
+import { ChatScrollRail } from './ChatScrollRail';
 import { SERVICE_CHAT_ID } from '@freetalk/config';
 import { ServiceBotAvatar } from './ServiceBotAvatar';
 import {
@@ -140,6 +141,8 @@ export function AccountSidebar({
   const [leaveError, setLeaveError] = useState('');
   const [fullProfileTarget, setFullProfileTarget] = useState<UserProfileTarget>();
   const profileMenuRef = useRef<HTMLDivElement>(null);
+  const chatScrollRef = useRef<HTMLDivElement>(null);
+  const chatListRef = useRef<HTMLDivElement>(null);
   const statusPickerRef = useRef<HTMLDivElement>(null);
   const activePageRef = useRef(activePage);
   const readingChatIdRef = useRef(readingChatId);
@@ -445,123 +448,133 @@ export function AccountSidebar({
               </button>
             </div>
           </header>
-          <div className="account-sidebar-chat-list">
-            {chatsLoading && (chats?.length ?? 0) === 0 ? (
-              <div className="account-sidebar-chat-state">{t('Загружаем чаты…')}</div>
-            ) : sidebarChats.length > 0 ? (
-              sidebarChats.map((chat) => {
-                const name = sidebarChatName(chat, user.id);
-                const other = chat.members.find((member) => member.id !== user.id);
-                const unread = Math.max(chat.unreadCount ?? 0, unreadByChat[chat.id] ?? 0);
-                return (
-                  <div
-                    className={`account-sidebar-chat-row${chat.type === 'group' && onLeaveGroup ? ' has-leave-action' : ''}`}
-                    key={chat.id}
-                  >
-                    <button
-                      type="button"
-                      className={`account-sidebar-chat-open${chat.id === readingChatId ? ' active' : ''}`}
-                      aria-current={chat.id === readingChatId ? 'true' : undefined}
-                      aria-label={
-                        unread > 0
-                          ? t('{p0}, непрочитанных сообщений: {p1}', { p0: name, p1: unread })
-                          : name
-                      }
-                      onClick={() => {
-                        onNavigate('chats');
-                        void onOpenChat?.(chat.id);
-                      }}
-                      onContextMenu={(event) => {
-                        if (!onArchiveChat || chat.id === SERVICE_CHAT_ID) return;
-                        event.preventDefault();
-                        setArchiveMenu({
-                          chatId: chat.id,
-                          name,
-                          archived: Boolean(chat.archived),
-                          muted: chat.muted,
-                          pinned: chat.pinned,
-                          group: chat.type === 'group',
-                          x: event.clientX,
-                          y: event.clientY,
-                          trigger: event.currentTarget,
-                        });
-                      }}
-                      onKeyDown={(event) => {
-                        if (
-                          !onArchiveChat ||
-                          chat.id === SERVICE_CHAT_ID ||
-                          !(event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))
-                        )
-                          return;
-                        event.preventDefault();
-                        const bounds = event.currentTarget.getBoundingClientRect();
-                        setArchiveMenu({
-                          chatId: chat.id,
-                          name,
-                          archived: Boolean(chat.archived),
-                          muted: chat.muted,
-                          pinned: chat.pinned,
-                          group: chat.type === 'group',
-                          x: bounds.left,
-                          y: bounds.bottom,
-                          trigger: event.currentTarget,
-                        });
-                      }}
-                    >
-                      <SidebarAvatar
-                        service={chat.id === SERVICE_CHAT_ID}
-                        name={name}
-                        avatarUrl={chat.type === 'group' ? chat.avatarUrl : other?.avatarUrl}
-                        group={chat.type === 'group'}
-                        activeCall={chat.hasActiveGroupCall}
-                        presence={chat.type === 'direct' ? other?.presence : undefined}
-                        positionX={chat.avatarPositionX}
-                        positionY={chat.avatarPositionY}
-                        scale={chat.avatarScale}
-                      />
-                      <span>
-                        <strong>
-                          {name}
-                          {chat.pinned && <Pin size={11} className="sidebar-preference-icon" />}
-                          {chat.muted && <BellOff size={11} className="sidebar-preference-icon" />}
-                        </strong>
-                        <small>
-                          {(chat.lastMessage &&
-                            formatChatCallLabel(chat.lastMessageKind, chat.lastMessage)) ||
-                            (chat.type === 'group'
-                              ? t('{count} участников', { count: chat.members.length })
-                              : other?.presence === 'online'
-                                ? 'В сети'
-                                : t('Личный чат'))}
-                        </small>
-                      </span>
-                      {unread > 0 ? <b>{unread > 99 ? '99+' : unread}</b> : null}
-                    </button>
-                    {chat.type === 'group' && onLeaveGroup ? (
-                      <button
-                        type="button"
-                        className="account-sidebar-chat-leave"
-                        aria-label={t('Покинуть группу {p0}', { p0: name })}
-                        onClick={() => {
-                          setLeaveError('');
-                          setLeaveTarget(chat);
-                        }}
+          <div className="account-sidebar-chat-shell">
+            <div className="account-sidebar-chat-viewport" ref={chatScrollRef}>
+              <div className="account-sidebar-chat-list" ref={chatListRef}>
+                {chatsLoading && (chats?.length ?? 0) === 0 ? (
+                  <div className="account-sidebar-chat-state">{t('Загружаем чаты…')}</div>
+                ) : sidebarChats.length > 0 ? (
+                  sidebarChats.map((chat) => {
+                    const name = sidebarChatName(chat, user.id);
+                    const other = chat.members.find((member) => member.id !== user.id);
+                    const unread = Math.max(chat.unreadCount ?? 0, unreadByChat[chat.id] ?? 0);
+                    return (
+                      <div
+                        className={`account-sidebar-chat-row${chat.type === 'group' && onLeaveGroup ? ' has-leave-action' : ''}`}
+                        key={chat.id}
                       >
-                        <X aria-hidden="true" />
-                      </button>
-                    ) : null}
+                        <button
+                          type="button"
+                          className={`account-sidebar-chat-open${chat.id === readingChatId ? ' active' : ''}`}
+                          aria-current={chat.id === readingChatId ? 'true' : undefined}
+                          aria-label={
+                            unread > 0
+                              ? t('{p0}, непрочитанных сообщений: {p1}', { p0: name, p1: unread })
+                              : name
+                          }
+                          onClick={() => {
+                            onNavigate('chats');
+                            void onOpenChat?.(chat.id);
+                          }}
+                          onContextMenu={(event) => {
+                            if (!onArchiveChat || chat.id === SERVICE_CHAT_ID) return;
+                            event.preventDefault();
+                            setArchiveMenu({
+                              chatId: chat.id,
+                              name,
+                              archived: Boolean(chat.archived),
+                              muted: chat.muted,
+                              pinned: chat.pinned,
+                              group: chat.type === 'group',
+                              x: event.clientX,
+                              y: event.clientY,
+                              trigger: event.currentTarget,
+                            });
+                          }}
+                          onKeyDown={(event) => {
+                            if (
+                              !onArchiveChat ||
+                              chat.id === SERVICE_CHAT_ID ||
+                              !(
+                                event.key === 'ContextMenu' ||
+                                (event.shiftKey && event.key === 'F10')
+                              )
+                            )
+                              return;
+                            event.preventDefault();
+                            const bounds = event.currentTarget.getBoundingClientRect();
+                            setArchiveMenu({
+                              chatId: chat.id,
+                              name,
+                              archived: Boolean(chat.archived),
+                              muted: chat.muted,
+                              pinned: chat.pinned,
+                              group: chat.type === 'group',
+                              x: bounds.left,
+                              y: bounds.bottom,
+                              trigger: event.currentTarget,
+                            });
+                          }}
+                        >
+                          <SidebarAvatar
+                            service={chat.id === SERVICE_CHAT_ID}
+                            name={name}
+                            avatarUrl={chat.type === 'group' ? chat.avatarUrl : other?.avatarUrl}
+                            group={chat.type === 'group'}
+                            activeCall={chat.hasActiveGroupCall}
+                            presence={chat.type === 'direct' ? other?.presence : undefined}
+                            positionX={chat.avatarPositionX}
+                            positionY={chat.avatarPositionY}
+                            scale={chat.avatarScale}
+                          />
+                          <span>
+                            <strong>
+                              {name}
+                              {chat.pinned && <Pin size={11} className="sidebar-preference-icon" />}
+                              {chat.muted && (
+                                <BellOff size={11} className="sidebar-preference-icon" />
+                              )}
+                            </strong>
+                            <small>
+                              {(chat.lastMessage &&
+                                formatChatCallLabel(chat.lastMessageKind, chat.lastMessage)) ||
+                                (chat.type === 'group'
+                                  ? t('{count} участников', { count: chat.members.length })
+                                  : other?.presence === 'online'
+                                    ? 'В сети'
+                                    : t('Личный чат'))}
+                            </small>
+                          </span>
+                          {unread > 0 ? <b>{unread > 99 ? '99+' : unread}</b> : null}
+                        </button>
+                        {chat.type === 'group' && onLeaveGroup ? (
+                          <button
+                            type="button"
+                            className="account-sidebar-chat-leave"
+                            aria-label={t('Покинуть группу {p0}', { p0: name })}
+                            onClick={() => {
+                              setLeaveError('');
+                              setLeaveTarget(chat);
+                            }}
+                          >
+                            <X aria-hidden="true" />
+                          </button>
+                        ) : null}
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="account-sidebar-chat-state">
+                    {deferredChatSearch.trim()
+                      ? t('Ничего не найдено')
+                      : showArchived
+                        ? t('Архив пуст')
+                        : t('Чатов пока нет')}
                   </div>
-                );
-              })
-            ) : (
-              <div className="account-sidebar-chat-state">
-                {deferredChatSearch.trim()
-                  ? t('Ничего не найдено')
-                  : showArchived
-                    ? t('Архив пуст')
-                    : t('Чатов пока нет')}
+                )}
               </div>
-            )}
+            </div>
+            <ChatScrollRail scrollRef={chatScrollRef} contentRef={chatListRef} />
           </div>
         </section>
       ) : null}

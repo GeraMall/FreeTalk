@@ -310,7 +310,7 @@ html[data-chat-message-style='compact'] .message-bubble-row {
 .modern-message-composer.send-button-hidden:has(> .composer-editor) {
   grid-template-columns: var(--chat-control-height) minmax(0, 1fr);
 }
-.modern-message-composer:has(> .composer-editor) > .send-message-button {
+.modern-message-composer:has(> .composer-editor) > :is(.send-message-button, .composer-add-button) {
   align-self: start;
 }
 .composer-editor {
@@ -338,6 +338,10 @@ html[data-chat-message-style='compact'] .message-bubble-row {
   outline: none;
   background: transparent;
   box-shadow: none;
+}
+.modern-message-composer .composer-editor textarea::placeholder {
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .composer-expression-tools {
   position: relative;
@@ -394,7 +398,7 @@ html[data-chat-message-style='compact'] .message-bubble-row {
 .composer-character-count.over-limit {
   color: var(--ui-danger-100, #ff8096);
 }
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   .modern-message-composer:has(> .composer-editor),
   .mobile-messenger .modern-message-composer:has(> .composer-editor) {
     grid-template-columns: 38px minmax(0, 1fr) 44px;
@@ -465,7 +469,7 @@ html[data-chat-message-style='compact'] .message-bubble-row {
     transition: none;
   }
 }
-@media not all and (max-width: 760px) {
+@media not ((max-width: 760px) or ((pointer: coarse) and (max-height: 500px))) {
   .selection-mode .message-selection-row {
     max-width: 740px;
   }
@@ -497,7 +501,7 @@ html[data-chat-message-style='compact'] .message-bubble-row {
     justify-content: flex-start;
   }
 }
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   html.mobile-keyboard-open,
   .mobile-keyboard-open body,
   .mobile-keyboard-open #root,
@@ -548,6 +552,10 @@ html[data-chat-message-style='compact'] .message-bubble-row {
     height: 44px;
     font-size: 16px;
     line-height: 22px;
+  }
+  .mobile-messenger .modern-message-composer .composer-editor textarea {
+    height: auto;
+    min-height: calc(var(--chat-control-height) - 2px);
   }
   .modern-message-composer .composer-add-button,
   .modern-message-composer .composer-gif-button {

@@ -1419,6 +1419,17 @@ describe('Resizable chat list', () => {
     await waitFor(() => expect(onDeleteChat).toHaveBeenCalledWith(chat.id));
   });
 
+  it('grows for a multiline draft but never sizes the empty field to its placeholder', () => {
+    const { getByRole } = renderPage();
+    const input = getByRole('textbox', { name: 'Сообщение' });
+    expect(input.style.height).toBe('');
+    Object.defineProperty(input, 'scrollHeight', { configurable: true, value: 110 });
+    fireEvent.change(input, { target: { value: 'Первая\nВторая' } });
+    expect(input.style.height).toBe('110px');
+    fireEvent.change(input, { target: { value: '' } });
+    expect(input.style.height).toBe('');
+  });
+
   it('replaces the native composer menu with Trlka controls', () => {
     const { getByRole, queryByRole } = renderPage();
     const textarea = getByRole('textbox', { name: 'Сообщение' });
