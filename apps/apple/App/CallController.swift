@@ -536,6 +536,17 @@ final class CallController {
         if participants.count < 2 { return "Ожидаем участников" }
         switch quality { case .unknown: return "Проверяем связь…"; case .good: return "На связи"; case .fair: return "Нестабильная связь"; case .poor: return "Плохое соединение" }
     }
+    var shortQualityText: String {
+        if phase == .connecting || phase == .preparing { return "Вход" }
+        if phase == .reconnecting { return "Повтор" }
+        if participants.count < 2 { return "Ожидание" }
+        switch quality {
+        case .unknown: return "Проверка"
+        case .good: return "На связи"
+        case .fair: return "Помехи"
+        case .poor: return "Слабая связь"
+        }
+    }
     func level(_ id: String) -> Double {
         _ = revision
         if id == selfID { return muted ? 0 : peers.values.map(\.localLevel).max() ?? 0 }

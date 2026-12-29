@@ -208,10 +208,17 @@ struct CallScreen: View {
                 }
                 .buttonStyle(HeaderActionStyle(onVideo: compact)).accessibilityLabel("Свернуть звонок").accessibilityIdentifier("call.minimize")
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(call.title).font(.headline).lineLimit(1)
+                    Text(call.attachedChat?.type == "direct" && call.participants.count > 2 ? "Групповой звонок" : call.title)
+                        .font(.headline).lineLimit(1).minimumScaleFactor(0.8)
+                        .accessibilityIdentifier("call.title")
                     HStack(spacing: 5) {
                         Circle().fill(call.qualityColor).frame(width: 6, height: 6)
-                        Text(call.qualityText).font(.caption).foregroundStyle(compact ? .white.opacity(0.75) : Brand.muted).lineLimit(1)
+                        ViewThatFits(in: .horizontal) {
+                            Text(call.qualityText).fixedSize()
+                            Text(call.shortQualityText).lineLimit(1).minimumScaleFactor(0.75)
+                        }
+                        .font(.caption).foregroundStyle(compact ? .white.opacity(0.75) : Brand.muted)
+                        .accessibilityLabel(call.qualityText)
                     }
                 }
                 Spacer(minLength: 4)
@@ -293,7 +300,7 @@ struct CallScreen: View {
             }
             #endif
             HStack(spacing: 8) {
-                CallButton(title: "Микрофон", icon: call.muted ? "mic.slash" : "mic", color: call.muted ? .pink.opacity(0.85) : neutral, onVideo: onVideo, muted: call.muted) { call.setMuted(!call.muted) }
+                CallButton(title: "Микрофон", shortTitle: "Микр.", icon: call.muted ? "mic.slash" : "mic", color: call.muted ? .pink.opacity(0.85) : neutral, onVideo: onVideo, muted: call.muted) { call.setMuted(!call.muted) }
                     .accessibilityIdentifier("call.microphone")
                     .accessibilityValue(call.muted ? "Выключен" : "Включён")
                 CallButton(title: "Камера", icon: call.cameraOn ? "video" : "video.slash", color: call.cameraOn ? accent : .pink.opacity(0.85), onVideo: onVideo, muted: !call.cameraOn) { Task { await call.toggleCamera() } }
@@ -305,7 +312,7 @@ struct CallScreen: View {
                 #endif
                 CallButton(title: "Ещё", icon: "ellipsis", color: neutral, onVideo: onVideo) { more = true }
                     .accessibilityIdentifier("call.more")
-                CallButton(title: "Завершить", icon: "phone.down.fill", color: .white, destructive: true, onVideo: onVideo) { call.end() }
+                CallButton(title: "Завершить", shortTitle: "Выйти", icon: "phone.down.fill", color: .white, destructive: true, onVideo: onVideo) { call.end() }
                     .accessibilityIdentifier("call.end")
             }.frame(maxWidth: 370).padding(.top, 4)
         }
@@ -413,6 +420,7 @@ struct ParticipantCard: View {
 struct CallButton: View {
     @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 10
     let title: String
+    var shortTitle: String? = nil
     let icon: String
     let color: Color
     var destructive = false
@@ -430,7 +438,11 @@ struct CallButton: View {
                                 : muted ? Color.pink.opacity(onVideo ? 0.14 : 0.09)
                                 : onVideo ? Color.white.opacity(highlighted ? 0.22 : 0.14) : Brand.surface.opacity(0.95), in: Circle())
                     .overlay(Circle().stroke(destructive ? .clear : onVideo ? .white.opacity(0.12) : Brand.stroke.opacity(0.65), lineWidth: 0.7))
-                Text(title).font(.system(size: labelSize, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
+                ViewThatFits(in: .horizontal) {
+                    Text(title).fixedSize()
+                    Text(shortTitle ?? title).lineLimit(1).minimumScaleFactor(0.72)
+                }
+                    .font(.system(size: labelSize, weight: .medium))
                     .foregroundStyle(onVideo ? Color.white.opacity(0.9) : Color.primary.opacity(0.8))
             }
             .frame(maxWidth: .infinity, minHeight: 76).contentShape(Rectangle())

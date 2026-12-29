@@ -30,14 +30,18 @@ final class InterfaceTests: XCTestCase {
         let app = launch("call-direct")
         let portrait = app.descendants(matching: .any).matching(identifier: "call.voice-portrait").firstMatch
         XCTAssertTrue(portrait.waitForExistence(timeout: 10))
+        let title = app.staticTexts["call.title"]
+        XCTAssertEqual(title.label, "Макс")
         attachCallScreen("direct-voice-avatar", app: app)
         previewAction("call.toggle-preview-guest", in: app)
         let list = app.descendants(matching: .any).matching(identifier: "call.audio-list").firstMatch
         XCTAssertTrue(list.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.label, "Групповой звонок")
         XCTAssertFalse(portrait.exists)
         attachCallScreen("direct-voice-group-list", app: app)
         previewAction("call.toggle-preview-guest", in: app)
         XCTAssertTrue(portrait.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.label, "Макс")
         XCTAssertTrue(app.buttons["call.end"].isHittable)
     }
 
@@ -247,7 +251,8 @@ final class InterfaceTests: XCTestCase {
     }
 
     private func attachCallScreen(_ name: String, app: XCUIApplication) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        // On rotation XCUIApplication crops to the pre-rotation width.
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
