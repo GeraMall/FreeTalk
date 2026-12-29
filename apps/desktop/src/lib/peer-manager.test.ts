@@ -159,6 +159,40 @@ describe('PeerManager ICE recovery', () => {
     expect(connection.restartIce).toHaveBeenCalledTimes(3);
   });
 
+  it('replaces only the rejoining peer when its SDP session changes after video negotiation', async () => {
+    const peers = manager();
+    const id = '386d39ef-61af-4aca-84b8-47f78b0f554b';
+    const other = '486d39ef-61af-4aca-84b8-47f78b0f554c';
+    const unaffected = peers.ensure(other);
+    const original = peers.ensure(id);
+    const offer = (session: string, version: number, media: string[]) =>
+      peers.handle({
+        type: 'offer',
+        from: id,
+        description: {
+          type: 'offer',
+          sdp: [
+            'v=0',
+            `o=- ${session} ${version} IN IP4 127.0.0.1`,
+            ...media.map((kind) => `m=${kind} 9 UDP/TLS/RTP/SAVPF 96`),
+          ].join('\r\n'),
+        },
+      });
+    // Distinguish large session IDs even if they round to the same JS number.
+    await offer('8123456789012345670', 1, ['audio', 'application']);
+    await offer('8123456789012345670', 2, ['audio', 'application', 'video']);
+    expect(peers.ensure(id)).toBe(original);
+
+    await offer('8123456789012345671', 1, ['audio', 'video', 'application']);
+    const replacement = peers.ensure(id);
+    expect(original.signalingState).toBe('closed');
+    expect(replacement).not.toBe(original);
+    expect(replacement.remoteDescription?.sdp).toContain('8123456789012345671');
+    expect(replacement.localDescription?.type).toBe('answer');
+    expect(peers.ensure(other)).toBe(unaffected);
+    peers.closeAll();
+  });
+
   it('queues an ICE candidate until the remote SDP is available', async () => {
     const peers = manager();
     const peerId = '386d39ef-61af-4aca-84b8-47f78b0f554b';

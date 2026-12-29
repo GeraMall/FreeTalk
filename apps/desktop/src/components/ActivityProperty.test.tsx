@@ -57,6 +57,23 @@ function table(): TableOf<'monopoly'> {
   };
 }
 describe('monopoly table controls', () => {
+  it('reserves a corner for active pieces and restores the label when they leave', () => {
+    const state = table();
+    const { rerender, container } = render(
+      <ActivityProperty table={state} selfId="a" participants={[]} send={vi.fn()} />,
+    );
+    expect(container.querySelector('.tile-0[data-occupied-corner]')).not.toBeNull();
+    rerender(
+      <ActivityProperty
+        table={{ ...state, positions: [30, 0], bankrupt: [1] }}
+        selfId="a"
+        participants={[]}
+        send={vi.fn()}
+      />,
+    );
+    expect(container.querySelector('.tile-0[data-occupied-corner]')).toBeNull();
+    expect(container.querySelector('.tile-30[data-occupied-corner]')).not.toBeNull();
+  });
   it('stops the animation clock after the piece settles, even without a fresh snapshot', () => {
     vi.useFakeTimers();
     const state = table();
