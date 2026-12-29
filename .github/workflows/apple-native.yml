@@ -114,7 +114,7 @@ jobs:
           devices = by_runtime[runtime]
           print('Simulator runtime:', runtime, 'SDK:', sdk, flush=True)
           failed_screen_share = []
-          for family in (('iPhone',) if auth or quick and not screen_share else ('iPhone', 'iPad')):
+          for family in (('iPhone',) if direct_call or auth or quick and not screen_share else ('iPhone', 'iPad')):
               device = next(d for d in devices if d['name'].startswith(family))
               uid = device['udid']
               subprocess.run(['xcrun','simctl','boot',uid], check=False)
@@ -124,7 +124,7 @@ jobs:
               modes = [] if screen_share else ['settings','bot','conversation','home','chats','friends','history','login'] if non_call else ['call-direct','call-direct-video','call-direct-video-light'] if quick or direct_call or mobile_ui else (['login','home','chats','conversation','bot','bot-profile','minimized','call','call-video','call-direct','call-direct-video','settings','friends','history'] if family == 'iPhone' else ['home','chats','conversation','bot','settings','call','call-video','call-direct','call-direct-video'])
               if non_call:
                   modes = ['home','home-light','login-light']
-              if auth:
+              if auth or direct_call:
                   modes = []
               if mobile_ui and family == 'iPhone':
                   modes += ['home','chats','conversation','settings','home-light','chats-light','settings-light','login-light']
@@ -173,6 +173,8 @@ jobs:
                       test.append('-only-testing:TRLKA-UITests/InterfaceTests/testDirectVideoOpensRemoteWithDraggablePreviewAndResetsAfterCameraOff')
                       if family == 'iPhone':
                           test.append('-only-testing:TRLKA-UITests/InterfaceTests/testDirectVoiceUsesAvatarAndSwitchesToListWhenAnotherPersonJoins')
+                          test.append('-only-testing:TRLKA-UITests/InterfaceTests/testLargeTextKeepsCallButtonsReachableAndMicrophoneStateInSync')
+                          test.append('-only-testing:TRLKA-UITests/InterfaceTests/testScreenShareFillsBothOrientationsAndReturnsToEqualTilesWhenItEnds')
                   elif family == 'iPad':
                       test.extend(['-only-testing:TRLKA-UITests/InterfaceTests/testDirectVideoOpensRemoteWithDraggablePreviewAndResetsAfterCameraOff',
                                    '-only-testing:TRLKA-UITests/InterfaceTests/testScreenShareFillsBothOrientationsAndReturnsToEqualTilesWhenItEnds'])
