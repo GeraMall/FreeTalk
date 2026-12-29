@@ -62,6 +62,9 @@ const app = spawn(
     '--proxy-server=http://127.0.0.1:1',
   ],
   {
+    // The AppImage extractor and the Electron application share a process
+    // group. Stopping only the extractor leaves the child's pipes open.
+    detached: true,
     env: {
       ...process.env,
       XDG_CONFIG_HOME: productProfile,
@@ -318,7 +321,17 @@ async function verifyDisplayCapture(cancel) {
   }
 }
 
+function terminatePreview(signal) {
+  if (!app.pid) return;
+  try {
+    process.kill(-app.pid, signal);
+  } catch (error) {
+    if (error.code !== 'ESRCH') throw error;
+  }
+}
+
 let page;
+let browserEndpoint;
 try {
   if (reportDir) await mkdir(resolve(reportDir), { recursive: true });
   const port = await waitFor(
@@ -326,6 +339,9 @@ try {
     25_000,
     () => logs.join('').match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//)?.[1],
   );
+  browserEndpoint = logs
+    .join('')
+    .match(/DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/devtools\/browser\/[\w-]+)/)?.[1];
   const readTargets = async () => {
     const response = await fetch(`http://127.0.0.1:${port}/json/list`, {
       signal: AbortSignal.timeout(3_000),
@@ -503,12 +519,19 @@ try {
   console.error(log);
   throw error;
 } finally {
+  if (browserEndpoint && app.exitCode === null && app.signalCode === null) {
+    const browser = await connectToPage(browserEndpoint).catch(() => undefined);
+    await browser?.command('Browser.close', {}, 3_000).catch(() => undefined);
+    browser?.close();
+  }
   page?.close();
-  if (app.exitCode === null && app.signalCode === null) app.kill();
-  await Promise.race([appClosed, pause(5_000, undefined, { ref: false })]);
-  if (app.exitCode === null && app.signalCode === null) {
-    app.kill('SIGKILL');
-    await Promise.race([appClosed, pause(5_000, undefined, { ref: false })]);
+  const closed = appClosed.then(() => true);
+  if (!(await Promise.race([closed, pause(2_000, false, { ref: false })]))) {
+    terminatePreview('SIGTERM');
+    if (!(await Promise.race([closed, pause(5_000, false, { ref: false })]))) {
+      terminatePreview('SIGKILL');
+      await Promise.race([closed, pause(2_000, false, { ref: false })]);
+    }
   }
   await rm(profile, { recursive: true, force: true, maxRetries: 3 });
 }

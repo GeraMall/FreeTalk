@@ -92,8 +92,8 @@ jobs:
           pactl set-default-sink trlka_preview
           openbox > "$report_dir/openbox.log" 2>&1 &
           # Run Chromium's synthetic camera separately from native X11 capture.
-          "$1" "$2" "$3" "$report_dir/display" display
-          "$1" "$2" "$3" "$report_dir/media" media
+          timeout --kill-after=10s 120s "$1" "$2" "$3" "$report_dir/display" display
+          timeout --kill-after=10s 120s "$1" "$2" "$3" "$report_dir/media" media
           BASH
       - name: Verify the installed Chromium application offline
         run: |
