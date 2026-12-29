@@ -191,8 +191,10 @@ struct CallScreen: View {
                 #endif
                 Toggle("Зеркалить свою камеру", isOn: $mirrorSelf)
                 Text("Другие участники видят камеру без зеркального отражения.").font(.caption).foregroundStyle(Brand.muted)
-                ShareLink(item: URL(string: "https://trlka.com/join/\(account.calls.roomID)")!) { Label("Поделиться комнатой", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity, minHeight: 44, alignment: .leading) }
-                Text("Код комнаты: \(account.calls.roomID)").font(.callout.monospaced()).textSelection(.enabled)
+                if let code = try? RoomCode.parse(call.roomID), let link = URL(string: "https://trlka.com/join/\(code)") {
+                    ShareLink(item: link) { Label("Поделиться комнатой", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity, minHeight: 44, alignment: .leading) }
+                    Text("Код комнаты: \(code)").font(.callout.monospaced()).textSelection(.enabled)
+                }
                 Button("Готово") { more = false }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(24)
         }.accessibilityIdentifier("call.options").presentationDetents([.large])
@@ -213,7 +215,8 @@ struct CallScreen: View {
                     }
                 }
                 Spacer(minLength: 4)
-                Text(call.startedAt, style: .timer).font(.caption.monospacedDigit()).foregroundStyle(compact ? .white.opacity(0.75) : Brand.muted)
+                Text(call.startedAt, style: .timer).font(.caption.monospacedDigit()).lineLimit(1)
+                    .foregroundStyle(compact ? .white.opacity(0.75) : Brand.muted)
                 if compact { chatButton(call, onVideo: true) }
                 if compact {
                     Button { invite = true } label: { Image(systemName: "person.badge.plus") }
@@ -223,11 +226,22 @@ struct CallScreen: View {
             }
             if !compact {
             HStack {
-                Text("Участники · \(call.participants.count) из 8").font(.subheadline.weight(.semibold))
+                ViewThatFits(in: .horizontal) {
+                    Text("Участники · \(call.participants.count) из 8").fixedSize()
+                    Text("\(call.participants.count) из 8").lineLimit(1)
+                }
+                .font(.subheadline.weight(.semibold))
+                .accessibilityLabel("Участники · \(call.participants.count) из 8")
                 Spacer()
                 chatButton(call)
-                Button { invite = true } label: { Label("Добавить", systemImage: "person.badge.plus").font(.caption.weight(.semibold)) }
-                    .buttonStyle(.bordered).disabled(call.participants.count >= 8 || call.roomID.isEmpty)
+                Button { invite = true } label: {
+                    ViewThatFits(in: .horizontal) {
+                        Label("Добавить", systemImage: "person.badge.plus").font(.caption.weight(.semibold)).fixedSize()
+                        Image(systemName: "person.badge.plus")
+                    }.frame(minWidth: 44, minHeight: 32)
+                }
+                .buttonStyle(.bordered).accessibilityLabel("Пригласить в звонок")
+                .disabled(call.participants.count >= 8 || call.roomID.isEmpty)
             }
             }
         }
@@ -235,9 +249,12 @@ struct CallScreen: View {
 
     private func chatButton(_ call: CallController, onVideo: Bool = false) -> some View {
         Button { showChat = true } label: {
-            Label("Чат", systemImage: "bubble.left")
-                .font(.system(size: 13, weight: .semibold)).fixedSize()
-                .padding(.horizontal, 12).frame(minHeight: 44)
+            ViewThatFits(in: .horizontal) {
+                Label("Чат", systemImage: "bubble.left")
+                    .font(.system(size: 13, weight: .semibold)).fixedSize().padding(.horizontal, 12)
+                Image(systemName: "bubble.left")
+            }
+                .frame(minWidth: 44, minHeight: 44)
                 .background(onVideo ? Color.white.opacity(0.12) : Brand.incoming, in: Capsule())
                 .contentShape(Capsule())
         }
@@ -278,9 +295,10 @@ struct CallScreen: View {
             HStack(spacing: 8) {
                 CallButton(title: "Микрофон", icon: call.muted ? "mic.slash" : "mic", color: call.muted ? .pink.opacity(0.85) : neutral, onVideo: onVideo, muted: call.muted) { call.setMuted(!call.muted) }
                     .accessibilityIdentifier("call.microphone")
+                    .accessibilityValue(call.muted ? "Выключен" : "Включён")
                 CallButton(title: "Камера", icon: call.cameraOn ? "video" : "video.slash", color: call.cameraOn ? accent : .pink.opacity(0.85), onVideo: onVideo, muted: !call.cameraOn) { Task { await call.toggleCamera() } }
                     .accessibilityIdentifier("call.camera")
-                    .accessibilityValue(call.cameraOn ? "Включена" : "Выключена").disabled(call.cameraBusy)
+                    .accessibilityValue(call.cameraOn ? "Включена" : "Выключена").disabled(call.cameraBusy || call.selfID.isEmpty)
                 #if os(iOS)
                 CallButton(title: "Игры", icon: "gamecontroller", color: neutral, highlighted: call.tablet?["open"] as? Bool == true, onVideo: onVideo) { call.openTablet() }
                     .disabled(call.tablet == nil || call.phase == .reconnecting).accessibilityIdentifier("call.tablet")
@@ -407,7 +425,7 @@ struct CallButton: View {
             VStack(spacing: 6) {
                 Image(systemName: icon).font(.system(size: 22, weight: .regular))
                     .foregroundStyle(color)
-                    .frame(width: 52, height: 52)
+                    .frame(minWidth: 44, maxWidth: 52, minHeight: 52, maxHeight: 52)
                     .background(destructive ? Color(red: 0.91, green: 0.23, blue: 0.34)
                                 : muted ? Color.pink.opacity(onVideo ? 0.14 : 0.09)
                                 : onVideo ? Color.white.opacity(highlighted ? 0.22 : 0.14) : Brand.surface.opacity(0.95), in: Circle())
@@ -435,12 +453,13 @@ struct InviteToCallScreen: View {
                         working = true
                         Task {
                             defer { working = false }
-                            do { let receipts = try await account.client.invite(roomID: account.calls.roomID, userIDs: [friend.id]); account.calls.noteInvitation(friend, receipts: receipts); dismiss() }
+                            do { try await account.calls.invite(friend); dismiss() }
                             catch { self.error = error.localizedDescription }
                         }
                     } label: {
                         HStack { ProfileAvatar(name: friend.display_name, url: friend.avatarUrl, client: account.client); Text(friend.display_name); Spacer(); Image(systemName: "phone.badge.plus") }
-                    }.disabled(working || account.calls.participants.contains(where: { $0.accountId == friend.id }) || account.calls.waiting.contains(where: { $0.id == friend.id }))
+                    }.disabled(working || account.calls.phase == .reconnecting || account.calls.participants.count >= 8 ||
+                               account.calls.participants.contains(where: { $0.accountId == friend.id }) || account.calls.waiting.contains(where: { $0.id == friend.id }))
                 }
             }
             .navigationTitle("Пригласить друзей")

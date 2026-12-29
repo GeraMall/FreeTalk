@@ -166,6 +166,17 @@ final class MediaPeer: NSObject {
         }
     }
 
+    // Both the room and the native screen channel use the same ICE wire format.
+    nonisolated static func decodeCandidate(_ value: [String: Any]) -> RTCIceCandidate? {
+        guard let sdp = value["candidate"] as? String, sdp.utf8.count <= 8000 else { return nil }
+        let index: Int32
+        if let raw = value["sdpMLineIndex"], !(raw is NSNull) {
+            guard let number = raw as? Int, let valid = Int32(exactly: number), valid >= 0 else { return nil }
+            index = valid
+        } else { index = 0 }
+        return RTCIceCandidate(sdp: sdp, sdpMLineIndex: index, sdpMid: value["sdpMid"] as? String)
+    }
+
     func candidate(_ candidate: RTCIceCandidate) {
         enqueue { [weak self] in
             guard let self, !closed, !ignoreOffer else { return }
@@ -327,8 +338,15 @@ extension MediaPeer: RTCPeerConnectionDelegate, RTCDataChannelDelegate {
     }
     nonisolated func dataChannelDidChangeState(_ channel: RTCDataChannel) {
         Task { @MainActor [weak self] in
-            guard let self, !closed, channel.readyState == .open else { return }
-            opened(channel)
+            guard let self, !closed else { return }
+            if channel.readyState == .open { opened(channel) }
+            if channel.readyState == .closed {
+                channels.removeAll { $0 === channel }
+                if channel === screenChannel {
+                    screenChannel = nil
+                    screenPeer?.close(); screenPeer = nil; changed?()
+                }
+            }
         }
     }
     nonisolated func dataChannel(_ channel: RTCDataChannel, didReceiveMessageWith buffer: RTCDataBuffer) {
@@ -343,9 +361,9 @@ extension MediaPeer: RTCPeerConnectionDelegate, RTCDataChannelDelegate {
                     if screenPeer == nil { createScreenPeer(on: channel) }
                     screenPeer?.description(type: "offer", sdp: sdp)
                 }
-                else if json["kind"] as? String == "ice", let value = json["candidate"] as? [String: Any], let sdp = value["candidate"] as? String {
+                else if json["kind"] as? String == "ice", let value = json["candidate"] as? [String: Any], let candidate = Self.decodeCandidate(value) {
                     if screenPeer == nil { createScreenPeer(on: channel) }
-                    screenPeer?.candidate(RTCIceCandidate(sdp: sdp, sdpMLineIndex: Int32(value["sdpMLineIndex"] as? Int ?? 0), sdpMid: value["sdpMid"] as? String))
+                    screenPeer?.candidate(candidate)
                 }
                 return
             }

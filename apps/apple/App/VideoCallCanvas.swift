@@ -60,17 +60,21 @@ struct VideoCallCanvas: View {
     var body: some View {
         GeometryReader { geometry in
             let call = account.calls
-            let focused = call.participants.first { $0.id == focus?.participantID }
+            // The lazy ForEach closures must index the same roster snapshot as
+            // the layout, even if a waiting guest joins mid-transition.
+            let participants = call.participants
+            let waiting = call.waiting
+            let focused = participants.first { $0.id == focus?.participantID }
             let presentation = focus?.screenParticipantID != nil
             let width = max(1, geometry.size.width)
             let height = max(1, geometry.size.height)
             let bounds = CGSize(width: width, height: height)
-            let layout = CallTileLayout(width: width, height: height, count: call.participants.count + call.waiting.count, hasVideo: hasVideo)
+            let layout = CallTileLayout(width: width, height: height, count: participants.count + waiting.count, hasVideo: hasVideo)
             ScrollViewReader { scroll in
                 ZStack(alignment: .topLeading) {
                     ScrollView {
                         ZStack(alignment: .topLeading) {
-                            ForEach(Array(call.participants.enumerated()), id: \.element.id) { index, participant in
+                            ForEach(Array(participants.enumerated()), id: \.element.id) { index, participant in
                                 let frame = layout.frames[index]
                                 let expanded = participant.id == focused?.id
                                 let hidden = focused != nil && !expanded
@@ -89,8 +93,8 @@ struct VideoCallCanvas: View {
                                               y: expanded ? height / 2 : frame.y + frame.height / 2)
                                     .zIndex(expanded ? 1 : 0)
                             }
-                            ForEach(Array(call.waiting.enumerated()), id: \.element.id) { index, person in
-                                let frame = layout.frames[call.participants.count + index]
+                            ForEach(Array(waiting.enumerated()), id: \.element.id) { index, person in
+                                let frame = layout.frames[participants.count + index]
                                 WaitingPersonCard(person: person, account: account, side: min(frame.width, frame.height), tileSize: CGSize(width: frame.width, height: frame.height))
                                     .opacity(focused == nil ? 1 : 0)
                                     .accessibilityHidden(focused != nil)

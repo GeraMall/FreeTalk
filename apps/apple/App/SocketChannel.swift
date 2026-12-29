@@ -49,6 +49,9 @@ final class SocketChannel {
                             current.cancel(with: .goingAway, reason: nil)
                             return
                         }
+                        // Authentication can take longer than a heartbeat. The first
+                        // room frame must be the create/join request, never a ping.
+                        guard self.ready else { continue }
                         if roomHeartbeat {
                             self.send(["type": "ping", "timestamp": Int(Date().timeIntervalSince1970 * 1000)])
                         } else {
@@ -82,7 +85,7 @@ final class SocketChannel {
                 watch.cancel()
                 current.cancel(with: .goingAway, reason: nil)
                 guard expected == generation && !Task.isCancelled else { return }
-                socket = nil
+                socket = nil; ready = false
                 onConnection?(false)
                 attempt += 1
                 let delay = min(15.0, pow(1.6, Double(min(attempt, 8)))) + Double.random(in: 0...0.5)
@@ -94,8 +97,9 @@ final class SocketChannel {
     var connectedURL: URL? { ready ? socket?.originalRequest?.url : nil }
 
     func send(_ message: [String: Any]) {
-        guard let current = socket, let data = try? JSONSerialization.data(withJSONObject: message) else { return }
+        guard ready, let current = socket, let data = try? JSONSerialization.data(withJSONObject: message) else { return }
         Task {
+            guard ready, socket === current else { return }
             do { try await current.send(.string(String(decoding: data, as: UTF8.self))) }
             catch { if socket === current { current.cancel(with: .goingAway, reason: nil) } }
         }
@@ -109,16 +113,19 @@ final class SocketChannel {
     }
 
     func finish(_ message: [String: Any]) {
-        guard let current = socket, let data = try? JSONSerialization.data(withJSONObject: message) else { stop(); return }
-        let expected = generation
-        Task {
-            try? await current.send(.string(String(decoding: data, as: UTF8.self)))
-            if generation == expected && socket === current { stop() }
-            else { current.cancel(with: .normalClosure, reason: nil) }
+        guard ready, let current = socket, let data = try? JSONSerialization.data(withJSONObject: message) else { stop(); return }
+        // Detach before returning. Late frames from the room we just left must
+        // never be delivered while another call is preparing its microphone.
+        generation += 1
+        socket = nil; ready = false; runner = nil
+        let timeout = Task {
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            current.cancel(with: .normalClosure, reason: nil)
         }
         Task {
-            try? await Task.sleep(for: .seconds(1))
-            if generation == expected && socket === current { stop() }
+            try? await current.send(.string(String(decoding: data, as: UTF8.self)))
+            timeout.cancel()
+            current.cancel(with: .normalClosure, reason: nil)
         }
     }
 }

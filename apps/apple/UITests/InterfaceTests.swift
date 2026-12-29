@@ -41,6 +41,28 @@ final class InterfaceTests: XCTestCase {
         XCTAssertTrue(app.buttons["call.end"].isHittable)
     }
 
+    func testLargeTextKeepsCallButtonsReachableAndMicrophoneStateInSync() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-preview", "call-direct-video", "-AppleLanguages", "(ru)", "-AppleLocale", "ru_RU",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"]
+        app.launch()
+        let mic = app.buttons["call.microphone"]
+        XCTAssertTrue(mic.waitForExistence(timeout: 10))
+        XCTAssertTrue(waitForDirectCallLayout { mic.isHittable && app.frame.contains(mic.frame) })
+        for id in ["microphone", "camera", "tablet", "more", "end", "chat", "minimize"] {
+            let button = app.buttons["call.\(id)"]
+            XCTAssertTrue(button.isHittable, id)
+            XCTAssertTrue(app.frame.contains(button.frame), id)
+            XCTAssertGreaterThanOrEqual(button.frame.width, 44, id)
+        }
+        XCTAssertEqual(mic.value as? String, "Включён")
+        mic.tap()
+        XCTAssertTrue(waitForDirectCallLayout { mic.value as? String == "Выключен" })
+        mic.tap()
+        XCTAssertTrue(waitForDirectCallLayout { mic.value as? String == "Включён" })
+        attachCallScreen("large-text-direct-video", app: app)
+    }
+
     func testDirectVideoOpensRemoteWithDraggablePreviewAndResetsAfterCameraOff() {
         XCUIDevice.shared.orientation = .portrait
         defer { XCUIDevice.shared.orientation = .portrait }

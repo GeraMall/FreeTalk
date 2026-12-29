@@ -2,6 +2,16 @@ import XCTest
 @testable import TRLKACore
 
 final class CallingTests: XCTestCase {
+    func testPendingInvitationsExcludePeopleWhoJoinedBeforeRetryAndRespectRoomCapacity() throws {
+        let people = try JSONDecoder().decode([RoomParticipant].self, from: Data(#"[{"id":"one","accountId":"me","name":"A","isOwner":true,"muted":false},{"id":"two","accountId":"friend","name":"B","isOwner":false,"muted":true}]"#.utf8))
+        let ids = ["friend", "other", "me", "other", "c", "d", "e", "f", "g", "h"]
+        XCTAssertEqual(CallInvites.pending(ids, participants: people), ["other", "c", "d", "e", "f", "g"])
+        XCTAssertTrue(CallInvites.pending(["friend"], participants: people).isEmpty)
+        XCTAssertTrue(CallInvites.pending(ids, participants: Array(repeating: people[0], count: 8)).isEmpty)
+        let receipt = try JSONDecoder().decode(CallInviteReceipt.self, from: Data(#"{"id":"abc","userId":"friend","expiresAt":"2026-12-29T10:00:00Z"}"#.utf8))
+        XCTAssertEqual(receipt.id, "abc")
+    }
+
     func testRoomCodesMatchExistingServerContract() throws {
         for _ in 0..<100 {
             let code = RoomCode.generate()

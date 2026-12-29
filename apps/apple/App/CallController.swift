@@ -27,6 +27,7 @@ final class CallController {
         let avatar: String?
         var expiresAt = Date().addingTimeInterval(45)
         var sent = false
+        var invitationID: String?
     }
     var waiting: [WaitingPerson] = []
     var muted = false
@@ -135,6 +136,7 @@ final class CallController {
     private var statisticsTask: Task<Void, Never>?
     private(set) var chatID: String?
     private(set) var attachedChat: Chat?
+    private var localAccountID: String?
     let roomChat = NativeRoomChat()
     private var ringMembers: [String] = []
     private var shouldCreate = false
@@ -178,6 +180,9 @@ final class CallController {
         systemCallID = requestedSystemID
         let systemManaged = requestedSystemID != nil
         let expected = generation
+        startedAt = Date()
+        localAccountID = user.id
+        title = chat?.name(currentUserID: user.id) ?? "Звонок"
         phase = .preparing; error = nil; presented = true
         do {
             #if os(iOS)
@@ -192,7 +197,9 @@ final class CallController {
             var create = code == nil
             var room = try code.map(RoomCode.parse) ?? RoomCode.generate()
             if let chat {
-                if let existing = try await client.activeCall(chatID: chat.id) { room = existing.roomId; create = false }
+                let existing = try await client.activeCall(chatID: chat.id)
+                guard expected == generation else { return }
+                if let existing { room = existing.roomId; create = false }
                 else { try await client.registerCall(chatID: chat.id, roomID: room) }
             }
             guard expected == generation else { return }
@@ -210,8 +217,10 @@ final class CallController {
             roomID = room; title = chat?.name(currentUserID: user.id) ?? "Комната TRLKA"
             attachedChat = chat
             chatID = chat?.id ?? attachedChatID
-            ringMembers = create ? (chat?.members.filter { $0.id != user.id }.map(\.id) ?? []) : []
-            waiting = create ? (chat?.members.filter { $0.id != user.id }.map { WaitingPerson(id: $0.id, name: $0.displayName, avatar: $0.avatarUrl) } ?? []) : []
+            var seen: Set<String> = [user.id]
+            let invitees: [ChatMember] = create ? Array((chat?.members ?? []).filter { seen.insert($0.id).inserted }.prefix(7)) : []
+            ringMembers = invitees.map(\.id)
+            waiting = invitees.map { WaitingPerson(id: $0.id, name: $0.displayName, avatar: $0.avatarUrl) }
             shouldCreate = create
             let participantID = UUID().uuidString.lowercased()
             let sessionID = UUID().uuidString.lowercased()
@@ -274,6 +283,7 @@ final class CallController {
             if !rejoining && attachedChat == nil {
                 let expected = generation, room = roomID
                 Task {
+                    guard generation == expected, roomID == room else { return }
                     if chatID == nil {
                         guard let context = try? await client.callContext(roomID: room),
                               generation == expected, roomID == room, let id = context.chatId else { return }
@@ -282,7 +292,9 @@ final class CallController {
                     }
                     guard let id = chatID, let chats = try? await client.chats(),
                           generation == expected, roomID == room, chatID == id else { return }
-                    attachedChat = chats.first { $0.id == id }
+                    guard let chat = chats.first(where: { $0.id == id }) else { return }
+                    attachedChat = chat
+                    title = chat.name(currentUserID: localAccountID)
                 }
             }
             if rejoining { peers.values.forEach { $0.close() }; peers.removeAll() }
@@ -336,8 +348,9 @@ final class CallController {
             guard let id = message["from"] as? String, let description = message["description"] as? [String: Any], let sdp = description["sdp"] as? String, sdp.utf8.count <= 24000 else { return }
             ensure(id)?.description(type: type, sdp: sdp)
         case "ice-candidate":
-            guard let id = message["from"] as? String, let value = message["candidate"] as? [String: Any], let sdp = value["candidate"] as? String, sdp.utf8.count <= 8000 else { return }
-            ensure(id)?.candidate(RTCIceCandidate(sdp: sdp, sdpMLineIndex: Int32(value["sdpMLineIndex"] as? Int ?? 0), sdpMid: value["sdpMid"] as? String))
+            guard let id = message["from"] as? String, let value = message["candidate"] as? [String: Any],
+                  let candidate = MediaPeer.decodeCandidate(value) else { return }
+            ensure(id)?.candidate(candidate)
         case "room-closed", "participant-disconnected":
             let reason = message["reason"] as? String ?? "Звонок завершён"
             end(reason: .remote); error = reason
@@ -401,11 +414,16 @@ final class CallController {
             for attempt in 0..<5 {
                 guard expected == generation && active && !Task.isCancelled else { return }
                 do {
-                    let receipts = try await client.invite(roomID: room, userIDs: members)
+                    let pending = Set(waiting.filter { !$0.sent }.map(\.id))
+                    let targets = CallInvites.pending(members.filter { pending.contains($0) }, participants: participants)
+                    waiting.removeAll { !$0.sent && members.contains($0.id) && !targets.contains($0.id) }
+                    guard !targets.isEmpty else { return }
+                    let receipts = try await client.invite(roomID: room, userIDs: targets)
                     guard expected == generation && active else { return }
                     for receipt in receipts {
                         if let index = waiting.firstIndex(where: { $0.id == receipt.userId }) {
                             waiting[index].sent = true
+                            waiting[index].invitationID = receipt.id
                             waiting[index].expiresAt = WireDate.parse(receipt.expiresAt) ?? Date().addingTimeInterval(30)
                         }
                     }
@@ -413,7 +431,10 @@ final class CallController {
                 }
                 catch {
                     guard expected == generation && active && !Task.isCancelled else { return }
-                    if attempt == 4 { self.waiting = []; self.error = "Приглашение не отправлено. Можно войти по коду комнаты." }
+                    if attempt == 4 {
+                        waiting.removeAll { !$0.sent && members.contains($0.id) }
+                        self.error = "Приглашение не отправлено. Можно войти по коду комнаты."
+                    }
                     else { try? await Task.sleep(for: .seconds(1.5)) }
                 }
             }
@@ -468,12 +489,19 @@ final class CallController {
         tablet = snapshot
     }
     func toggleSpeaker() { speaker.toggle(); applySpeaker() }
-    func removeWaiting(_ userID: String) { waiting.removeAll { $0.id == userID } }
-    func noteInvitation(_ friend: Friend, receipts: [CallInviteReceipt]) {
-        guard let receipt = receipts.first(where: { $0.userId == friend.id }) else { return }
+    func removeWaiting(_ userID: String, room: String, invitationID: String) {
+        guard active, room == roomID else { return }
+        waiting.removeAll { $0.id == userID && ($0.invitationID == nil || $0.invitationID == invitationID) }
+    }
+    func invite(_ friend: Friend) async throws {
+        guard active, !roomID.isEmpty, phase != .reconnecting else { return }
+        let expected = generation
+        let receipts = try await client.invite(roomID: roomID, userIDs: [friend.id])
+        guard generation == expected, active, !CallInvites.pending([friend.id], participants: participants).isEmpty,
+              let receipt = receipts.first(where: { $0.userId == friend.id }) else { return }
         if !waiting.contains(where: { $0.id == friend.id }) {
             waiting.append(WaitingPerson(id: friend.id, name: friend.display_name, avatar: friend.avatarUrl,
-                expiresAt: WireDate.parse(receipt.expiresAt) ?? Date().addingTimeInterval(30), sent: true))
+                expiresAt: WireDate.parse(receipt.expiresAt) ?? Date().addingTimeInterval(30), sent: true, invitationID: receipt.id))
         }
     }
     func video(participantID: String, source: String = "camera") -> RTCVideoTrack? {
@@ -719,7 +747,7 @@ final class CallController {
         socket.finish(["type": "leave-room"])
         peers.values.forEach { $0.close() }; peers.removeAll()
         stopCamera(); audio?.isEnabled = false; audio = nil; audioSource = nil; factory = nil
-        roomChat.clear(); attachedChat = nil
+        roomChat.clear(); attachedChat = nil; localAccountID = nil
         participants = []; waiting = []; selfID = ""; roomID = ""; ringMembers = []; chatID = nil
         phase = .idle; muted = false; presented = false
         tablet = nil; tabletPresented = false; requestedTablet = false; onTabletPointer = nil

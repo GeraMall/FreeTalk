@@ -49,10 +49,21 @@ public struct CallInvitationResult: Decodable, Sendable {
 }
 struct CallInvitationResponse: Decodable { let invitation: CallInvitationResult }
 public struct CallInviteReceipt: Decodable, Sendable {
+    public let id: String?
     public let userId: String
     public let expiresAt: String
 }
 struct CallInvitesResponse: Decodable { let invitations: [CallInviteReceipt] }
+
+/// A room has eight seats, including the caller. Sending an invitation to
+/// someone who already joined makes the server reject the entire batch.
+public enum CallInvites {
+    public static func pending(_ ids: [String], participants: [RoomParticipant]) -> [String] {
+        var occupied = Set(participants.compactMap(\.accountId))
+        let available = min(7, max(0, 8 - participants.count))
+        return Array(ids.filter { occupied.insert($0).inserted }.prefix(available))
+    }
+}
 
 public struct IncomingCall: Decodable, Identifiable, Sendable {
     public var id: String { invitationId }

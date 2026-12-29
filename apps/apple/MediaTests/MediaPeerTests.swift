@@ -17,6 +17,14 @@ private final class FrameProbe: NSObject, RTCVideoRenderer {
 }
 
 final class MediaPeerTests: XCTestCase {
+    func testICEIndexIsBoundedForRoomAndScreenChannels() {
+        XCTAssertNil(MediaPeer.decodeCandidate(["candidate": "test", "sdpMLineIndex": Int.max]))
+        XCTAssertNil(MediaPeer.decodeCandidate(["candidate": "test", "sdpMLineIndex": -1]))
+        XCTAssertNil(MediaPeer.decodeCandidate(["candidate": String(repeating: "x", count: 8001)]))
+        XCTAssertEqual(MediaPeer.decodeCandidate(["candidate": "test", "sdpMLineIndex": NSNull()])?.sdpMLineIndex, 0)
+        XCTAssertEqual(MediaPeer.decodeCandidate(["candidate": "test", "sdpMLineIndex": 2])?.sdpMLineIndex, 2)
+    }
+
     @MainActor
     func testNativePeersHandleGlareAndReceiveVideoAfterCameraRestart() async throws {
         RTCInitializeSSL()

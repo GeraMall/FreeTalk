@@ -229,7 +229,10 @@ final class AccountStore {
             if message["invitationId"] as? String == incoming?.invitationId { clearIncoming() }
         }
         if type == "call-invitation-resolved", let id = message["inviteeId"] as? String,
-           ["declined", "missed"].contains(message["status"] as? String ?? "") { calls.removeWaiting(id) }
+           let room = message["roomId"] as? String, let invitationID = message["invitationId"] as? String,
+           ["declined", "missed"].contains(message["status"] as? String ?? "") {
+            calls.removeWaiting(id, room: room, invitationID: invitationID)
+        }
         switch type {
         case "chat-typing":
             guard let chatID = message["chatId"] as? String, let userID = message["userId"] as? String,
