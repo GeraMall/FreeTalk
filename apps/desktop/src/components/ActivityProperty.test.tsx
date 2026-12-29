@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TableOf } from '@freetalk/protocol';
 import { ActivityProperty } from './ActivityProperty';
@@ -26,6 +26,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -56,6 +57,29 @@ function table(): TableOf<'monopoly'> {
   };
 }
 describe('monopoly table controls', () => {
+  it('stops the animation clock after the piece settles, even without a fresh snapshot', () => {
+    vi.useFakeTimers();
+    const state = table();
+    const { rerender, container } = render(
+      <ActivityProperty table={state} selfId="a" participants={[]} send={vi.fn()} />,
+    );
+    expect(container.querySelectorAll('.mono-players > button')).toHaveLength(2);
+    const timers = vi.getTimerCount();
+    const at = Date.now();
+    const move = { sequence: 1, seat: 0, from: 0, roll: false, path: [1], at, until: at + 290 };
+    rerender(
+      <ActivityProperty
+        table={{ ...state, positions: [1, 0], lastMove: move }}
+        selfId="a"
+        participants={[]}
+        send={vi.fn()}
+      />,
+    );
+    expect(vi.getTimerCount()).toBeGreaterThan(timers);
+    act(() => vi.advanceTimersByTime(600));
+    expect(vi.getTimerCount()).toBe(timers);
+    expect(container.querySelector('.mono-step-wave')).toBeNull();
+  });
   it('clears a rejected throw spinner when the server resends the unchanged table', () => {
     const initial = table(),
       send = vi.fn();

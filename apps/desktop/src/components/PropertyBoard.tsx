@@ -79,6 +79,7 @@ export function PropertyBoard({
                   name.length > 10 && !/[\s-]/.test(name) ? 'clamp(7px,.9cqw,10.5px)' : undefined,
               } as CSSProperties
             }
+            title={t(name)}
             onClick={() => onSelect(i)}
             aria-label={`${t(name)}${price ? ` · ${price}` : ''}${owner >= 0 ? ` · ${playerName(table.seats[owner], participants)}` : ''}`}
           >
@@ -114,9 +115,15 @@ export function PropertyBoard({
           if (!id || table.bankrupt.includes(i)) return null;
           const pos = positions[i] ?? 0,
             p = propertyPosition(pos),
-            others = positions
-              .slice(0, i)
-              .filter((n, j) => n === pos && !table.bankrupt.includes(j)).length,
+            together = table.seats.flatMap((person, j) =>
+              person && (positions[j] ?? 0) === pos && !table.bankrupt.includes(j) ? [j] : [],
+            ),
+            slot = together.indexOf(i),
+            row = Math.floor(slot / 3),
+            // Keep pieces off the street names and fan a shared square into two rows.
+            corner = (p.row === 0 || p.row === 10) && (p.col === 0 || p.col === 10),
+            x = corner ? p.col + 0.5 : p.col === 0 ? 1.27 : p.col === 10 ? 9.73 : p.col + 0.5,
+            y = corner ? p.row + 0.5 : p.row === 0 ? 1.5 : p.row === 10 ? 9.5 : p.row + 0.5,
             Icon = tokenIcons[i % tokenIcons.length]!;
           return (
             <span
@@ -125,10 +132,11 @@ export function PropertyBoard({
               title={playerName(id, participants)}
               style={
                 {
-                  left: `${((p.col + 0.5) * 100) / 11}%`,
-                  top: `${((p.row + 0.5) * 100) / 11}%`,
+                  left: `${(x * 100) / 11}%`,
+                  top: `${(y * 100) / 11}%`,
                   '--seat-color': playerColors[i],
-                  '--token-n': others,
+                  '--token-x': `${((slot % 3) - (Math.min(3, together.length - row * 3) - 1) / 2) * 53}%`,
+                  '--token-y': `${together.length > 3 ? (row ? 24 : -24) : 0}%`,
                 } as CSSProperties
               }
             >
