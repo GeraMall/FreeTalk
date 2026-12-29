@@ -208,7 +208,7 @@ jobs:
 
   signed-stage:
     needs: [package, upgrade]
-    if: github.repository == 'GeraMall/FreeTalk' && github.ref == 'refs/heads/fix/linux-calls-244'
+    if: github.repository == 'GeraMall/FreeTalk' && github.ref == 'refs/heads/fix/linux-stability-246'
     runs-on: ubuntu-22.04
     timeout-minutes: 12
     steps:
@@ -228,7 +228,7 @@ jobs:
           version=$(node -p 'require("./apps/linux-desktop/package.json").version')
           node scripts/linux/create-update-feed.mjs \
             --assets signed-linux --output signed-linux --version "$version" \
-            --notes 'Trlka beta.244: восстановление звука в звонках, отдельная громкость голоса и демонстрации, обновлённый вид камеры и прокрутки чатов.'
+            --notes 'Trlka beta.246. Исправлено восстановление звука и видео при переподключении. Обновлены интерфейс чатов, покер и «Монополия».'
           (cd signed-linux; sha256sum ./*.deb ./*.AppImage ./*.sig latest.json > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
