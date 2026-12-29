@@ -97,7 +97,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { target: aarch64-apple-darwin, runner: macos-15 }
+          - { target: aarch64-apple-darwin, runner: macos-26 }
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
