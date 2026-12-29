@@ -41,29 +41,19 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            dbus-x11 file libfuse2 pulseaudio pulseaudio-utils squashfs-tools xauth xdotool xvfb
+            dbus-x11 gnome-keyring libsecret-1-0 file libfuse2 pulseaudio pulseaudio-utils squashfs-tools xauth xdotool xvfb
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @freetalk/desktop build
-      - name: Stage and build the Debian package
+      - name: Check desktop storage and session recovery
+        run: node --test apps/linux-desktop/*.test.cjs
+      - name: Build both preview formats with the production packaging script
         run: |
-          source_dir="$PWD/apps/linux-desktop"
           staging_dir="$RUNNER_TEMP/trlka-linux"
-          mkdir -p "$staging_dir" linux-chromium-assets
-          cp "$source_dir"/{main.cjs,preload.cjs,desktop-bridge.cjs,capture-picker.html,capture-picker.cjs} "$staging_dir/"
-          cp "$source_dir"/{package.json,package-lock.json} "$staging_dir/"
-          if [[ -f "$source_dir/capture-picker.css" ]]; then
-            cp "$source_dir/capture-picker.css" "$staging_dir/"
-          fi
-          cp -r apps/desktop/dist "$staging_dir/frontend"
-          cp apps/desktop/src-tauri/tauri.conf.json "$staging_dir/app-config.json"
-          cp apps/desktop/src-tauri/icons/icon.png "$staging_dir/app-icon.png"
-          cp LICENSE "$staging_dir/"
-          (
-            cd "$staging_dir"
-            npm ci --no-audit --no-fund
-            npm run package:deb
-          )
-          cp "$staging_dir"/packages/*.deb linux-chromium-assets/
+          output_dir="$RUNNER_TEMP/trlka-packages"
+          version=$(node -p "require('./package.json').version")
+          bash scripts/linux/build-updater-packages.sh "$output_dir" "$staging_dir" "$version"
+          mkdir -p linux-chromium-assets
+          cp "$output_dir"/*.deb linux-chromium-assets/
           (
             cd linux-chromium-assets
             test "$(dpkg-deb -f ./*.deb Architecture)" = amd64
@@ -85,6 +75,9 @@ jobs:
           socket="$runtime_dir/pulse/native"
           export PULSE_SERVER="unix:$socket"
           install -d -m 700 "$runtime_dir/pulse" "$XDG_CONFIG_HOME" "$report_dir"
+          export XDG_CURRENT_DESKTOP=GNOME XDG_DATA_HOME="$runtime_dir/data"
+          mkdir -p "$XDG_DATA_HOME"
+          head -c 32 /dev/urandom | base64 | gnome-keyring-daemon --unlock --components=secrets
           pulseaudio -n --daemonize=no --exit-idle-time=-1 --use-pid-file=no \
             -L "module-native-protocol-unix socket=$socket auth-anonymous=true" \
             -L "module-null-sink sink_name=trlka_preview" \
@@ -120,13 +113,9 @@ jobs:
           name: trlka-linux-chromium-x86_64-deb
           path: linux-chromium-assets/
           if-no-files-found: error
-      - name: Build the AppImage
-        env:
-          APPIMAGE_EXTRACT_AND_RUN: '1'
+      - name: Verify the AppImage architecture
         run: |
-          staging_dir="$RUNNER_TEMP/trlka-linux"
-          (cd "$staging_dir"; npm run package:appimage)
-          cp "$staging_dir"/packages/*.AppImage linux-chromium-assets/
+          cp "$RUNNER_TEMP/trlka-packages"/*.AppImage linux-chromium-assets/
           image=$(realpath linux-chromium-assets/*.AppImage)
           chmod u+x "$image"
           file "$image" | grep -E 'ELF 64-bit.*x86-64'
