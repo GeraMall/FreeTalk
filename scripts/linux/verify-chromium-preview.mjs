@@ -7,7 +7,8 @@ import { join, resolve } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
-const [binary, reportDir] = process.argv.slice(2);
+const [binary, reportDir, mode = 'all'] = process.argv.slice(2);
+assert(['display', 'media', 'all'].includes(mode));
 assert(
   binary,
   'Usage: node scripts/linux/verify-chromium-preview.mjs <packaged binary> [report dir]',
@@ -49,8 +50,9 @@ const app = spawn(
     '--remote-debugging-address=127.0.0.1',
     '--remote-debugging-port=0',
     '--ozone-platform=x11',
-    '--use-fake-device-for-media-stream',
-    `--use-file-for-fake-audio-capture=${microphone}`,
+    ...(mode === 'display'
+      ? []
+      : ['--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${microphone}`]),
     '--autoplay-policy=no-user-gesture-required',
     '--allow-loopback-in-peer-connection',
     '--disable-features=WebRtcHideLocalIpsWithMdns',
@@ -404,6 +406,13 @@ try {
       const sourceCount = await waitFor('available display sources', 8_000, () =>
         picker.evaluate(() => document.querySelectorAll('.capture-source').length),
       );
+      console.log({
+        cancel,
+        sourceCount,
+        previews: await picker.evaluate(
+          () => document.querySelectorAll('.capture-source img').length,
+        ),
+      });
       const selected = await picker.evaluate((cancel) => {
         const button = document.querySelector(cancel ? '.capture-cancel' : '.capture-source');
         if (!button) return false;
@@ -417,38 +426,41 @@ try {
     }
   }
 
-  const canceledDisplayCapture = await chooseDisplay(true);
-  const displayCapture = await chooseDisplay(false);
+  const canceledDisplayCapture = mode !== 'media' ? await chooseDisplay(true) : undefined;
+  const displayCapture = mode !== 'media' ? await chooseDisplay(false) : undefined;
   console.log(JSON.stringify({ canceledDisplayCapture, displayCapture }));
 
-  const initialWindows = await waitFor('visible TRLKA desktop window', 10_000, async () => {
-    const windows = await visibleTrlkaWindows();
-    return windows.length > 0 ? windows : null;
-  });
-  let mediaFinished = false;
-  const mediaPromise = page.evaluate(verifyMedia, undefined, 32_000).finally(() => {
-    mediaFinished = true;
-  });
-  void mediaPromise.catch(() => undefined);
-  const observedWindows = new Set(initialWindows);
-  while (!mediaFinished) {
-    const consent = await waitFor(
-      'microphone and camera consent or completed media',
-      30_000,
-      async () => {
-        if (mediaFinished) return { done: true };
-        const windowId = (await visibleTrlkaWindows()).find((id) => !observedWindows.has(id));
-        return windowId ? { windowId } : null;
-      },
-    );
-    if (consent.done) break;
-    observedWindows.add(consent.windowId);
-    // The GTK dialog starts with its deny button focused. Tab selects Allow.
-    await xdo('xdotool', ['windowfocus', '--sync', consent.windowId, 'key', 'Tab', 'space'], {
-      timeout: 5_000,
+  async function checkCall() {
+    const initialWindows = await waitFor('visible TRLKA desktop window', 10_000, async () => {
+      const windows = await visibleTrlkaWindows();
+      return windows.length > 0 ? windows : null;
     });
+    let mediaFinished = false;
+    const mediaPromise = page.evaluate(verifyMedia, undefined, 32_000).finally(() => {
+      mediaFinished = true;
+    });
+    void mediaPromise.catch(() => undefined);
+    const observedWindows = new Set(initialWindows);
+    while (!mediaFinished) {
+      const consent = await waitFor(
+        'microphone and camera consent or completed media',
+        30_000,
+        async () => {
+          if (mediaFinished) return { done: true };
+          const windowId = (await visibleTrlkaWindows()).find((id) => !observedWindows.has(id));
+          return windowId ? { windowId } : null;
+        },
+      );
+      if (consent.done) break;
+      observedWindows.add(consent.windowId);
+      // The GTK dialog starts with its deny button focused. Tab selects Allow.
+      await xdo('xdotool', ['windowfocus', '--sync', consent.windowId, 'key', 'Tab', 'space'], {
+        timeout: 5_000,
+      });
+    }
+    return mediaPromise;
   }
-  const media = await mediaPromise;
+  const media = mode !== 'display' ? await checkCall() : undefined;
   const report = {
     version: nativeVersion,
     signIn: title,

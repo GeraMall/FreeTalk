@@ -41,7 +41,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            dbus-x11 gnome-keyring libsecret-1-0 file libfuse2 pulseaudio pulseaudio-utils squashfs-tools xauth xdotool xvfb
+            dbus-x11 openbox gnome-keyring libsecret-1-0 file libfuse2 pulseaudio pulseaudio-utils squashfs-tools xauth xdotool xvfb
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @freetalk/desktop build
       - name: Check desktop storage and session recovery
@@ -90,7 +90,10 @@ jobs:
             sleep 0.2
           done
           pactl set-default-sink trlka_preview
-          "$1" "$2" "$3" "$report_dir"
+          openbox > "$report_dir/openbox.log" 2>&1 &
+          # Run Chromium's synthetic camera separately from native X11 capture.
+          "$1" "$2" "$3" "$report_dir/display" display
+          "$1" "$2" "$3" "$report_dir/media" media
           BASH
       - name: Verify the installed Chromium application offline
         run: |
@@ -105,7 +108,7 @@ jobs:
           sudo unshare --net -- bash -c '
             ip link set lo up
             exec runuser -u "$1" -- env LIBGL_ALWAYS_SOFTWARE=1 \
-              xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
+              xvfb-run -a -s "-screen 0 1600x1000x24 -noreset" dbus-run-session -- \
               bash "$5" "$2" "$3/scripts/linux/verify-chromium-preview.mjs" "$4" "$3/linux-chromium-smoke/deb"
           ' bash "$(id -un)" "$node_binary" "$PWD" "$app" "$RUNNER_TEMP/trlka-pulse-smoke.sh"
       - uses: actions/upload-artifact@v4
@@ -136,7 +139,7 @@ jobs:
           sudo unshare --net -- bash -c '
             ip link set lo up
             exec runuser -u "$1" -- env LIBGL_ALWAYS_SOFTWARE=1 APPIMAGE_EXTRACT_AND_RUN=1 \
-              xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
+              xvfb-run -a -s "-screen 0 1600x1000x24 -noreset" dbus-run-session -- \
               bash "$5" "$2" "$3/scripts/linux/verify-chromium-preview.mjs" "$4" "$3/linux-chromium-smoke/appimage"
           ' bash "$(id -un)" "$node_binary" "$PWD" "$image" "$RUNNER_TEMP/trlka-pulse-smoke.sh"
       - uses: actions/upload-artifact@v4
