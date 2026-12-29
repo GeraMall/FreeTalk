@@ -123,6 +123,12 @@ interface OutboundVideoStats extends RTCStats {
   framesEncoded?: number;
 }
 
+// The SDP origin session ID stays constant across renegotiations and ICE
+// restarts. The version next to it changes on every local description.
+function remoteSessionId(sdp?: string) {
+  return sdp?.match(/^o=\S+[ \t]+(\d+)[ \t]+\d+[ \t]/m)?.[1];
+}
+
 export class PeerManager {
   private readonly peers = new Map<string, PeerContext>();
   private readonly localVideoTracks: Record<VideoMediaSource, MediaStreamTrack | null> = {
@@ -149,6 +155,10 @@ export class PeerManager {
 
   ensure(peerId: string) {
     if (this.peers.has(peerId)) return this.peers.get(peerId)!.connection;
+    return this.createPeer(peerId, false);
+  }
+
+  private createPeer(peerId: string, answeringOffer: boolean) {
     const connection = new RTCPeerConnection({
       iceServers: this.iceServers,
       bundlePolicy: 'max-bundle',
@@ -284,6 +294,7 @@ export class PeerManager {
         if (mid) context.remoteVideoTracksByMid.set(mid, { stream, track });
         context.remoteVideoTracksById.set(track.id, { stream, track });
         track.onended = () => {
+          if (this.peers.get(peerId) !== context) return;
           const source = this.remoteSourceForMedia(context, mid, track.id);
           connectionDiagnostics.record('remote-video-track:ended', peerId, {
             mediaSource: source ?? 'unknown',
@@ -366,7 +377,10 @@ export class PeerManager {
     // WebKit can emit the initial negotiationneeded event before a handler is
     // attached when camera/screen transceivers already exist for a late joiner.
     // Explicitly request one negotiation so those tracks are never omitted.
-    if (this.localVideoTracks.camera || this.localVideoTracks.screen || screenAudioTrack)
+    if (
+      !answeringOffer &&
+      (this.localVideoTracks.camera || this.localVideoTracks.screen || screenAudioTrack)
+    )
       this.requestNegotiation(peerId, context);
     this.startDiagnosticTimer(peerId, context);
     return connection;
@@ -387,6 +401,19 @@ export class PeerManager {
   }
 
   async handle(message: Extract<ServerMessage, { type: 'offer' | 'answer' | 'ice-candidate' }>) {
+    // A rejoin can retain the participant ID without another participant-joined.
+    // The new connection can place video before the data channel. Applying
+    // that offer to the old connection violates its negotiated m-line order.
+    if (message.type === 'offer') {
+      const previous = remoteSessionId(
+        this.peers.get(message.from)?.connection.remoteDescription?.sdp,
+      );
+      const next = remoteSessionId(message.description.sdp);
+      if (previous && next && previous !== next) {
+        this.remove(message.from);
+        this.createPeer(message.from, true);
+      }
+    }
     const context =
       this.peers.get(message.from) ?? (this.ensure(message.from), this.peers.get(message.from)!);
     connectionDiagnostics.record(`${message.type}-received`, message.from);
