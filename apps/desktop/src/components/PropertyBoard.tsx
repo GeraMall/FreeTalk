@@ -68,6 +68,14 @@ export function PropertyBoard({
           <button
             key={i}
             type="button"
+            data-occupied-corner={
+              (i % 10 === 0 &&
+                table.seats.some(
+                  (id, seat) =>
+                    id && !table.bankrupt.includes(seat) && (positions[seat] ?? 0) === i,
+                )) ||
+              undefined
+            }
             className={`mono-cell ${special ? 'is-special' : ''} ${illustrated ? 'is-illustrated' : ''} tile-${i} ${table.mortgaged.includes(i) ? 'is-mortgaged' : ''} side-${p.col === 0 ? 'left' : p.col === 10 ? 'right' : p.row === 0 ? 'top' : 'bottom'}`}
             style={
               {

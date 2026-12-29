@@ -1135,6 +1135,25 @@
 .mono-viewport .mono-cell .mono-street-name {
   text-wrap: balance;
 }
+/* An occupied corner is the one place where the pieces sit on a printed tile. */
+.mono-viewport button[data-occupied-corner] :is(.mono-cell-art, .mono-cell-name, small) {
+  visibility: hidden;
+}
+@container monopoly (min-width:761px) and (min-height:541px) {
+  .mono-viewport button.mono-cell.is-illustrated {
+    grid-template-columns: clamp(15px, 2.1cqw, 26px) minmax(0, 1fr);
+    padding: 2px;
+  }
+  .mono-viewport .mono-cell.is-illustrated .mono-cell-art {
+    width: 100%;
+    height: auto;
+  }
+  .mono-viewport .mono-cell.is-illustrated .mono-cell-name {
+    font-size: clamp(7px, 0.69cqw, 9px);
+    line-height: 1.05;
+    text-wrap: balance;
+  }
+}
 @container monopoly (max-height:540px) or (max-width:620px) {
   .mono-viewport button.mono-cell.is-illustrated {
     display: flex;
